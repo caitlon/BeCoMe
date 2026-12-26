@@ -4,7 +4,6 @@ import pytest
 
 from api.assistant.agent import checks
 from api.assistant.agent.checks import (
-    check_citations,
     find_ungrounded_numbers,
     remove_citations,
     strip_citations,
@@ -40,7 +39,7 @@ _CITATION_FORMS = [
 _EACH_FORM = pytest.mark.parametrize(("form", "named"), _CITATION_FORMS)
 
 
-class TestCheckCitations:
+class TestWhichCitationsHaveNoSource:
     """Every citation in the answer must name a source that was actually given."""
 
     def test_true_when_the_answer_has_no_citations(self):
@@ -49,7 +48,7 @@ class TestCheckCitations:
         WHEN the citations are checked
         THEN the answer passes
         """
-        assert check_citations("The method combines a mean and a median.", {1, 2}) is True
+        assert not unknown_citations("The method combines a mean and a median.", {1, 2})
 
     def test_true_when_every_citation_is_valid(self):
         """
@@ -57,7 +56,7 @@ class TestCheckCitations:
         WHEN the citations are checked
         THEN the answer passes
         """
-        assert check_citations("See [1] and [2].", {1, 2}) is True
+        assert not unknown_citations("See [1] and [2].", {1, 2})
 
     def test_false_when_a_citation_was_not_given(self):
         """
@@ -65,7 +64,7 @@ class TestCheckCitations:
         WHEN the citations are checked
         THEN the answer fails
         """
-        assert check_citations("See [3].", {1, 2}) is False
+        assert unknown_citations("See [3].", {1, 2})
 
     @_EACH_FORM
     def test_reads_every_citation_like_form(self, form: str, named: set[int]):
@@ -76,8 +75,8 @@ class TestCheckCitations:
         """
         answer = f"The mean is used {form}."
 
-        assert check_citations(answer, named) is True
-        assert check_citations(answer, set()) is False
+        assert not unknown_citations(answer, named)
+        assert unknown_citations(answer, set())
 
     def test_expands_a_range(self):
         """
@@ -85,8 +84,8 @@ class TestCheckCitations:
         WHEN source 2, inside the range, was never given
         THEN the answer fails
         """
-        assert check_citations("See [1-3].", {1, 3}) is False
-        assert check_citations("See [1-3].", {1, 2, 3}) is True
+        assert unknown_citations("See [1-3].", {1, 3})
+        assert not unknown_citations("See [1-3].", {1, 2, 3})
 
     def test_expands_an_en_dash_range(self):
         """
@@ -94,7 +93,7 @@ class TestCheckCitations:
         WHEN source 2, inside the range, was never given
         THEN the answer fails
         """
-        assert check_citations("See [1\u20133].", {1, 3}) is False
+        assert unknown_citations("See [1\u20133].", {1, 3})
 
     def test_source_zero_is_never_valid(self):
         """
@@ -102,7 +101,7 @@ class TestCheckCitations:
         WHEN the sources given are numbered from one
         THEN the answer fails
         """
-        assert check_citations("See [0].", {1, 2}) is False
+        assert unknown_citations("See [0].", {1, 2})
 
     def test_a_bracket_holding_decimals_is_not_a_citation(self):
         """
@@ -110,7 +109,7 @@ class TestCheckCitations:
         WHEN the citations are checked with no sources at all
         THEN the answer passes, because the bracket is not a citation
         """
-        assert check_citations("The range is [11.54, 14.19].", set()) is True
+        assert not unknown_citations("The range is [11.54, 14.19].", set())
 
     def test_a_bracket_of_four_digits_is_not_a_citation(self):
         """
@@ -118,7 +117,7 @@ class TestCheckCitations:
         WHEN the citations are checked with no sources at all
         THEN the answer passes
         """
-        assert check_citations("Published [2024].", set()) is True
+        assert not unknown_citations("Published [2024].", set())
 
     def test_a_bracket_of_words_is_not_a_citation(self):
         """
@@ -126,7 +125,7 @@ class TestCheckCitations:
         WHEN the citations are checked with no sources at all
         THEN the answer passes
         """
-        assert check_citations("Use the [Results] page.", set()) is True
+        assert not unknown_citations("Use the [Results] page.", set())
 
     def test_a_markdown_link_counts_as_its_citation(self):
         """
@@ -136,8 +135,8 @@ class TestCheckCitations:
         """
         answer = "See [3](https://becomify.app/docs)."
 
-        assert check_citations(answer, {1}) is False
-        assert check_citations(answer, {3}) is True
+        assert unknown_citations(answer, {1})
+        assert not unknown_citations(answer, {3})
 
 
 class TestFindUngroundedNumbers:
@@ -1202,8 +1201,8 @@ class TestCitationLabels:
         WHEN only source 1 was given, and then both
         THEN the check fails, and then passes
         """
-        assert check_citations("see [Source 1, Source 2]", {1}) is False
-        assert check_citations("see [Source 1, Source 2]", {1, 2}) is True
+        assert unknown_citations("see [Source 1, Source 2]", {1})
+        assert not unknown_citations("see [Source 1, Source 2]", {1, 2})
 
     def test_the_digits_of_a_labelled_list_do_not_reach_the_number_scan(self):
         """
@@ -1219,7 +1218,7 @@ class TestCitationLabels:
         WHEN source 2 was not given
         THEN the check fails
         """
-        assert check_citations("see [Source 1 - Source 3]", {1, 3}) is False
+        assert unknown_citations("see [Source 1 - Source 3]", {1, 3})
 
     def test_the_full_width_dagger_form_is_not_read(self):
         """
@@ -1230,7 +1229,7 @@ class TestCitationLabels:
         dagger = chr(0x2020)
         answer = f"see {chr(0x3010)}4{dagger}source{chr(0x3011)}"
 
-        assert check_citations(answer, set()) is True
+        assert not unknown_citations(answer, set())
 
 
 class TestGuards:
@@ -1250,8 +1249,8 @@ class TestGuards:
         WHEN sources 1 and 5 were given, and then only 1
         THEN it passes, and then fails (the numbers between the ends are not named)
         """
-        assert check_citations("see [5-1]", {1, 5}) is True
-        assert check_citations("see [5-1]", {1}) is False
+        assert not unknown_citations("see [5-1]", {1, 5})
+        assert unknown_citations("see [5-1]", {1})
 
 
 class TestRoundThousandsAreNotInvented:
@@ -1578,7 +1577,7 @@ class TestAdversarialInputs:
         def read(text: str) -> None:
             clear_text_caches()
             find_ungrounded_numbers(text, [text])
-            check_citations(text, set())
+            unknown_citations(text, set())
             strip_citations(text)
 
         assert_linear_time(lambda n: unit * (n // len(unit)), 100_000, read)
@@ -2150,7 +2149,7 @@ class TestCitationLabelSet:
         WHEN the citations are checked with no sources
         THEN it passes, because the bracket is not a citation
         """
-        assert check_citations("The range [lower 6, upper 11].", set()) is True
+        assert not unknown_citations("The range [lower 6, upper 11].", set())
 
     def test_the_numbers_of_such_a_bracket_are_checked(self):
         """
@@ -2169,7 +2168,7 @@ class TestCitationLabelSet:
         WHEN the citations are checked with no sources
         THEN it passes
         """
-        assert check_citations("Between [Q1-Q3].", set()) is True
+        assert not unknown_citations("Between [Q1-Q3].", set())
 
     @pytest.mark.parametrize(
         ("form", "named"),
@@ -2203,8 +2202,8 @@ class TestCitationLabelSet:
         """
         answer = f"See {form} here."
 
-        assert check_citations(answer, named) is True
-        assert check_citations(answer, set()) is False
+        assert not unknown_citations(answer, named)
+        assert unknown_citations(answer, set())
         assert find_ungrounded_numbers(answer, ["nothing"]) == []
 
     @pytest.mark.parametrize(
@@ -2232,8 +2231,8 @@ class TestCitationLabelSet:
         """
         answer = f"See {form} here."
 
-        assert check_citations(answer, named) is True
-        assert check_citations(answer, set()) is False
+        assert not unknown_citations(answer, named)
+        assert unknown_citations(answer, set())
 
     def test_a_plural_label_counts_every_number(self):
         """
@@ -2241,7 +2240,7 @@ class TestCitationLabelSet:
         WHEN only source 1 was given
         THEN the check fails
         """
-        assert check_citations("see [Documents 1, 9]", {1}) is False
+        assert unknown_citations("see [Documents 1, 9]", {1})
 
     @pytest.mark.parametrize(
         "form",
@@ -2262,7 +2261,7 @@ class TestCitationLabelSet:
         """
         answer = f"See {form} here."
 
-        assert check_citations(answer, set()) is True
+        assert not unknown_citations(answer, set())
         assert find_ungrounded_numbers(answer, ["nothing"]) != []
 
 
@@ -2572,7 +2571,7 @@ class TestSquareBracketsInsideFullWidthOnes:
         """
         answer = "Claim \u3010see [9]\u3011."
 
-        assert check_citations(answer, {1}) is False
+        assert unknown_citations(answer, {1})
         assert unknown_citations(answer, {1}) == ["[9]"]
 
     def test_the_history_clean_up_removes_it(self):
@@ -2663,6 +2662,154 @@ class TestSizeMarks:
         assert find_ungrounded_numbers(answer, [written]) == []
         assert find_ungrounded_numbers(answer, [value]) == []
         assert find_ungrounded_numbers(answer, [f"{value}0".replace(" ", "")]) == [reported]
+
+    @pytest.mark.parametrize(
+        ("answer", "reported", "value"),
+        [
+            ("Rozpo\u010det je 75 mil. K\u010d.", "75", "75 000 000"),
+            ("It costs 7.5 billion CZK.", "7.5", "7500000000"),
+            ("It costs 250 thousand CZK.", "250", "250000"),
+            ("Stoj\u00ed to 250\u00a0tis. K\u010d.", "250", "250000"),
+            ("Stoj\u00ed to 250 tis\u00edc K\u010d.", "250", "250000"),
+            ("Stoj\u00ed to 7,5 milionu K\u010d.", "7,5", "7500000"),
+            ("Stoj\u00ed to 20 mili\u00f3n\u016f K\u010d.", "20", "20000000"),
+            ("It costs 3 Million CZK.", "3", "3000000"),
+            ("It costs \u20ac5 mn.", "5", "5000000"),
+            ("Stoj\u00ed to 7,5 mld. K\u010d.", "7,5", "7500000000"),
+            ("O 60 miliard\u00e1ch K\u010d.", "60", "60000000000"),
+            ("Stoj\u00ed to 3 biliony K\u010d.", "3", "3000000000000"),
+            ("It costs 3 mio EUR.", "3", "3000000"),
+            ("It costs 3 mln z\u0142.", "3", "3000000"),
+            ("It costs 3 bn CZK.", "3", "3000000000"),
+            ("It costs 3 mrd CZK.", "3", "3000000000"),
+            ("It costs **75** mil. K\u010d.", "75", "75000000"),
+            ("It costs 75 **million** CZK.", "75", "75000000"),
+            ("It costs __75__ million CZK.", "75", "75000000"),
+            ("It costs 75 _million_ CZK.", "75", "75000000"),
+            ("It costs 75 **_million_** CZK.", "75", "75000000"),
+            ("It costs 75 **__million__** CZK.", "75", "75000000"),
+        ],
+    )
+    def test_a_word_of_size_after_a_blank_counts_too(self, answer: str, reported: str, value: str):
+        """
+        GIVEN an answer with a word of size one blank after a number
+        WHEN it is checked against nothing, the number, the value and ten times the value
+        THEN the number and the value support it, and the report names the number alone
+        """
+        assert find_ungrounded_numbers(answer, []) == [reported]
+        assert find_ungrounded_numbers(answer, [reported]) == []
+        assert find_ungrounded_numbers(answer, [value]) == []
+        assert find_ungrounded_numbers(answer, [f"{value}0".replace(" ", "")]) == [reported]
+
+    @pytest.mark.parametrize(
+        ("answer", "values", "reported"),
+        [
+            ("200-250k CZK", ["200000", "250000"], ["200", "250k"]),
+            ("200\u2013250 tis. K\u010d", ["200000", "250000"], ["200", "250"]),
+            ("200 - 250 thousand CZK", ["200000", "250000"], ["200", "250"]),
+            ("5 to 60 billion CZK", ["5000000000", "60000000000"], ["5", "60"]),
+            ("od 5 do 60 miliard K\u010d", ["5000000000", "60000000000"], ["5", "60"]),
+            ("5 a\u017e 60 miliard K\u010d", ["5000000000", "60000000000"], ["5", "60"]),
+            ("between 5 and 60 million CZK", ["5000000", "60000000"], ["5", "60"]),
+            ("mezi 5 a 60 mil. K\u010d", ["5000000", "60000000"], ["5", "60"]),
+            ("5\u201460 million CZK", ["5000000", "60000000"], ["5", "60"]),
+            ("5\u221260 million CZK", ["5000000", "60000000"], ["5", "60"]),
+            ("5\u201560 million CZK", ["5000000", "60000000"], ["5", "60"]),
+            ("5 or 60 million CZK", ["5000000", "60000000"], ["5", "60"]),
+            ("5 nebo 60 milion\u016f K\u010d", ["5000000", "60000000"], ["5", "60"]),
+            ("-5 to -3 million CZK", ["-5000000", "-3000000"], ["-5", "-3"]),
+            ("$5-$60 million", ["5000000", "60000000"], ["5", "60"]),
+            ("\u20ac5 to \u20ac60 million", ["5000000", "60000000"], ["5", "60"]),
+            ("CZK 5 to CZK 60 million", ["5000000", "60000000"], ["5", "60"]),
+            ("**5**\u2013**60** million CZK", ["5000000", "60000000"], ["5", "60"]),
+            ("_5_ - _60 million_ CZK", ["5000000", "60000000"], ["5", "60"]),
+            ("**$5** to **$60** million", ["5000000", "60000000"], ["5", "60"]),
+        ],
+    )
+    def test_the_first_number_of_a_range_shares_the_size(
+        self, answer: str, values: list[str], reported: list[str]
+    ):
+        """
+        GIVEN a range of two numbers with a size after the second alone
+        WHEN it is checked against nothing, both values and the second one only
+        THEN both values support it, and without the first the first number is reported
+        """
+        assert find_ungrounded_numbers(answer, []) == reported
+        assert find_ungrounded_numbers(answer, values) == []
+        assert find_ungrounded_numbers(answer, values[1:]) == reported[:1]
+
+    @pytest.mark.parametrize(
+        ("answer", "reported"),
+        [
+            ("5% to 60 million", "5"),
+            ("5, 60 million", "5"),
+            ("5k-60 million", "5k"),
+            ("5 K\u010d to 60 million", "5"),
+        ],
+    )
+    def test_a_number_outside_a_range_keeps_its_own_size(self, answer: str, reported: str):
+        """
+        GIVEN a number with a unit, a comma or a size of its own before one with a size
+        WHEN the data holds the first number only as multiplied by the size of the second
+        THEN it is reported
+        """
+        assert find_ungrounded_numbers(answer, ["5000000", "60"]) == [reported]
+
+    @pytest.mark.parametrize(
+        "answer",
+        [
+            "5 m",
+            "5 k 10",
+            "5 K",
+            "5 milling",
+            "5 tis\u00edcin",
+            "5 million_CZK",
+            "5  million",
+            "5\nmillion",
+        ],
+    )
+    def test_no_other_word_after_a_blank_is_a_size(self, answer: str):
+        """
+        GIVEN a letter, a longer word, or a word of size that no single blank parts from a number
+        WHEN the data holds only the multiplied values and the 10
+        THEN the number is reported
+        """
+        assert find_ungrounded_numbers(answer, ["5000", "5000000", "10"]) == ["5"]
+
+    @pytest.mark.parametrize("answer", ["0 to 60 million CZK", "0k", "0.0 million CZK"])
+    def test_a_zero_with_a_size_is_only_supported_by_a_zero(self, answer: str):
+        """
+        GIVEN a zero that has a size of its own or shares one
+        WHEN the data holds small numbers, which round to zero thousand or million, and then a zero
+        THEN only the zero supports it
+        """
+        zero = answer.split(" ")[0]
+
+        assert find_ungrounded_numbers(answer, ["3", "40", "60"]) == [zero]
+        assert find_ungrounded_numbers(answer, ["0", "60"]) == []
+
+    def test_a_scale_unit_that_starts_with_a_size_keeps_it(self):
+        """
+        GIVEN a scale unit that starts with a word of size and holds a number, repeated in an answer
+        WHEN the answer is checked with the unit as a copy against the value written out
+        THEN the value supports the number, and the number of the unit is not reported
+        """
+        unit = "mil. K\u010d 2027"
+        answer = f"Rozpo\u010det je 75 {unit}."
+
+        assert find_ungrounded_numbers(answer, ["75000000"], copies=[unit], units=[unit]) == []
+        assert find_ungrounded_numbers(answer, [], copies=[unit], units=[unit]) == ["75"]
+
+    def test_a_source_with_a_word_of_size_states_both(self):
+        """
+        GIVEN sources that write a size after a blank, one of them after a range
+        WHEN an answer writes the values out, and the numbers alone
+        THEN all are supported
+        """
+        sources = ["Rozpo\u010det je 75 mil. K\u010d.", "5\u201360 billion CZK"]
+        answer = "75 000 000, then 75; 5 000 000 000 and 60000000000, then 5 and 60."
+
+        assert find_ungrounded_numbers(answer, sources) == []
 
     @pytest.mark.parametrize("answer", ["250k-300k CZK", "CZK250k-300k", "250k\u2013300k"])
     def test_both_numbers_of_a_range_are_read(self, answer: str):

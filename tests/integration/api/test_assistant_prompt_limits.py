@@ -43,6 +43,7 @@ from tests.integration.api.test_assistant_chat import (
     _scripted,
     _use_model,
 )
+from tests.shared.assistant_builders import PROJECT_ID
 from tests.shared.assistant_fakes import StaticDocsRetriever
 from tests.shared.helpers import auth_header
 
@@ -67,10 +68,9 @@ def _estimated_tokens(text: str) -> float:
     return digits * _TOKENS_PER_DIGIT + (len(text) - digits) / _CHARS_PER_TOKEN
 
 
-_PROJECT_ID = "3f2b8c1e-5d4a-4e6f-9a7b-1c2d3e4f5a6b"
 # The longest a number reads in a project block: 15 digits, two decimals and a sign.
 _WIDEST_NUMBER = -999_999_999_999_999.99
-# Six more opinions than a block shows (50), so the "more opinions" line is written too.
+# Six more opinions than a block shows (50), so the line about the cut is written too.
 _OPINIONS = 56
 # The longest first plus last name an account can have: 100 characters each and a space.
 _LONGEST_PERSON_NAME = "N" * 100 + " " + "N" * 100
@@ -124,25 +124,31 @@ class _WorstCaseClient:
             arithmetic_mean=number,
             median=number,
             max_error=_WIDEST_NUMBER,
-            num_experts=_OPINIONS,
+            num_experts=_OPINIONS + 1,
             agreement_level="y" * 60,
             likert_value=5,
             likert_decision="z" * 60,
             calculated_at=datetime.now(UTC),
         )
 
-    async def get_opinions(self, project_id: str, *, full: bool = False) -> list[OpinionView]:
-        """Return more opinions than a block shows, each with the longest name and position."""
+    async def get_opinions(self, project_id: str) -> list[OpinionView]:
+        """Return more opinions than a block shows, each with the longest name and position.
+
+        Their centroids lie in seven groups, as many as gaps of 15 percent of the scale allow,
+        which gives the longest line on how the opinions lie. Three experts share each extreme, as
+        many as the line on the extremes names.
+        """
+        groups = [0] * 3 + [group for group in range(1, 6) for _ in range(10)] + [6] * 3
         return [
             OpinionView(
                 expert_name=f"{index:02d}" + _LONGEST_PERSON_NAME[2:],
                 position=_text(255),
                 lower_bound=_WIDEST_NUMBER,
                 peak=_WIDEST_NUMBER,
-                upper_bound=_WIDEST_NUMBER,
-                centroid=_WIDEST_NUMBER,
+                upper_bound=-_WIDEST_NUMBER if 3 <= index < 6 else _WIDEST_NUMBER,
+                centroid=_WIDEST_NUMBER * (1 - 0.33 * group),
             )
-            for index in range(_OPINIONS)
+            for index, group in enumerate(groups)
         ]
 
     async def aclose(self) -> None:
@@ -240,7 +246,7 @@ class TestPromptAtTheInputLimits:
         # WHEN
         response = client.post(
             CHAT,
-            json={"message": message, "history": history, "project_id": _PROJECT_ID},
+            json={"message": message, "history": history, "project_id": PROJECT_ID},
             headers=auth_header(token),
         )
 
@@ -255,12 +261,16 @@ class TestPromptAtTheInputLimits:
         assert sum(len(entry.text) for entry in sent[1:-1]) in history_chars
         assert len(sent[1:-1]) in kept_entries
         assert not sent[1:-1] or isinstance(sent[1], HumanMessage)
-        assert "... and 6 more opinions" in last
+        assert "the last 25 are the highest. Left out between them: 6." in last
+        assert "The opinions fall into 7 groups: 3 from " in last
+        extremes = next(line for line in last.splitlines() if line.startswith("Lowest value: "))
+        assert len(extremes) > 9 * 60
+        assert "Some experts' opinions are not in this list" in last
         assert all(chunk.chunk_text in last for chunk in chunks)
         description = next(line for line in last.splitlines() if line.startswith("Description: "))
         assert len(description) > 1000
         prompt = "".join(entry.text for entry in sent)
-        # Without its history the worst case measures 23,095 characters (about 29,000 with a
+        # Without its history the worst case measures 25,472 characters (about 31,500 with a
         # full history budget). The floor leaves room for edits to the system prompt; the
         # smaller parts have their own asserts above.
         history_sent = sum(len(entry.text) for entry in sent[1:-1])

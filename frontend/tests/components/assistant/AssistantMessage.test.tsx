@@ -603,6 +603,59 @@ describe('AssistantMessage', () => {
     });
   });
 
+  describe('mark of an AI written text', () => {
+    const item = (container: HTMLElement) =>
+      container.querySelector('[itemscope][itemtype="https://schema.org/CreativeWork"]');
+
+    it.each<Partial<Message>>([
+      { status: 'done' },
+      { status: 'pending' },
+      { status: 'cut' },
+      { status: 'cancelled' },
+      { status: 'error', error: { code: 503, detail: 'x' } },
+    ])('marks the text of a message that is $status', (state) => {
+      const { container } = renderMessage({ ...state, content: 'Words of the model' });
+
+      const marked = item(container);
+      expect(marked?.querySelector(':scope > [itemprop="text"]')).toContainElement(
+        screen.getByText('Words of the model')
+      );
+      expect(marked?.querySelector(':scope > link[itemprop="digitalSourceType"]')).toHaveAttribute(
+        'href',
+        'https://schema.org/TrainedAlgorithmicMediaDigitalSource'
+      );
+      expect(document.head.querySelector('link[itemprop]')).toBeNull();
+    });
+
+    it('leaves the sources, the checks and the tools outside the marked item', () => {
+      const { container } = renderMessage({
+        sources: [publicSource],
+        checks: { citations_valid: true, numbers_grounded: false, ungrounded_numbers: ['17'] },
+        toolsUsed: ['get_project_result'],
+      });
+
+      expect(item(container)).not.toContainElement(screen.getByText('Sources'));
+      expect(item(container)).not.toContainElement(screen.getByText('Numbers not confirmed by the sources: 17'));
+      expect(item(container)).not.toContainElement(screen.getByText('Read: result'));
+    });
+
+    it("does not mark the user's own message", () => {
+      const { container } = renderMessage({ role: 'user', content: 'My own words' });
+
+      expect(container.querySelector('[itemscope], [itemprop]')).toBeNull();
+    });
+
+    it.each<Partial<Message>>([
+      { status: 'cut', content: '' },
+      { status: 'cancelled', content: '  \n' },
+      { status: 'error', content: '', error: { code: 503, detail: 'x' } },
+    ])('marks nothing when a $status message has no text', (state) => {
+      const { container } = renderMessage(state);
+
+      expect(container.querySelector('[itemscope], [itemprop]')).toBeNull();
+    });
+  });
+
   describe('Czech', () => {
     beforeEach(async () => {
       await i18n.changeLanguage('cs');

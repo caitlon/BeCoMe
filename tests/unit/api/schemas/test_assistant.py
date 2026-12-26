@@ -398,6 +398,48 @@ class TestAssistantChatResponse:
         }
         assert dumped["timing"] == {"ttft_ms": None, "total_ms": 1234}
 
+    def test_the_response_says_that_an_ai_wrote_the_answer(self):
+        """
+        GIVEN a response built without naming its digital source type
+        WHEN it is dumped
+        THEN it carries the IPTC term for text a generative model wrote
+        """
+        response = AssistantChatResponse(
+            answer="x",
+            sources=[],
+            tools_used=[],
+            checks=AnswerChecks(citations_valid=True, numbers_grounded=True, ungrounded_numbers=[]),
+            usage=TurnUsage(
+                input_tokens=1, output_tokens=1, total_tokens=2, llm_calls=1, complete=True
+            ),
+            timing=TurnTiming(ttft_ms=None, total_ms=1),
+        )
+
+        assert response.model_dump(mode="json")["digital_source_type"] == (
+            "http://cv.iptc.org/newscodes/digitalsourcetype/trainedAlgorithmicMedia"
+        )
+
+    def test_the_response_takes_no_other_digital_source_type(self):
+        """
+        GIVEN a response that names another digital source type
+        WHEN it is validated
+        THEN it is refused
+        """
+        with pytest.raises(ValidationError, match="digital_source_type"):
+            AssistantChatResponse(
+                answer="x",
+                sources=[],
+                tools_used=[],
+                checks=AnswerChecks(
+                    citations_valid=True, numbers_grounded=True, ungrounded_numbers=[]
+                ),
+                usage=TurnUsage(
+                    input_tokens=1, output_tokens=1, total_tokens=2, llm_calls=1, complete=True
+                ),
+                timing=TurnTiming(ttft_ms=None, total_ms=1),
+                digital_source_type="http://cv.iptc.org/newscodes/digitalsourcetype/digitalCapture",
+            )
+
     def test_the_response_requires_timing(self):
         """
         GIVEN a response built without timing

@@ -17,6 +17,7 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[4]
 SCRIPT = ROOT / "scripts" / "ci" / "check-prerender.sh"
+READERS = Path("tests", "shared", "reader_languages.json")
 REPOSITORY_CONF = (ROOT / "frontend" / "nginx.conf").read_text(encoding="utf-8")
 REPOSITORY_LINE = next(
     line
@@ -49,8 +50,10 @@ pytestmark = pytest.mark.skipif(
 )
 
 ENTRY_SERVER = """export const publicRoutes = ['/', '/about', '/case-study/sample'];
-export const pageMeta = (route) => ({ title: `Title ${route}`, description: `About ${route}` });
-export const notFoundMeta = () => ({ title: 'Not found' });
+export const pageMeta = async (route, language) => ({
+  title: `Title ${route} ${language}`, description: `About ${route}`, skipLink: 'Skip',
+});
+export const notFoundMeta = async () => ({ title: 'Not found' });
 """
 DOCKER_STUB = """#!/bin/sh
 echo "$*" >> "$STUB_DOCKER_LOG"
@@ -110,6 +113,8 @@ def _check(tmp_path: Path, nginx_conf: str, *args: str) -> Check:
     for folder in (project / "scripts" / "ci", frontend / "dist", frontend / "dist-ssr"):
         folder.mkdir(parents=True)
     script = Path(shutil.copy(SCRIPT, project / "scripts" / "ci"))
+    (project / READERS).parent.mkdir(parents=True)
+    shutil.copy(ROOT / READERS, project / READERS)
     (frontend / "nginx.conf").write_text(nginx_conf, encoding="utf-8")
     (frontend / "package.json").write_text('{"type": "module"}\n', encoding="utf-8")
     (frontend / "dist" / "index.html").write_text('<div id="root"></div>\n', encoding="utf-8")

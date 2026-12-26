@@ -8,24 +8,29 @@ These tests assert that a 429 shows up and that the requests before the first on
 expected status, never an exact count of 429s.
 """
 
+import threading
 import time
 from collections.abc import Iterator
+from concurrent.futures import ThreadPoolExecutor
 from types import SimpleNamespace
 from unittest.mock import patch
 from uuid import uuid4
 
 import pytest
-from fastapi import FastAPI
+from anyio import to_thread
+from fastapi import FastAPI, Request
 from fastapi.testclient import TestClient
 from httpx import Response
 from sqlmodel import Session
 
+from api.auth.jwt import create_access_token
 from api.config import get_settings
 from api.db.session import get_session
 from api.dependencies import get_turnstile_verifier
 from api.exceptions import TurnstileVerificationError
 from api.main import create_app
 from api.middleware.rate_limit import build_limiter, limiter
+from tests.shared.helpers import auth_header
 from tests.shared.limiter_log import own_limiter_log
 
 ADDRESS = "203.0.113.5"
@@ -388,3 +393,74 @@ class TestStorageOutage:
         first = _first_429(responses)
         assert set(_statuses(responses[:first])) == {401}
         assert "60 per 1 minute" in responses[first].text
+
+
+def test_health_waits_for_no_thread_while_a_count_waits(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+):
+    """
+    GIVEN a store that does not answer, its only thread taken by a count, and no worker thread
+    WHEN /health is asked
+    THEN it is answered while the count still waits
+    """
+    monkeypatch.setattr("api.store_threads.STORE_THREADS", 1)
+    counting, release = threading.Event(), threading.Event()
+    let_go: list[bool] = []
+
+    def count(request: Request, *_args: object, **_kwargs: object) -> None:
+        request.state.view_rate_limit = None
+        counting.set()
+        let_go.append(release.wait(5))
+
+    def leave_one_worker_thread() -> None:
+        to_thread.current_default_thread_limiter().total_tokens = 1
+
+    monkeypatch.setattr(limiter, "_check_request_limit", count)
+    client.portal.call(leave_one_worker_thread)
+    with ThreadPoolExecutor(1) as threads:
+        try:
+            holder = client.portal.start_task_soon(to_thread.run_sync, release.wait, 5)
+            waiting = threads.submit(client.get, "/api/v1/auth/me")
+            assert counting.wait(5), "the request was not counted"
+            health = client.get(HEALTH_URL)
+        finally:
+            release.set()
+
+    assert health.status_code == 200
+    # Neither wait ran out, so both were still waiting when /health was answered.
+    assert (let_go, holder.result()) == ([True], True)
+    assert waiting.result().status_code == 401
+
+
+@pytest.mark.parametrize(
+    "url", ["/api/v1/auth/me", "/api/v1/users/me/export"], ids=["cached user", "fresh user"]
+)
+def test_a_user_read_holds_no_store_thread(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch, url: str
+):
+    """
+    GIVEN one store thread, and a database read of a signed-in request that does not return
+    WHEN another request has its limits counted
+    THEN it is answered while the read still waits
+    """
+    monkeypatch.setattr("api.store_threads.STORE_THREADS", 1)
+    reading, release = threading.Event(), threading.Event()
+    let_go: list[bool] = []
+
+    def read(*_args: object) -> None:
+        reading.set()
+        let_go.append(release.wait(5))
+
+    monkeypatch.setattr("api.services.user_service.UserService.get_by_id", read)
+    headers = auth_header(create_access_token(uuid4()))
+    with ThreadPoolExecutor(1) as threads:
+        try:
+            waiting = threads.submit(client.get, url, headers=headers)
+            assert reading.wait(5), "the user was not read"
+            other = client.get(url)
+        finally:
+            release.set()
+
+    assert other.status_code == 401
+    assert let_go == [True], "the other request waited for the read"
+    assert waiting.result().status_code == 401

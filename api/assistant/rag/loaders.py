@@ -15,12 +15,34 @@ from typing import Any
 
 import pypdf
 from langchain_core.documents import Document
-from pylatexenc.latex2text import LatexNodes2Text
+from pylatexenc.latex2text import (
+    LatexNodes2Text,
+    MacroTextSpec,
+    get_default_latex_context_db,
+)
 
 from api.assistant.errors import SetupError
 from api.assistant.rag.corpus import SNIPPET_INCLUDE, CorpusSource, is_excluded_public
 
 _CAMEL_BOUNDARY = re.compile(r"(?<!^)(?=[A-Z])")
+
+#: What stands for a cross-reference in the converted text of a chapter until it is removed. No
+#: source holds this character.
+_REF = "\x00"
+#: One or more of them in a row, "A, B, and C", the last joined with "and" or the Czech "a".
+_REFS = rf"{_REF}(?:(?:,|,?\s+(?:and|a)(?=\s))\s*{_REF})*"
+#: The space in front of one, on the same line. It matches only from its first character, so a
+#: long row of spaces is read once.
+_GAP = r"(?<![^\S\n])[^\S\n]*"
+#: What a note says before its references: "see Section", "obrazek", "viz tabulka", "Fig.".
+_POINTER = r"(?:(?:[Ss]ee|[Vv]iz)\s+)?\w+\.?\s*"
+
+#: A note that only points elsewhere: a bracket of its own, "(see Section 3)" or "(3.1)", or the
+#: end of another one, "(a pipeline, viz sekce 3)".
+_REFERENCE_NOTE = re.compile(
+    rf"{_GAP}\((?:{_POINTER})?{_REFS}\)|,\s*(?=[Ss]ee|[Vv]iz){_POINTER}{_REFS}(?=\))"
+)
+_REFERENCE = re.compile(rf"{_GAP}{_REFS}")
 
 
 def _find_repo_root(start: Path) -> Path:
@@ -181,19 +203,39 @@ def _load_pdf(source: CorpusSource) -> list[Document]:
 
 
 def _load_latex(source: CorpusSource) -> list[Document]:
-    """Convert a LaTeX chapter to plain text with pylatexenc's default macro handling.
+    """Convert a LaTeX chapter to plain text, leaving nothing in place of a picture or a reference.
 
     Unknown macros - biblatex's \\textcite/\\autocite, and this corpus's own custom
     environments and source-attribution commands among them - degrade to their
     mandatory argument's text rather than raising, which is enough fidelity for
     retrieval (verified directly against the real thesis chapters' constructs,
-    2026-09-14); no custom latex_context is registered.
+    2026-09-14). Two defaults are overridden beside the cross-references below:
+    \\includegraphics would leave a ``< g r a p h i c s >`` placeholder where the picture
+    has no text, and \\texttt would drop its text, the names of code in a sentence.
+
+    A cross-reference is a number only the typeset thesis has, and pylatexenc writes ``<ref>``
+    for it. A note that holds nothing else, such as "(see Section 3.2)", goes whole; in a
+    sentence the number goes and the words stay ("Figure shows the tree").
 
     :param source: A CorpusSource with kind="latex".
     :return: A single Document with the extracted plain text.
     """
     raw = source.path.read_bytes()
-    text = LatexNodes2Text().latex_to_text(raw.decode("utf-8"))
+    context = get_default_latex_context_db()
+    context.add_context_category(
+        "thesis",
+        macros=[
+            MacroTextSpec("includegraphics", simplify_repl=""),
+            *(
+                MacroTextSpec(name, simplify_repl=_REF)
+                for name in ("ref", "eqref", "autoref", "cref", "Cref")
+            ),
+            MacroTextSpec("texttt", simplify_repl="%s"),
+        ],
+        prepend=True,
+    )
+    text = LatexNodes2Text(latex_context=context).latex_to_text(raw.decode("utf-8"))
+    text = _REFERENCE.sub("", _REFERENCE_NOTE.sub("", text))
     return [Document(page_content=text, metadata=_base_metadata(source, raw))]
 
 

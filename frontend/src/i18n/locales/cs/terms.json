@@ -2,7 +2,7 @@
   "meta": {
     "title": "Podmínky užívání",
     "subtitle": "Pravidla používání BeCoMe, jednoduše.",
-    "updated": "Aktualizováno 21. října 2026"
+    "updated": "Aktualizováno 26. prosince 2026"
   },
   "operator": {
     "heading": "Kdo službu provozuje",
@@ -15,7 +15,7 @@
   },
   "assistant": {
     "heading": "Asistent je umělá inteligence",
-    "body": "Asistent je systém umělé inteligence, jazykový model, ne člověk. Odpovědi píše automaticky a mohou být chybné, neúplné nebo zastaralé, i když znějí jistě. Cokoli důležitého ověřte na stránce výsledku a v dokumentaci a nerozhodujte se jen podle jeho odpovědi. Co asistent dostává, popisují Zásady ochrany osobních údajů."
+    "body": "Asistent je systém umělé inteligence, jazykový model, ne člověk. Odpovědi píše automaticky a mohou být chybné, neúplné nebo zastaralé, i když znějí jistě. Cokoli důležitého ověřte na stránce výsledku a v dokumentaci a nerozhodujte se jen podle jeho odpovědi. Co asistent dostává, popisují Zásady ochrany osobních údajů. Každá odpověď nese strojově čitelnou značku, že ji napsala umělá inteligence, a to v datech, která web posílá, i na stránce. Tuto značku neodstraňujte. Text, který zkopírujete z panelu asistenta, ji s sebou nenese. Když ho předáváte dál, uveďte proto sami, že ho napsala umělá inteligence."
   },
   "rules": {
     "heading": "Pravidla používání",

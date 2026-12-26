@@ -38,9 +38,8 @@ async def _translation_prompt(question: str) -> str:
     """Return the prompt the search sends to the model for a question."""
     llm = _PromptRecorder(responses=["translated"])
     store = InMemoryVectorStore(DeterministicFakeEmbedding(size=16))
-    config = RetrievalConfig(mode="dense", query_transform="translate_en")
-    retriever = DocsRetriever(store=store, config=config, reranker=None, llm=llm)
-    assert await retriever._transformed_queries(question) == ["translated"]
+    retriever = DocsRetriever(store=store, config=RetrievalConfig(), llm=llm)
+    assert await retriever._search_query(question) == "translated"
     return llm.prompt
 
 
@@ -127,16 +126,20 @@ class TestTranslationWithInterfaceWords:
         prompt = await _translation_prompt(question)
 
         # THEN
+        assert prompt.startswith("Translate the following Czech text to English. ")
         assert '"Spolehlivost" is "Confidence"' in prompt
         assert prompt.endswith(f"\n\n{question}")
 
     @pytest.mark.asyncio
     async def test_a_question_without_such_a_word_gets_the_plain_request(self):
         """
-        GIVEN a Czech question with no word of the list
+        GIVEN a Czech question with no word of the list, too short to tell its language
         WHEN it is translated for the search
-        THEN the prompt is the plain request and speaks of no interface
+        THEN the prompt is the plain request, names Czech and speaks of no interface
         """
-        prompt = await _translation_prompt("Jak pozvu experty?")
+        prompt = await _translation_prompt("Je chyba malá?")
 
-        assert prompt == DocsRetriever._TRANSLATE_PROMPT.format(query="Jak pozvu experty?")
+        assert prompt == (
+            "Translate the following Czech text to English. "
+            "Reply with only the translation:\n\nJe chyba malá?"
+        )

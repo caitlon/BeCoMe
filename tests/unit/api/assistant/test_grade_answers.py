@@ -734,15 +734,20 @@ class TestMain:
         assert _main(answers, questions, same, "--summary", str(same)) == 2
 
     @pytest.mark.parametrize(
-        "bad",
-        ["[1, 2]", '{"lang": "en"}', "not json", '"text"'],
+        ("bad", "said"),
+        [
+            ("[1, 2]", "question record 2"),
+            ('{"lang": "en"}', "question record 2"),
+            ("not json", "line 2 is not valid JSON"),
+            ('"text"', "question record 2"),
+        ],
     )
-    def test_a_bad_question_record_exits_two(self, tmp_path, capsys, bad):
+    def test_a_bad_question_record_exits_two(self, tmp_path, capsys, bad, said):
         # GIVEN a questions file with a record that is not an object with an id
         answers, questions = _files(tmp_path, [_row()], [{"id": "q1"}, bad])
-        # WHEN graded, THEN the exit code is 2 and the message names the line
+        # WHEN graded, THEN the exit code is 2 and the message names the record or the line
         assert _main(answers, questions, tmp_path / "grades.jsonl") == 2
-        assert "question record 2" in capsys.readouterr().err
+        assert said in capsys.readouterr().err
 
     @pytest.mark.parametrize(
         ("field", "value"),

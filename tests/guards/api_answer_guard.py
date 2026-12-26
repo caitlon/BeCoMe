@@ -1,7 +1,7 @@
 """Check that the OpenAPI document declares every answer a test client gets from the app.
 
 Which routes can raise what is not visible in the source of one route, so the answers are read,
-as ``tests/log_field_guard.py`` reads the records. The status and the content type of an app
+as ``tests/guards/log_field_guard.py`` reads the records. The status and the content type of an app
 route's answer must be declared, and a refusal must have a declared shape and ``code``.
 
 Out of scope: a 500, which is a fault; a 405 or an unmatched path, which belong to no operation;

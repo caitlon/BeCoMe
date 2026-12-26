@@ -22,7 +22,7 @@ def _log_query(variant: str, user_id: UUID, row_count: int, start: float, **fiel
     This is the application-level answer to "trace the reads". Turning
     ``sqlalchemy.engine`` up instead would print the statement and, at DEBUG, its bound
     parameters, meaning password hashes, addresses, and names, into the log drain, so
-    :data:`api.logging_config._EXTERNAL_LOG_LEVELS` pins that logger below DEBUG and
+    :data:`api.observability.logging_config._EXTERNAL_LOG_LEVELS` pins that logger below DEBUG and
     the shape and timing are recorded here instead. The statement itself is never
     logged.
 

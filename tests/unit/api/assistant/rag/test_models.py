@@ -1,4 +1,4 @@
-"""Unit tests for the chat, embeddings, and reranker model clients (fakes only, no network)."""
+"""Unit tests for the chat and embeddings model clients (fakes only, no network)."""
 
 import json
 
@@ -7,7 +7,6 @@ import pytest
 from langchain_openai import ChatOpenAI, OpenAIEmbeddings
 
 from api.assistant.rag.models import (
-    LlamaServerReranker,
     answer_outside_reasoning,
     has_unclosed_think_block,
     make_answer_model,
@@ -39,22 +38,6 @@ class TestMakeChatModel:
         assert model.model_name == settings.assistant_llm_model
         assert model.request_timeout == settings.assistant_llm_timeout_seconds
 
-    def test_caps_the_reply_at_the_query_token_setting(self):
-        """
-        GIVEN Settings with a query token cap of 77
-        WHEN make_chat_model builds a client
-        THEN the client caps its reply at 77 tokens, apart from the answer cap
-        """
-        # GIVEN
-        settings = _settings(assistant_query_max_tokens=77)
-
-        # WHEN
-        model = make_chat_model(settings)
-
-        # THEN
-        assert model.max_tokens == 77
-        assert settings.assistant_query_max_tokens != settings.assistant_answer_max_tokens
-
     @pytest.mark.parametrize(
         ("make", "setting"),
         [
@@ -62,11 +45,12 @@ class TestMakeChatModel:
             (make_answer_model, "assistant_answer_max_tokens"),
         ],
     )
-    def test_the_request_payload_carries_the_token_cap(self, make, setting):
+    def test_a_request_carries_the_token_cap_the_key_and_the_reasoning_switch(self, make, setting):
         """
-        GIVEN a chat client whose HTTP transport is a recording fake
+        GIVEN a client of the hosted API whose HTTP transport is a recording fake
         WHEN it is invoked
-        THEN the outgoing body holds max_completion_tokens equal to the role's setting
+        THEN the outgoing body holds max_completion_tokens equal to the role's setting and
+             reasoning_effort none, and the key is in the Authorization header
         """
         # GIVEN
         seen: list[httpx.Request] = []
@@ -90,7 +74,7 @@ class TestMakeChatModel:
                 },
             )
 
-        settings = _settings(assistant_query_max_tokens=77, assistant_answer_max_tokens=123)
+        settings = _api_settings(assistant_query_max_tokens=77, assistant_answer_max_tokens=123)
         model = make(settings)
         model.root_client._client = httpx.Client(transport=httpx.MockTransport(handler))
 
@@ -98,7 +82,10 @@ class TestMakeChatModel:
         model.invoke("hello")
 
         # THEN
-        assert json.loads(seen[0].content)["max_completion_tokens"] == getattr(settings, setting)
+        body = json.loads(seen[0].content)
+        assert body["max_completion_tokens"] == getattr(settings, setting)
+        assert body["reasoning_effort"] == "none"
+        assert seen[0].headers["authorization"] == f"Bearer {_API_KEY}"
 
 
 class TestMakeAnswerModel:
@@ -134,7 +121,7 @@ class TestMakeAnswerModel:
         GIVEN Settings with a distinct answer model and token cap
         WHEN make_answer_model and make_chat_model build clients
         THEN the answer client uses the answer settings and the chat client keeps the
-             query-transform ones
+             query translation ones
         """
         # GIVEN
         settings = _settings(
@@ -357,47 +344,6 @@ class TestApiProvider:
         assert chat.extra_body is None
         assert embeddings.openai_api_key.get_secret_value() == "not-needed"
 
-    @pytest.mark.parametrize("make", [make_chat_model, make_answer_model])
-    def test_a_call_carries_a_bearer_header_and_the_reasoning_switch(self, make):
-        """
-        GIVEN an api-mode chat client whose HTTP transport is a recording fake
-        WHEN it is invoked
-        THEN the request carries Authorization: Bearer with the key, and a body that holds
-             reasoning_effort none
-        """
-        # GIVEN
-        seen: list[httpx.Request] = []
-
-        def handler(request: httpx.Request) -> httpx.Response:
-            seen.append(request)
-            return httpx.Response(
-                200,
-                json={
-                    "id": "c",
-                    "object": "chat.completion",
-                    "created": 0,
-                    "model": "m",
-                    "choices": [
-                        {
-                            "index": 0,
-                            "message": {"role": "assistant", "content": "ok"},
-                            "finish_reason": "stop",
-                        }
-                    ],
-                },
-            )
-
-        model = make(_api_settings())
-        model.root_client._client = httpx.Client(transport=httpx.MockTransport(handler))
-
-        # WHEN
-        reply = model.invoke("hello")
-
-        # THEN
-        assert reply.content == "ok"
-        assert seen[0].headers["authorization"] == f"Bearer {_API_KEY}"
-        assert json.loads(seen[0].content)["reasoning_effort"] == "none"
-
     def test_an_embeddings_call_carries_a_bearer_header(self):
         """
         GIVEN an api-mode embeddings client whose HTTP transport is a recording fake
@@ -506,7 +452,7 @@ class TestStripThinkBlock:
 
     def test_removes_only_the_first_complete_block(self):
         """
-        GIVEN a reply with two complete blocks, as ingest and retrieval may receive
+        GIVEN a reply with two complete blocks, as retrieval may receive
         WHEN strip_think_block runs
         THEN only the first is removed: the answer path reads every block elsewhere
         """
@@ -610,182 +556,3 @@ class TestAnswerOutsideReasoning:
         THEN the result is the one strip_think_block gives
         """
         assert answer_outside_reasoning(reply) == strip_think_block(reply)
-
-
-class _FakeResponse:
-    """Stands in for httpx.Response: only raise_for_status() and json() are used."""
-
-    def __init__(self, payload: dict) -> None:
-        self._payload = payload
-
-    def raise_for_status(self) -> None:
-        pass
-
-    def json(self) -> dict:
-        return self._payload
-
-
-class _FakeAsyncClient:
-    """Stands in for httpx.AsyncClient, recording the request and its own response."""
-
-    last_request: dict | None = None
-
-    def __init__(self, *args, **kwargs) -> None:
-        pass
-
-    async def __aenter__(self) -> "_FakeAsyncClient":
-        return self
-
-    async def __aexit__(self, *exc_info) -> bool:
-        return False
-
-    async def post(self, url: str, json: dict) -> _FakeResponse:
-        _FakeAsyncClient.last_request = {"url": url, "json": json}
-        return _FakeResponse(
-            {
-                "results": [
-                    {"index": 1, "relevance_score": 0.9},
-                    {"index": 0, "relevance_score": 0.2},
-                ]
-            }
-        )
-
-
-class _FakeAsyncClientOutOfRangeIndex:
-    """Stands in for httpx.AsyncClient, returning a result index past the input texts."""
-
-    def __init__(self, *args, **kwargs) -> None:
-        pass
-
-    async def __aenter__(self) -> "_FakeAsyncClientOutOfRangeIndex":
-        return self
-
-    async def __aexit__(self, *exc_info) -> bool:
-        return False
-
-    async def post(self, url: str, json: dict) -> _FakeResponse:
-        return _FakeResponse({"results": [{"index": 5, "relevance_score": 0.9}]})
-
-
-class _FakeAsyncClientMissingIndex:
-    """Stands in for httpx.AsyncClient, returning fewer results than input texts."""
-
-    def __init__(self, *args, **kwargs) -> None:
-        pass
-
-    async def __aenter__(self) -> "_FakeAsyncClientMissingIndex":
-        return self
-
-    async def __aexit__(self, *exc_info) -> bool:
-        return False
-
-    async def post(self, url: str, json: dict) -> _FakeResponse:
-        return _FakeResponse({"results": [{"index": 0, "relevance_score": 0.9}]})
-
-
-class _FakeAsyncClientDuplicateIndex:
-    """Stands in for httpx.AsyncClient, scoring the same index twice."""
-
-    def __init__(self, *args, **kwargs) -> None:
-        pass
-
-    async def __aenter__(self) -> "_FakeAsyncClientDuplicateIndex":
-        return self
-
-    async def __aexit__(self, *exc_info) -> bool:
-        return False
-
-    async def post(self, url: str, json: dict) -> _FakeResponse:
-        return _FakeResponse(
-            {
-                "results": [
-                    {"index": 0, "relevance_score": 0.9},
-                    {"index": 0, "relevance_score": 0.2},
-                ]
-            }
-        )
-
-
-class TestLlamaServerReranker:
-    """Async client for llama-server's /v1/rerank endpoint."""
-
-    @pytest.mark.asyncio
-    async def test_rerank_returns_scores_aligned_to_input_order(self, monkeypatch):
-        """
-        GIVEN a fake llama-server whose response lists results out of input order
-        WHEN rerank() scores two texts
-        THEN scores come back aligned to the INPUT order, not the response order,
-             and the request body carries model/query/documents as llama-server expects
-        """
-        # GIVEN
-        monkeypatch.setattr(httpx, "AsyncClient", _FakeAsyncClient)
-        reranker = LlamaServerReranker(
-            base_url="http://127.0.0.1:8083/v1", model="BAAI/bge-reranker-v2-m3", timeout=5.0
-        )
-
-        # WHEN
-        scores = await reranker.rerank("query", ["doc a", "doc b"])
-
-        # THEN
-        assert scores == [0.2, 0.9]
-        assert _FakeAsyncClient.last_request == {
-            "url": "http://127.0.0.1:8083/v1/rerank",
-            "json": {
-                "model": "BAAI/bge-reranker-v2-m3",
-                "query": "query",
-                "documents": ["doc a", "doc b"],
-            },
-        }
-
-    @pytest.mark.asyncio
-    async def test_rerank_rejects_a_result_index_outside_the_input_range(self, monkeypatch):
-        """
-        GIVEN a fake llama-server whose response names an index past the input texts
-        WHEN rerank() scores the texts
-        THEN it raises ValueError naming the bad index, not an IndexError
-        """
-        # GIVEN
-        monkeypatch.setattr(httpx, "AsyncClient", _FakeAsyncClientOutOfRangeIndex)
-        reranker = LlamaServerReranker(
-            base_url="http://127.0.0.1:8083/v1", model="BAAI/bge-reranker-v2-m3", timeout=5.0
-        )
-
-        # WHEN / THEN
-        with pytest.raises(ValueError, match="index 5"):
-            await reranker.rerank("query", ["doc a", "doc b"])
-
-    @pytest.mark.asyncio
-    async def test_rerank_rejects_a_response_that_leaves_an_index_unscored(self, monkeypatch):
-        """
-        GIVEN a fake llama-server whose response holds fewer results than input texts
-        WHEN rerank() scores three texts
-        THEN it raises ValueError naming the unscored indices, instead of returning a
-             fabricated 0.0 score for the texts the server never mentioned
-        """
-        # GIVEN
-        monkeypatch.setattr(httpx, "AsyncClient", _FakeAsyncClientMissingIndex)
-        reranker = LlamaServerReranker(
-            base_url="http://127.0.0.1:8083/v1", model="BAAI/bge-reranker-v2-m3", timeout=5.0
-        )
-
-        # WHEN / THEN
-        with pytest.raises(ValueError, match=r"\[1, 2\]"):
-            await reranker.rerank("query", ["doc a", "doc b", "doc c"])
-
-    @pytest.mark.asyncio
-    async def test_rerank_rejects_a_duplicated_result_index(self, monkeypatch):
-        """
-        GIVEN a fake llama-server whose response scores the same index twice
-        WHEN rerank() scores two texts
-        THEN it raises ValueError naming the duplicated index, instead of silently
-             overwriting the earlier score with the later one
-        """
-        # GIVEN
-        monkeypatch.setattr(httpx, "AsyncClient", _FakeAsyncClientDuplicateIndex)
-        reranker = LlamaServerReranker(
-            base_url="http://127.0.0.1:8083/v1", model="BAAI/bge-reranker-v2-m3", timeout=5.0
-        )
-
-        # WHEN / THEN
-        with pytest.raises(ValueError, match="index 0"):
-            await reranker.rerank("query", ["doc a", "doc b"])

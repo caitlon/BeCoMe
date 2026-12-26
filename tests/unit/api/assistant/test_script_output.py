@@ -13,7 +13,7 @@ from typing import NamedTuple
 
 import pytest
 
-from tests import network_guard
+from tests.guards import network_guard
 
 _ROOT = Path(__file__).resolve().parents[4]
 _SCRIPTS = _ROOT / "scripts" / "assistant"
@@ -24,7 +24,7 @@ _SCRIPTS = _ROOT / "scripts" / "assistant"
 _RUN = """
 import importlib, logging, os, runpy, sys, threading
 
-from tests import network_guard
+from tests.guards import network_guard
 
 network_guard.install()
 
@@ -82,9 +82,18 @@ class _Ended(NamedTuple):
 
 
 def _run(
-    tmp_path: Path, script: str, *arguments: str, patched: str = "", stand_in: str = "", **env: str
+    tmp_path: Path,
+    script: str,
+    *arguments: str,
+    patched: str = "",
+    stand_in: str = "",
+    secret_key: bool = True,
+    **env: str,
 ) -> tuple[_Ended, str]:
     """Run a script with a bare environment, away from any ``.env`` and from the network.
+
+    :param secret_key: Whether the environment holds a ``SECRET_KEY``, which the application's
+        settings require.
 
     :return: How it ended, and the marker its exceptions held.
     """
@@ -96,7 +105,7 @@ def _run(
         env={
             "PATH": os.environ["PATH"],
             "PYTHONPATH": str(_ROOT),
-            "SECRET_KEY": uuid.uuid4().hex,
+            **({"SECRET_KEY": uuid.uuid4().hex} if secret_key else {}),
             "MARKER": marker,
             "PATCHED": patched,
             "STAND_IN": stand_in,
@@ -117,16 +126,17 @@ def _run(
     [
         (
             "ingest.py",
-            ["--name", "docs_x", "--strategy", "fixed"],
+            ["--name", "docs_x"],
             "api.assistant.rag.pipeline.build_collection",
         ),
         ("eval_retrieval.py", ["--collection", "docs_x"], "api.assistant.rag.store.make_engine"),
-        (
-            "captions.py",
-            ["missing", "--strategy", "fixed"],
-            "api.assistant.rag.pipeline.load_corpus",
-        ),
+        ("captions.py", ["missing"], "api.assistant.rag.pipeline.load_corpus"),
         ("seed_eval_fixtures.py", ["--password", "x"], "api.db.engine.create_db_and_tables"),
+        (
+            "grade_answers.py",
+            ["--answers", "a", "--questions", "q", "--output", "o"],
+            "scripts.assistant.eval_rows.read_jsonl",
+        ),
     ],
 )
 def test_a_failed_run_names_its_exceptions_without_their_text(tmp_path, script, arguments, patched):
@@ -172,8 +182,6 @@ def test_a_finished_build_prints_what_it_printed_before(tmp_path):
         "ingest.py",
         "--name",
         "docs_x",
-        "--strategy",
-        "fixed",
         patched="api.assistant.rag.pipeline.build_collection",
         stand_in="build",
     )
@@ -187,12 +195,12 @@ def test_a_finished_build_prints_what_it_printed_before(tmp_path):
     [
         (
             "ingest.py",
-            ["--name", "docs_x", "--strategy", "fixed", "--context", "captions"],
+            ["--name", "docs_x"],
             "SetupError: no captions file configured: set ASSISTANT_CAPTIONS_FILE",
         ),
         (
             "ingest.py",
-            ["--name", "Not-A-Name", "--strategy", "fixed"],
+            ["--name", "Not-A-Name"],
             "SetupError: collection name 'Not-A-Name' is not a plain identifier",
         ),
         (
@@ -208,20 +216,17 @@ def test_a_finished_build_prints_what_it_printed_before(tmp_path):
         (
             "eval_retrieval.py",
             ["--collection", "docs_x", "--golden-set", "broken"],
-            "SetupError: line 2 of broken is not valid JSON",
+            "SetupError: broken: line 2 is not valid JSON",
         ),
         (
             "captions.py",
-            ["missing", "--strategy", "recursive", "--overlap-pct", "200"],
+            ["missing", "--overlap-pct", "200"],
             "SetupError: no chunk of 500 characters with an overlap of 200 percent",
         ),
-        *(
-            (
-                "captions.py",
-                ["missing", "--strategy", strategy, "--size", "0"],
-                "SetupError: no chunk of 0 characters",
-            )
-            for strategy in ("fixed", "parent_child")
+        (
+            "captions.py",
+            ["missing", "--size", "0"],
+            "SetupError: no chunk of 0 characters",
         ),
         (
             "eval_retrieval.py",
@@ -230,12 +235,12 @@ def test_a_finished_build_prints_what_it_printed_before(tmp_path):
         ),
         (
             "captions.py",
-            ["missing", "--strategy", "fixed", "--out", "."],
+            ["missing", "--out", "."],
             "SetupError: --out is a folder, not a file: .",
         ),
         (
             "captions.py",
-            ["missing", "--strategy", "fixed", "--out", "nowhere/batch.json"],
+            ["missing", "--out", "nowhere/batch.json"],
             "MissingFileError: the folder of --out does not exist: nowhere/batch.json",
         ),
     ],
@@ -248,7 +253,10 @@ def test_a_run_that_cannot_start_says_what_to_put_right(tmp_path, script, argume
     """
     marker = f"sentinel-{uuid.uuid4().hex}"
     (tmp_path / "broken").write_text(f'{{}}\n{{"question": {marker}\n')
-    environment = {"ASSISTANT_CAPTIONS_FILE": "captions.json"} if script == "captions.py" else {}
+    captions = tmp_path / "captions.json"
+    captions.write_text("{}")
+    unset = "no captions file configured" in said
+    environment = {} if unset else {"ASSISTANT_CAPTIONS_FILE": str(captions)}
 
     ended, _ = _run(tmp_path, script, *arguments, **environment)
 
@@ -281,14 +289,24 @@ def test_a_captions_file_that_cannot_be_read_is_not_a_first_run(tmp_path, conten
         tmp_path,
         "captions.py",
         "missing",
-        "--strategy",
-        "fixed",
         ASSISTANT_CAPTIONS_FILE=str(path),
     )
 
     assert (ended.code, ended.out) == (1, "")
     assert said in ended.err
     assert "sentinel" not in ended.err
+
+
+def test_the_grader_s_help_needs_no_setting_of_the_application(tmp_path):
+    """
+    GIVEN an empty folder and an environment without SECRET_KEY
+    WHEN the grader runs with --help
+    THEN it exits 0 and prints its usage
+    """
+    ended, _ = _run(tmp_path, "grade_answers.py", "--help", secret_key=False)
+
+    assert ended.code == 0, ended.err
+    assert "--answers" in ended.out
 
 
 def test_seeding_refuses_a_folder_as_its_output_before_it_writes(tmp_path):

@@ -4,7 +4,7 @@ from typing import Any
 
 import pytest
 
-from api.sentry_filter import ALLOWED_REQUEST_HEADERS, scrub_span
+from api.observability.sentry_filter import ALLOWED_REQUEST_HEADERS, scrub_span
 
 # Not a credential: user and password of a test URL whose credentials scrub_span must cut.
 _CREDENTIALS = "user:pw"  # pragma: allowlist secret

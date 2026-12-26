@@ -1,5 +1,6 @@
 import AxeBuilder from '@axe-core/playwright';
 import { test, expect, type Page, type Request, type Route } from '@playwright/test';
+import { mockApp, openPanel, QUESTION, sse, STREAM, USER } from './assistant-app';
 
 // The panel exists only in a build made with VITE_ASSISTANT_ENABLED=true. In CI only the
 // `chromium-assistant` shard of the E2E job sets it, so the file runs there and skips in
@@ -11,24 +12,6 @@ test.skip(
   process.env.VITE_ASSISTANT_ENABLED !== 'true',
   'The assistant is built only with VITE_ASSISTANT_ENABLED=true'
 );
-
-const USER = {
-  id: 'e2e-user',
-  email: 'assistant-e2e@example.com',
-  first_name: 'Ada',
-  last_name: 'Tester',
-  photo_url: null,
-};
-
-const CONFIG = {
-  enabled: true,
-  model: 'test-model',
-  mode: 'workflow',
-  collection: 'test',
-  answer_provider: 'local',
-  query_provider: 'local',
-  embedding_provider: 'local',
-};
 
 const SOURCE = {
   n: 1,
@@ -63,13 +46,7 @@ const PROJECT = {
   role: 'admin',
 };
 
-const QUESTION = 'What does the result mean?';
-const STREAM = '**/api/v1/assistant/chat/stream';
 const WCAG_TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'];
-
-function sse(events: ReadonlyArray<readonly [string, unknown]>): string {
-  return events.map(([name, data]) => `event: ${name}\ndata: ${JSON.stringify(data)}\n\n`).join('');
-}
 
 const streamed = (route: Route) =>
   route.fulfill({
@@ -87,28 +64,12 @@ const refused = (status: number, headers: Record<string, string> = {}) => (route
 
 const questionOf = (request: Request): string => (request.postDataJSON() as { message: string }).message;
 
-/** Signs the app in and answers the config, with everything else a 404 so nothing reaches a server. */
-async function mockApp(page: Page, onStream: (route: Route) => unknown) {
-  await page.route('**/api/v1/**', (route) =>
-    route.fulfill({ status: 404, contentType: 'application/json', body: JSON.stringify({ detail: 'not mocked' }) })
-  );
-  await page.route('**/api/v1/auth/me', (route) => route.fulfill({ json: USER }));
-  await page.route('**/api/v1/assistant/config', (route) => route.fulfill({ json: CONFIG }));
-  await page.route(STREAM, onStream);
-}
-
 /** What the project page needs to stay on screen: any failed load sends the user back to the list. */
 async function mockProject(page: Page) {
   await page.route(`**/api/v1/projects/${PROJECT_ID}`, (route) => route.fulfill({ json: PROJECT }));
   for (const part of ['opinions', 'members', 'invitations']) {
     await page.route(`**/api/v1/projects/${PROJECT_ID}/${part}`, (route) => route.fulfill({ json: [] }));
   }
-}
-
-async function openPanel(page: Page, path = '/about') {
-  await page.goto(path);
-  await page.getByRole('button', { name: 'Assistant' }).first().click();
-  await expect(page.getByRole('dialog', { name: 'Assistant' })).toBeVisible();
 }
 
 const box = (page: Page) => page.getByRole('textbox', { name: 'Ask a question…' });
@@ -240,6 +201,32 @@ test.describe('Assistant panel', () => {
 
     expect((await general).postDataJSON()).toMatchObject({ message: QUESTION, project_id: null });
     await expect(page.getByRole('log')).toContainText('is the midpoint of the mean and the median');
+  });
+
+  test('a question typed in a project waits there and does not go to the general window', async ({ page }) => {
+    await mockApp(page, streamed);
+    await mockProject(page);
+    await openPanel(page, `/projects/${PROJECT_ID}`);
+    const dialog = page.getByRole('dialog', { name: 'Assistant' });
+    await expect(dialog).toHaveAccessibleDescription('Project “Flood prevention”');
+    await box(page).fill('typed in the project');
+    await dialog.getByRole('button', { name: 'Close' }).click();
+
+    await page.getByRole('navigation').getByRole('link', { name: 'Docs' }).click();
+    // The header is there on every page, and its button opens the panel for the page on the screen.
+    await expect(page.getByRole('heading', { level: 1, name: 'Documentation' })).toBeVisible();
+    await page.getByRole('button', { name: 'Assistant' }).first().click();
+    await expect(dialog).toHaveAccessibleDescription('Method and app');
+    await expect(box(page)).toHaveValue('');
+    await expect(dialog.getByRole('button', { name: 'Send' })).toBeDisabled();
+    await box(page).fill('typed in the general window');
+    await dialog.getByRole('button', { name: 'Close' }).click();
+
+    await page.goBack();
+    await expect(page.getByRole('heading', { level: 1, name: 'Flood prevention' })).toBeVisible();
+    await page.getByRole('button', { name: 'Assistant' }).first().click();
+    await expect(dialog).toHaveAccessibleDescription('Project “Flood prevention”');
+    await expect(box(page)).toHaveValue('typed in the project');
   });
 
   test('a stream that breaks keeps the text it delivered and offers to ask again', async ({ page }) => {

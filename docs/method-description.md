@@ -13,7 +13,7 @@
     - [Step 3: calculate the best compromise (ΓΩMean)](#step-3-calculate-the-best-compromise-γωmean)
     - [Step 4: calculate the maximum error (Δmax)](#step-4-calculate-the-maximum-error-δmax)
     - [Step 5: summary of results](#step-5-summary-of-results)
-- [A complete worked example](#a-complete-worked-example)
+- [A complete worked example: the five-manager budget](#a-complete-worked-example-the-five-manager-budget)
     - [Scenario: estimating a project budget](#scenario-estimating-a-project-budget)
     - [Solution](#solution)
 - [Why combine mean and median?](#why-combine-mean-and-median)
@@ -316,7 +316,7 @@ The complete BeCoMe result includes:
 
 ---
 
-## A complete worked example
+## A complete worked example: the five-manager budget
 
 ### Scenario: estimating a project budget
 

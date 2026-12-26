@@ -14,7 +14,7 @@ from sentry_sdk.integrations.logging import LoggingIntegration
 from sentry_sdk.integrations.redis import RedisIntegration
 from slowapi.errors import RateLimitExceeded
 
-from api.error_hooks import (
+from api.observability.error_hooks import (
     LifespanFailedError,
     install_loop_handler,
     install_process_hooks,
@@ -27,7 +27,6 @@ install_process_hooks()
 
 from api.config import Environment, Settings, get_settings
 from api.db.engine import create_db_and_tables, warm_up_connection_pool
-from api.logging_config import setup_logging
 from api.middleware.body_size import BodySizeLimitMiddleware
 from api.middleware.csrf import CSRFMiddleware
 from api.middleware.exception_handlers import register_exception_handlers
@@ -36,9 +35,15 @@ from api.middleware.rate_limit import enforce_default_limits, limiter, rate_limi
 from api.middleware.request_logging import RequestLoggingMiddleware
 from api.middleware.security_headers import SecurityHeadersMiddleware
 from api.middleware.unhandled_errors import UnhandledErrorMiddleware
+from api.observability.logging_config import setup_logging
+from api.observability.sentry_filter import (
+    data_collection,
+    filter_breadcrumb,
+    filter_event,
+    scrub_span,
+)
 from api.openapi_responses import APP_RESPONSES
 from api.routes import auth, calculate, health, invitations, opinions, projects, users
-from api.sentry_filter import data_collection, filter_breadcrumb, filter_event, scrub_span
 from api.startup_checks import run_startup_checks
 
 logger = logging.getLogger("api.main")
@@ -54,7 +59,7 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
 
     Starlette turns the traceback of whatever leaves the lifespan into a string and uvicorn logs
     it. So the failure is logged here, where the formatters reduce it, and
-    :class:`~api.error_hooks.LifespanFailedError` is raised in its place.
+    :class:`~api.observability.error_hooks.LifespanFailedError` is raised in its place.
 
     An interrupt, and a cancellation while the application serves, are no failure of the start or
     the stop. They pass through as the same exception, but without the exception behind it, which
@@ -96,7 +101,7 @@ async def _running(app: FastAPI) -> AsyncGenerator[None]:
     the app serves at once, and the task is cancelled if it is still running at
     shutdown, including when the app exits on an exception. Test runs skip the
     checks, which would reach the network. It also installs the loop handler of
-    ``api/error_hooks.py`` and puts the previous one back at shutdown.
+    ``api/observability/error_hooks.py`` and puts the previous one back at shutdown.
     """
     settings = get_settings()
     lifecycle = {"api_version": settings.api_version, "environment": settings.environment.value}
@@ -143,19 +148,19 @@ def _init_sentry(settings: Settings) -> None:
     integration. A no-op when the DSN is unset, which keeps development and
     tests offline.
 
-    What the SDK collects is set by :func:`api.sentry_filter.data_collection`, and three hooks
-    apply the allowlist again on the result: :func:`api.sentry_filter.filter_event` for
-    every event, which drops the repeats of a failed start or stop and empties the value of
-    every exception (a database error keeps its reduced text, and an exception of a marked
-    class keeps the first line of its message), :func:`api.sentry_filter.filter_breadcrumb` for
-    every breadcrumb and :func:`api.sentry_filter.scrub_span` for every span. The first two also
-    reduce the log record of a library, as the log handlers do. There are no transactions: a sampled
-    request is a segment span. The logging integration turns an ERROR record into an event and
-    an INFO record into a breadcrumb, and sends no record as a Sentry log. The SDK attaches no
-    stack trace to an event that has no exception, so such an ERROR record stays grouped by its
-    message. The Redis integration is switched off, and so are ``LangchainIntegration``,
-    ``LanggraphIntegration`` and ``OpenAIIntegration``: the assistant's failures reach Sentry
-    through its log record.
+    What the SDK collects is set by :func:`api.observability.sentry_filter.data_collection`, and
+    three hooks apply the allowlist again on the result:
+    :func:`api.observability.sentry_filter.filter_event` for every event, which drops the repeats of
+    a failed start or stop and empties the value of every exception (a database error keeps its
+    reduced text, and an exception of a marked class keeps the first line of its message),
+    :func:`api.observability.sentry_filter.filter_breadcrumb` for every breadcrumb and
+    :func:`api.observability.sentry_filter.scrub_span` for every span. The first two also reduce the
+    log record of a library, as the log handlers do. There are no transactions: a sampled request is
+    a segment span. The logging integration turns an ERROR record into an event and an INFO record
+    into a breadcrumb, and sends no record as a Sentry log. The SDK attaches no stack trace to an
+    event that has no exception, so such an ERROR record stays grouped by its message. The Redis
+    integration is switched off, and so are ``LangchainIntegration``, ``LanggraphIntegration`` and
+    ``OpenAIIntegration``: the assistant's failures reach Sentry through its log record.
 
     :param settings: Application settings.
     """
@@ -189,9 +194,9 @@ def _init_sentry(settings: Settings) -> None:
             # Left out, it follows SENTRY_DEBUG, and then the SDK prints the text of every
             # exception it drops as a repeat to stderr.
             debug=False,
-            # What the SDK collects, key by key (api/sentry_filter.py). This replaces the
-            # 2.x switches send_default_pii and include_local_variables; the SDK's defaults
-            # for it collect the user, the query string, bodies and frame locals.
+            # What the SDK collects, key by key (api/observability/sentry_filter.py). This replaces
+            # the 2.x switches send_default_pii and include_local_variables; the SDK's defaults for
+            # it collect the user, the query string, bodies and frame locals.
             data_collection=data_collection(),
             disabled_integrations=disabled_integrations,
             # The logging integration is not installed unless it is passed: an ERROR record

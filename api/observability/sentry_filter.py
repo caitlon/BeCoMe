@@ -7,8 +7,8 @@ defaults collect widely. Two hooks apply the exact allowlist again on what the S
 is dropped or a SDK default that moves does not let request data through unnoticed.
 
 A log record of a library keeps the words of its author and loses the values put into them
-(:mod:`api.foreign_records`): :func:`filter_event` does that for the event of such a record and
-:func:`filter_breadcrumb` for its breadcrumb.
+(:mod:`api.observability.foreign_records`): :func:`filter_event` does that for the event of such a
+record and :func:`filter_breadcrumb` for its breadcrumb.
 
 Only the request data listed here reaches the error tracker. Log records the SDK turns into
 breadcrumbs or event extras lose their ``ip`` field, which the access, auth, CSRF and
@@ -36,8 +36,8 @@ from api.db.error_text import (
     safe_error_text,
     safe_message_text,
 )
-from api.error_hooks import LifespanFailedError
-from api.foreign_records import message_template, reduce_foreign_record
+from api.observability.error_hooks import LifespanFailedError
+from api.observability.foreign_records import message_template, reduce_foreign_record
 
 if TYPE_CHECKING:
     from logging import LogRecord

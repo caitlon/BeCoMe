@@ -20,12 +20,10 @@ from api.current_user import (
     CurrentUserFresh,
     unauthorized,
 )
-from api.db.models import Project, User
+from api.db.models import User
 from api.dependencies import (
-    get_calculation_service,
+    get_account_deletion_service,
     get_data_export_service,
-    get_project_membership_service,
-    get_project_service,
     get_storage_service,
     get_user_service,
 )
@@ -34,14 +32,11 @@ from api.exceptions import (
     CurrentPasswordIncorrectError,
     CurrentPasswordThrottledError,
     InvalidProjectDispositionError,
-    MemberNotFoundError,
     PhotoContentMismatchError,
     PhotoDimensionsTooLargeError,
     PhotoTooLargeError,
     PhotoTypeNotAllowedError,
     PhotoUnreadableError,
-    ProjectNotFoundError,
-    ProjectOwnershipChangedError,
 )
 from api.middleware.rate_limit import (
     LIMIT_PHOTO,
@@ -59,6 +54,7 @@ from api.openapi_responses import (
     binary_content,
     refusals,
 )
+from api.routes.releasing_route import ReleasingRoute
 from api.schemas.auth import (
     ChangePasswordRequest,
     DeleteAccountRequest,
@@ -66,10 +62,8 @@ from api.schemas.auth import (
     UserResponse,
 )
 from api.schemas.data_export import DataExportResponse
-from api.services.calculation_service import CalculationService
+from api.services.account_deletion_service import AccountDeletionService
 from api.services.data_export_service import DataExportService
-from api.services.project_membership_service import ProjectMembershipService
-from api.services.project_service import ProjectService
 from api.services.storage import validation
 from api.services.storage.base import StorageService
 from api.services.storage.exceptions import (
@@ -89,7 +83,12 @@ from api.utils.upload import UploadTooLarge, read_within_limit
 # which it logs itself before raising, since the exception handler records only the type.
 logger = logging.getLogger("api.route.users")
 
-router = APIRouter(prefix="/api/v1/users", tags=["users"], responses=refusals(RATE_LIMITED))
+router = APIRouter(
+    prefix="/api/v1/users",
+    tags=["users"],
+    responses=refusals(RATE_LIMITED),
+    route_class=ReleasingRoute,
+)
 
 _PHOTO_NOT_FOUND = "Photo not found"
 _PHOTO_UPLOAD_UNAVAILABLE = "Photo upload is not available"
@@ -197,15 +196,41 @@ def _discard_photo(storage_service: StorageService | None, photo_key: str | None
             storage_service.delete(photo_key)
 
 
-def _discard_account_files(storage_service: StorageService | None, user_id: UUID) -> None:
+def _discard_account_files(storage_service: StorageService | None, user_id: UUID) -> list[str]:
     """Delete everything stored under an account, best effort: the storage layer logs a failure.
 
     :param storage_service: Storage service, None when not configured.
     :param user_id: Owner of the files.
+    :return: Keys of the removed objects, none when the removal did not go through.
     """
-    if storage_service:
-        with suppress(StorageError):
-            storage_service.delete_account(user_id)
+    if not storage_service:
+        return []
+    try:
+        return storage_service.delete_account(user_id)
+    except StorageError:
+        return []
+
+
+def _forget_photo(service: UserService, user_id: UUID, removed_keys: list[str]) -> None:
+    """Take a removed photo off an account that stays, best effort.
+
+    It runs while the error of the deletion is on its way out. A failing write must not replace
+    that error, so its failure is only logged.
+
+    :param service: User service, on the session the deletion used
+    :param user_id: Account that is still there
+    :param removed_keys: Keys of the removed objects; a photo with another key stays
+    """
+    try:
+        service.replace_photo_key(user_id, None, expected_keys=removed_keys)
+    except Exception:
+        logger.warning(
+            "Photo key could not be cleared",
+            exc_info=True,
+            extra={"event": "photo_key_not_cleared", "user_id": str(user_id)},
+        )
+    finally:
+        service.release_connection()
 
 
 def _check_and_store_photo(
@@ -433,9 +458,6 @@ def change_password(
         *_PASSWORD_CONFIRMATION,
         AccountHasOwnedProjectsError,
         InvalidProjectDispositionError,
-        ProjectNotFoundError,
-        MemberNotFoundError,
-        ProjectOwnershipChangedError,
     ),
 )
 @limiter.limit(LIMIT_PWD_RESET)
@@ -444,13 +466,9 @@ def delete_current_user(
     current_user: CurrentUserFresh,
     data: DeleteAccountRequest,
     service: Annotated[UserService, Depends(get_user_service)],
-    project_service: Annotated[ProjectService, Depends(get_project_service)],
-    membership_service: Annotated[
-        ProjectMembershipService, Depends(get_project_membership_service)
-    ],
+    deletion_service: Annotated[AccountDeletionService, Depends(get_account_deletion_service)],
     storage_service: Annotated[StorageService | None, Depends(get_storage_service)],
     store: Annotated[RevocationStore, Depends(get_revocation_store)],
-    calculation_service: Annotated[CalculationService, Depends(get_calculation_service)],
     throttle: Annotated[LoginThrottle, Depends(get_current_password_throttle)],
 ) -> None:
     """Delete the authenticated user's account (GDPR Article 17, right to erasure).
@@ -466,22 +484,36 @@ def delete_current_user(
     Every project the user still admins must be handled first via ``data``: transfer it
     to another member, or delete it (its opinions and invitations cascade away). This
     keeps erasure from silently destroying other experts' contributions while still
-    letting the user leave. Everything stored under the account in object storage is removed
-    too, best effort: a storage failure does not stop the deletion.
-    Every token issued for this account is invalidated (M2), so a still-warm cache
-    entry cannot serve the deleted account past this request. Results of projects that lose
-    an opinion are recalculated in the same transaction as the account deletion.
+    letting the user leave.
+
+    The steps run in this order:
+
+    1. The dispositions are checked without locks, so a wrong request is refused before
+       anything is touched.
+    2. Everything stored under the account in object storage is removed, best effort: a
+       storage failure does not stop the deletion.
+    3. :class:`AccountDeletionService` checks the dispositions again under its locks and
+       does the database work in one transaction. The deletion is then logged, before
+       anything else can fail.
+    4. The photo whose key the account held is removed, for an upload that committed while
+       this request ran.
+    5. Every token issued for the account is revoked (M2), so a still-warm cache entry
+       cannot serve the deleted account.
+
+    The files go before the account, so that a process that dies between the two leaves no
+    photo of a person who no longer exists. It follows that when step 3 refuses, for a project
+    that changed after step 1, or fails before its commit is applied, the projects and the
+    account stay as they were and the photo is gone. The account then gives up the key of the
+    removed photo, best effort, unless the removal did not go through or a newer photo is there.
 
     :param request: FastAPI request (for logging)
     :param current_user: User from JWT token
-    :param service: User service
-    :param project_service: Project service (ownership handling)
-    :param membership_service: Membership service (validates transfer targets)
+    :param data: Current password and per-owned-project dispositions (transfer or delete)
+    :param service: User service (checks the password, clears the key of a removed photo)
+    :param deletion_service: Checks the dispositions, deletes the account, settles its projects
     :param storage_service: Storage service (None when not configured)
     :param store: Revocation store (invalidates tokens issued before the deletion)
-    :param calculation_service: Calculation service (recalculates affected project results)
     :param throttle: Per-account current-password throttle
-    :param data: Current password and per-owned-project dispositions (transfer or delete)
     :raises CurrentPasswordIncorrectError: If the current password does not match
     :raises CurrentPasswordThrottledError: If the account is locked after repeated misses
     :raises AccountHasOwnedProjectsError: If an owned project has no disposition
@@ -489,63 +521,25 @@ def delete_current_user(
     """
     _verify_current_password(service, current_user, data.current_password, throttle)
 
-    dispositions = data.project_dispositions
-    owned_by_id = {p.id: p for p in project_service.get_owned_projects(current_user.id)}
-
-    # Each owned project must be handled exactly once; no disposition may name a project
-    # the user does not own.
-    if {d.project_id for d in dispositions} != set(owned_by_id) or len(dispositions) != len(
-        owned_by_id
-    ):
-        raise AccountHasOwnedProjectsError(
-            "Provide a disposition (transfer or delete) for each project you own."
-        )
-
-    # Validate everything before mutating anything, so a bad disposition cannot leave the
-    # account half-erased.
-    transfers: list[tuple[Project, UUID]] = []
-    deletes: list[UUID] = []
-    for d in dispositions:
-        if d.action == "delete":
-            deletes.append(d.project_id)
-        elif d.new_admin_id is None or d.new_admin_id == current_user.id:
-            raise InvalidProjectDispositionError(
-                "A transfer must name another member as the new admin."
-            )
-        elif not membership_service.is_member(
-            d.project_id, d.new_admin_id
-        ) or membership_service.is_demo_account(d.new_admin_id):
-            # A demo account passes is_member (it is seeded into every example project),
-            # so it needs its own check here rather than being caught by the branch
-            # above. It is treated the same as a non-member, for the same reason
-            # ProjectService.transfer_ownership refuses one.
-            raise InvalidProjectDispositionError("The new admin must be a member of the project.")
-        else:
-            transfers.append((owned_by_id[d.project_id], d.new_admin_id))
-
-    for project, new_admin_id in transfers:
-        project_service.transfer_ownership(project, new_admin_id)
-    for project_id in deletes:
-        project_service.delete_project(project_id)
-
     user_id = current_user.id
-    email = current_user.email
-    # The bucket is asked next, so the connection goes back to the pool first.
-    service.release_connection()
+    deletion_service.check_dispositions(user_id, data.project_dispositions)
 
     # Erasure covers object storage too (GDPR Art. 17), whatever the row points at.
-    _discard_account_files(storage_service, user_id)
+    removed_keys = _discard_account_files(storage_service, user_id)
 
-    last_key = service.delete_user(current_user, calculation_service)
+    try:
+        photo_key = deletion_service.delete(user_id, data.project_dispositions)
+    except Exception:
+        if removed_keys:
+            _forget_photo(service, user_id, removed_keys)
+        raise
+    log_account_deletion(user_id, current_user.email, request)
+
     # By its key as well: an upload that committed while this request ran may not be in the
     # listing, and the photo goes even when the listing failed.
-    _discard_photo(storage_service, last_key)
+    _discard_photo(storage_service, photo_key)
 
-    # M2: revoke the deleted user's tokens so the account cannot outlive its data
-    # via a still-warm cache entry (decode rejects the token before the cache).
     store.set_user_valid_after(user_id, datetime.now(UTC))
-
-    log_account_deletion(user_id, email, request)
 
 
 @router.post(

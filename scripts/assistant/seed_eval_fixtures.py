@@ -73,8 +73,8 @@ from api.data.example_project import EXAMPLE_EXPERTS
 from api.db.engine import _is_local_database, create_db_and_tables, get_engine
 from api.db.models import CalculationResult, MemberRole, Project, ProjectMember, User
 from api.db.utils import utc_now
-from api.error_hooks import install_process_hooks
-from api.schemas.calculation import FuzzyNumberOutput
+from api.observability.error_hooks import install_process_hooks
+from api.schemas.calculation import CalculationResultResponse
 from api.schemas.project import ProjectCreate
 from api.services.agreement_level import derive_agreement
 from api.services.calculation_service import CalculationService
@@ -309,32 +309,25 @@ def _ensure_pendlers_project(session: Session, owner: User) -> tuple[Project, bo
 
 
 def _result_payload(project: Project, result: CalculationResult) -> dict[str, Any]:
-    """Shape a stored result as ``GET /projects/{id}/result`` reads it.
+    """Shape a stored result as ``GET /projects/{id}/result`` answers it.
 
     :param project: Project the result belongs to, for its scale.
     :param result: The stored calculation.
-    :return: The ``result`` object of the output document.
+    :return: The ``result`` object of the output document: that answer without
+        ``likert_recommendation`` and ``calculated_at``.
     """
-    best = (
+    verdict = derive_verdict(
+        project,
         result.best_compromise_lower,
         result.best_compromise_peak,
         result.best_compromise_upper,
     )
-    verdict = derive_verdict(project, *best)
-    return {
-        "best_compromise": FuzzyNumberOutput.from_bounds(*best).model_dump(),
-        "arithmetic_mean": FuzzyNumberOutput.from_bounds(
-            result.arithmetic_mean_lower, result.arithmetic_mean_peak, result.arithmetic_mean_upper
-        ).model_dump(),
-        "median": FuzzyNumberOutput.from_bounds(
-            result.median_lower, result.median_peak, result.median_upper
-        ).model_dump(),
-        "max_error": result.max_error,
-        "num_experts": result.num_experts,
-        "agreement_level": str(derive_agreement(project, result.max_error)),
-        "likert_value": verdict.likert_value if verdict else None,
-        "likert_decision": verdict.decision_text if verdict else None,
-    }
+    response = CalculationResultResponse.from_model(
+        result,
+        agreement_level=derive_agreement(project, result.max_error),
+        verdict=verdict,
+    )
+    return response.model_dump(mode="json", exclude={"likert_recommendation", "calculated_at"})
 
 
 def _project_payload(session: Session, key: str, project: Project) -> dict[str, Any]:

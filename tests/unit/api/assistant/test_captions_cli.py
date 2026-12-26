@@ -1,6 +1,5 @@
 """Unit tests for the captions-refresh CLI's commands (fakes only, no network, no
-database - captions.py itself never needs either for "missing", and "merge" needs
-neither for any strategy)."""
+database - captions.py itself needs neither for "missing", "merge" or "prune")."""
 
 import argparse
 import json
@@ -14,14 +13,7 @@ from tests.shared.scripts import load_script
 
 captions_cli = load_script("scripts/assistant/captions.py")
 
-
-@pytest.fixture(autouse=True)
-def _isolated_from_dotenv(tmp_path, monkeypatch):
-    """Run each test where no .env exists, so Settings never sees a developer's real corpus."""
-    monkeypatch.chdir(tmp_path)
-    monkeypatch.delenv("ASSISTANT_PRIVATE_CORPUS_MANIFEST", raising=False)
-    monkeypatch.delenv("ASSISTANT_PRIVATE_CORPUS_DIRS", raising=False)
-    monkeypatch.delenv("ASSISTANT_CAPTIONS_FILE", raising=False)
+pytestmark = pytest.mark.usefixtures("no_dotenv")
 
 
 class TestReadCaptionsOrEmpty:
@@ -227,11 +219,11 @@ class TestRunMissing:
         # GIVEN
         doc_a = Document(
             page_content="First document text, all captioned.",
-            metadata={"title": "Doc A", "layer": "public"},
+            metadata={"title": "Doc A", "layer": "public", "heading_path": ""},
         )
         doc_b = Document(
             page_content="Second document text, still needs a caption.",
-            metadata={"title": "Doc B", "layer": "local"},
+            metadata={"title": "Doc B", "layer": "local", "heading_path": ""},
         )
         monkeypatch.setattr(
             captions_cli, "load_corpus", lambda settings, repo_root, wave: [doc_a, doc_b]
@@ -244,9 +236,7 @@ class TestRunMissing:
             secret_key="test-secret-key", assistant_captions_file=str(captions_path)
         )
         out_path = tmp_path / "batch.json"
-        args = argparse.Namespace(
-            strategy="fixed", size=500, overlap_pct=10, wave=1, out=str(out_path)
-        )
+        args = argparse.Namespace(size=500, overlap_pct=10, wave=1, out=str(out_path))
 
         # WHEN
         captions_cli._run_missing(args, settings, repo_root=tmp_path)
@@ -273,14 +263,17 @@ class TestRunMissing:
         THEN it only prints the count; no file is written
         """
         # GIVEN
-        doc = Document(page_content="Solo document.", metadata={"title": "Doc", "layer": "public"})
+        doc = Document(
+            page_content="Solo document.",
+            metadata={"title": "Doc", "layer": "public", "heading_path": ""},
+        )
         monkeypatch.setattr(captions_cli, "load_corpus", lambda settings, repo_root, wave: [doc])
         captions_path = tmp_path / "captions.json"
         captions_path.write_text(json.dumps({}), encoding="utf-8")
         settings = Settings(
             secret_key="test-secret-key", assistant_captions_file=str(captions_path)
         )
-        args = argparse.Namespace(strategy="fixed", size=500, overlap_pct=10, wave=1, out=None)
+        args = argparse.Namespace(size=500, overlap_pct=10, wave=1, out=None)
 
         # WHEN
         captions_cli._run_missing(args, settings, repo_root=tmp_path)
@@ -292,36 +285,6 @@ class TestRunMissing:
         )
         assert list(tmp_path.iterdir()) == [captions_path]
 
-    def test_does_not_build_an_embeddings_client_for_a_non_semantic_strategy(
-        self, tmp_path, capsys, monkeypatch
-    ):
-        """
-        GIVEN a non-semantic strategy and load_corpus substituted for one document
-        WHEN _run_missing runs
-        THEN it never calls make_embeddings, so no embedding server is required
-        """
-        # GIVEN
-        doc = Document(page_content="Solo document.", metadata={"title": "Doc", "layer": "public"})
-        monkeypatch.setattr(captions_cli, "load_corpus", lambda settings, repo_root, wave: [doc])
-
-        def _fail_if_called(settings):
-            raise AssertionError("make_embeddings must not be called for strategy='fixed'")
-
-        monkeypatch.setattr(captions_cli, "make_embeddings", _fail_if_called)
-        captions_path = tmp_path / "captions.json"
-        captions_path.write_text(json.dumps({}), encoding="utf-8")
-        settings = Settings(
-            secret_key="test-secret-key", assistant_captions_file=str(captions_path)
-        )
-        args = argparse.Namespace(strategy="fixed", size=500, overlap_pct=10, wave=1, out=None)
-
-        # WHEN / THEN: no AssertionError means make_embeddings was never called
-        captions_cli._run_missing(args, settings, repo_root=tmp_path)
-        assert (
-            capsys.readouterr().out.strip()
-            == "1 of 1 chunks have no caption; 0 captions match no chunk"
-        )
-
     def test_prints_how_many_captions_match_no_chunk(self, tmp_path, capsys, monkeypatch):
         """
         GIVEN a captions file with one entry for the corpus's only chunk and one entry
@@ -330,7 +293,10 @@ class TestRunMissing:
         THEN it reports that stale count alongside the missing/total counts
         """
         # GIVEN
-        doc = Document(page_content="Solo document.", metadata={"title": "Doc", "layer": "public"})
+        doc = Document(
+            page_content="Solo document.",
+            metadata={"title": "Doc", "layer": "public", "heading_path": ""},
+        )
         monkeypatch.setattr(captions_cli, "load_corpus", lambda settings, repo_root, wave: [doc])
         captions_path = tmp_path / "captions.json"
         captions_path.write_text(
@@ -342,7 +308,7 @@ class TestRunMissing:
         settings = Settings(
             secret_key="test-secret-key", assistant_captions_file=str(captions_path)
         )
-        args = argparse.Namespace(strategy="fixed", size=500, overlap_pct=10, wave=1, out=None)
+        args = argparse.Namespace(size=500, overlap_pct=10, wave=1, out=None)
 
         # WHEN
         captions_cli._run_missing(args, settings, repo_root=tmp_path)
@@ -366,7 +332,10 @@ class TestRunPrune:
              and reports removed 1, kept 1
         """
         # GIVEN
-        doc = Document(page_content="Solo document.", metadata={"title": "Doc", "layer": "public"})
+        doc = Document(
+            page_content="Solo document.",
+            metadata={"title": "Doc", "layer": "public", "heading_path": ""},
+        )
         monkeypatch.setattr(captions_cli, "load_corpus", lambda settings, repo_root, wave: [doc])
         current_key = chunk_key(doc.page_content)
         captions_path = tmp_path / "captions.json"
@@ -377,7 +346,7 @@ class TestRunPrune:
         settings = Settings(
             secret_key="test-secret-key", assistant_captions_file=str(captions_path)
         )
-        args = argparse.Namespace(strategy="fixed", size=500, overlap_pct=10, wave=1)
+        args = argparse.Namespace(size=500, overlap_pct=10, wave=1)
 
         # WHEN
         captions_cli._run_prune(args, settings, repo_root=tmp_path)
@@ -397,7 +366,10 @@ class TestRunPrune:
         THEN it reports removed 0, kept 1 and leaves the file's bytes untouched
         """
         # GIVEN
-        doc = Document(page_content="Solo document.", metadata={"title": "Doc", "layer": "public"})
+        doc = Document(
+            page_content="Solo document.",
+            metadata={"title": "Doc", "layer": "public", "heading_path": ""},
+        )
         monkeypatch.setattr(captions_cli, "load_corpus", lambda settings, repo_root, wave: [doc])
         current_key = chunk_key(doc.page_content)
         captions_path = tmp_path / "captions.json"
@@ -406,7 +378,7 @@ class TestRunPrune:
         settings = Settings(
             secret_key="test-secret-key", assistant_captions_file=str(captions_path)
         )
-        args = argparse.Namespace(strategy="fixed", size=500, overlap_pct=10, wave=1)
+        args = argparse.Namespace(size=500, overlap_pct=10, wave=1)
 
         # WHEN
         captions_cli._run_prune(args, settings, repo_root=tmp_path)
@@ -423,7 +395,10 @@ class TestRunPrune:
              file's bytes are unchanged
         """
         # GIVEN
-        doc = Document(page_content="Solo document.", metadata={"title": "Doc", "layer": "public"})
+        doc = Document(
+            page_content="Solo document.",
+            metadata={"title": "Doc", "layer": "public", "heading_path": ""},
+        )
         monkeypatch.setattr(captions_cli, "load_corpus", lambda settings, repo_root, wave: [doc])
         captions_path = tmp_path / "captions.json"
         original = json.dumps({"stale-key-1": "Orphan one.", "stale-key-2": "Orphan two."})
@@ -431,7 +406,7 @@ class TestRunPrune:
         settings = Settings(
             secret_key="test-secret-key", assistant_captions_file=str(captions_path)
         )
-        args = argparse.Namespace(strategy="fixed", size=500, overlap_pct=10, wave=1)
+        args = argparse.Namespace(size=500, overlap_pct=10, wave=1)
 
         # WHEN
         with pytest.raises(SystemExit, match="none of the 2 captions matches a chunk"):
@@ -456,7 +431,7 @@ class TestMain:
             captions_cli,
             "_parse_args",
             lambda: argparse.Namespace(
-                command="missing", strategy="fixed", size=500, overlap_pct=10, wave=1, out=None
+                command="missing", size=500, overlap_pct=10, wave=1, out=None
             ),
         )
         monkeypatch.setattr(

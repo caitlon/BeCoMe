@@ -85,7 +85,7 @@ class TestInvitationLookup:
         # WHEN/THEN
         with pytest.raises(UserNotFoundForInvitationError):
             service.invite_by_email(
-                project=project,
+                project_id=project.id,
                 inviter_id=owner.id,
                 invitee_email=DEMO_EMAIL,
             )

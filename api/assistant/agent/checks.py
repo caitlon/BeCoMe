@@ -12,7 +12,7 @@ import unicodedata
 from bisect import bisect_left
 from collections import deque
 from collections.abc import Callable, Collection, Iterable, Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from decimal import ROUND_DOWN, ROUND_HALF_UP, Context, Decimal
 from functools import lru_cache
 from itertools import groupby, islice, product
@@ -21,9 +21,10 @@ from typing import Literal, NamedTuple
 from api.assistant.agent.character_references import Reference, find_references
 from api.assistant.agent.inline_markup import Markup, read_paragraphs
 from api.assistant.agent.list_numbering import (
+    FLOWING_BLOCKS,
+    block_ranges,
     break_ranges,
     definition_labels,
-    flowing_ranges,
     has_too_many_quotes,
     may_read_otherwise,
     open_html_start,
@@ -326,6 +327,30 @@ _SIZE_BEHIND = re.compile(
     rf"(?:{'|'.join(_SIZES)})(?:(?!{_WORD_CHAR})|(?={_CURRENCY_BESIDE}(?!{_PURE_LETTER}|\d)))"
     rf"|x(?=[^\S\n]+{_PURE_LETTER})"
 )
+# The words and abbreviations of size that may also stand one blank after a number (``75 mil.``,
+# ``**75** mil.``), in any case, by the power of ten each stands for. A letter alone is none there:
+# ``5 m`` is a length, and ``5 k 10`` is Czech for 5 to 10. The Czech ``bilion`` is a million
+# millions.
+_SIZE_ENDING = (
+    r"(?:[aeiuy\u011b\u016f]|em|ech|[u\u016f]m|[i\u00ed]ch|[a\u00e1]ch|[a\u00e1]m|ami|ou)?"
+)
+_SIZE_WORDS = {
+    3: rf"tis|tis[i\u00ed]c{_SIZE_ENDING}|thousands?",
+    6: rf"mil|mio|mln|mn|mili[o\u00f3]n{_SIZE_ENDING}|millions?",
+    9: rf"mld|mrd|bn|miliard{_SIZE_ENDING}|billions?",
+    12: rf"bili[o\u00f3]n{_SIZE_ENDING}",
+}
+# The emphasis marks beside a number and its word: stars, underscores, and what an underscore run
+# that is taken out leaves.
+_EMPHASIS = rf"[*_{_DROPPED}]{{0,4}}"
+_SIZE_WORD = re.compile(
+    rf"(?:{'|'.join(f'(?P<p{power}>{words})' for power, words in _SIZE_WORDS.items())})"
+    rf"(?!_*[^\W_{_NOTE_MARKS}])",
+    re.IGNORECASE,
+)
+_SIZE_AFTER_BLANK = re.compile(
+    rf"{_EMPHASIS}{_SPACE}{_EMPHASIS}{_SIZE_WORD.pattern}", re.IGNORECASE
+)
 # A word and a hyphen before a number with such a letter: a name (``GPT-4k``), and no range, whose
 # first part starts with a digit (``250k-300k``) or with a currency (``CZK250k-300k``).
 _NAME_AND_HYPHEN = re.compile(
@@ -363,6 +388,14 @@ _RAISED_ORDINAL = re.compile("\u02e2\u1d57|\u207f\u1d48|\u02b3\u1d48|\u1d57\u02b
 _MINUS_SIGNS = "-\u2212\u2010\u2011\u2012\u2013\u2014\u2015\u02d7\u207b\u2796\ufe58\ufe63\uff0d"
 # Those of them that write a range: the figure, en and em dash and the bar.
 _RANGE_DASHES = "\u2012\u2013\u2014\u2015"
+# What joins two numbers whose size is written after the second alone (``200-250k``, ``$5 to $60
+# billion``): a hyphen, a dash or a minus sign with or without blanks, or a word, English or Czech,
+# then the sign and the currency of the second number.
+_RANGE_LINK = re.compile(
+    rf"{_EMPHASIS}(?:{_SPACE}?[{_HYPHENS}{_RANGE_DASHES}\u2212]{_SPACE}?"
+    rf"|{_SPACE}(?:to|and|or|a|a\u017e|do|nebo){_SPACE}){_EMPHASIS}[{_MINUS_SIGNS}]?"
+    rf"(?:(?:{_CURRENCY_NAME.pattern}|\\?[$\u20ac\u00a3\u00a5]){_SPACE}?)?{_EMPHASIS}"
+)
 _SIGN_PREFIXES = "([{=,;:"
 # What stands before a minus on the raw text decides whether it is a sign (see ``_is_signed``).
 # After one of these it is not: a sentence or an ordinal ends (``3.-5. krok``), a unit ends a number
@@ -441,14 +474,21 @@ def _citation_spans(text: str) -> list[tuple[int, int, set[int]]]:
 def unknown_citations(answer: str, valid_numbers: set[int]) -> list[str]:
     """List the citations of an answer that name a source which was not given.
 
+    A citation is a bracket group such as ``[1]``, ``[1, 2]``, ``[1-3]``, ``[Source 1]``, ``[doc1]``
+    or the full-width ``\u30101\u3011``. A range that counts up names every number in it, and a
+    markdown link ``[1](https://...)`` counts as the citation ``[1]``. A bracket with a decimal
+    point or with a word that is not in ``_LABEL_WORDS`` is ordinary text (``[11.54, 14.19]``,
+    ``[lower 6, upper 11]``).
+    What the reading misses is in ``docs/assistant.md``: a fuzzy number written ``[6, 8, 11]`` is
+    read as a citation, and the full-width form with a dagger is not.
+
     The chat panel draws a marker only for a plain ``[n]``, so a warning about the citations
     names the brackets it means, such as ``[1, 9]``, ``[Source 9]`` or a ``[9]`` written in code.
 
     :param answer: The model's final answer text.
     :param valid_numbers: The source numbers handed out this turn, one-based.
-    :return: Each citation, read as :func:`check_citations` reads it, that names at least one
-        number not in ``valid_numbers``: as written in the answer, in order of appearance, each
-        spelling once. It is empty exactly when :func:`check_citations` passes.
+    :return: Each citation that names at least one number not in ``valid_numbers``: as written in
+        the answer, in order of appearance, each spelling once. A citation of ``0`` is always one.
     """
     return list(
         dict.fromkeys(
@@ -459,34 +499,8 @@ def unknown_citations(answer: str, valid_numbers: set[int]) -> list[str]:
     )
 
 
-def check_citations(answer: str, valid_numbers: set[int]) -> bool:
-    """Check that every citation in the answer names a source that was given.
-
-    A citation is a bracket group such as ``[1]``, ``[1, 2]``, ``[1-3]``,
-    ``[Source 1]``, ``[doc1]`` or the full-width ``\u30101\u3011``; a range names every
-    number in it, and a markdown link ``[1](https://...)`` counts as the citation
-    ``[1]``. A bracket holding a decimal, such as ``[11.54, 14.19]``, is not a citation.
-    Every number in a bracket may carry its own label (``[Source 1, Source 2]``), but
-    the label must be one of a fixed set of source words (source, doc, ref, reference,
-    excerpt, passage and their Czech and Russian counterparts, in any case): any other
-    word makes the bracket ordinary text, as in ``[lower 6, upper 11]``.
-    Known limits: a square-bracketed group of bare integers is read as a citation, so a
-    fuzzy number written ``[6, 8, 11]`` is misread; and the full-width form with a
-    dagger, a number followed by a dagger and a word inside full-width brackets, as some
-    models write it, is not read.
-    The chat panel shows the 1 of ``[1](https://...)`` bare, so :func:`find_ungrounded_numbers`
-    checks it as a number as well.
-
-    :param answer: The model's final answer text.
-    :param valid_numbers: The source numbers handed out this turn, one-based.
-    :return: True when every cited number is in ``valid_numbers``; an answer with no
-        citation passes, and a citation of ``0`` never does.
-    """
-    return cited_numbers(answer) <= valid_numbers
-
-
 def cited_numbers(answer: str) -> set[int]:
-    """List the source numbers an answer cites, read as :func:`check_citations` reads them.
+    """List the source numbers an answer cites, read as :func:`unknown_citations` reads them.
 
     :param answer: The model's final answer text.
     :return: Every number named by a citation in the answer, ranges expanded.
@@ -506,8 +520,8 @@ class _Token:
         is grounded when all numbers of any one reading are.
     :ivar parts: The two numbers that the token is when its first digits end the word before it
         (see :func:`_parts_after_word`), or nothing.
-    :ivar power: The power of ten its mark of size stands for (see ``_SIZES``): 3 for ``250k``,
-        which is 250 or 250 000.
+    :ivar power: The power of ten its size stands for (see ``_SIZES`` and ``_SIZE_WORDS``): 3 for
+        ``250k`` and ``250 tis.``, which are 250 or 250 000.
     """
 
     written: str
@@ -538,22 +552,13 @@ def _read_spaced(text: str) -> list[list[Decimal]]:
     return readings
 
 
-def _read_grouped(text: str) -> list[list[Decimal]]:
-    """Read ``1,234.56``: comma-grouped thousands with a dot decimal.
+def _read_one(text: str) -> list[list[Decimal]]:
+    """Read ``14``, ``14.19`` or ``1,234.56``: one number, its thousands grouped with commas.
 
     :param text: The matched text.
     :return: The one reading.
     """
     return [[Decimal(text.replace(",", ""))]]
-
-
-def _read_dotted(text: str) -> list[list[Decimal]]:
-    """Read ``1.000,50``: dot-grouped thousands with a decimal comma.
-
-    :param text: The matched text.
-    :return: The one reading.
-    """
-    return [[Decimal(text.replace(".", "").replace(",", "."))]]
 
 
 def _read_dotgroup(text: str) -> list[list[Decimal]]:
@@ -614,17 +619,9 @@ def _read_fraction(text: str) -> list[list[Decimal]]:
     return [[Decimal(re.sub(_SPACE, "", text[:-1]) + str(part)[1:])]]
 
 
-def _read_plain(text: str) -> list[list[Decimal]]:
-    """Read ``14`` or ``14.19``.
-
-    :param text: The matched text.
-    :return: The one reading.
-    """
-    return [[Decimal(text)]]
-
-
 # The forms of a number, tried in this order at each position (the first that matches
-# wins): the pattern of each, and the function that reads what it matched.
+# wins): the pattern of each, and the function that reads what it matched. ``\d`` takes the digits of
+# every script: a full-width digit is a number like an ASCII one.
 _NUMBER_FORMS: dict[str, tuple[str, Callable[[str], list[list[Decimal]]]]] = {
     "fraction": (
         rf"(?:{_GROUPS_START}\d{{1,3}}(?:{_SPACE}\d{{3}})+|\d+)[{_FRACTIONS}](?!\d)",
@@ -636,11 +633,14 @@ _NUMBER_FORMS: dict[str, tuple[str, Callable[[str], list[list[Decimal]]]]] = {
     ),
     "grouped": (
         r"\d{1,3}(?:,\d{3})+\.\d+",
-        _read_grouped,
+        _read_one,
     ),
+    # One number (``1.422,7``), unless another part follows: ``(1.500,2.500)`` and
+    # ``(1.884,90,12.1)`` are lists.
     "dotted": (
         r"[1-9]\d{0,2}(?:\.\d{3})+,\d+(?!\d|[.,]\d)",
-        _read_dotted,
+        # Dot-grouped thousands with a decimal comma.
+        lambda text: _read_one(text.replace(".", "").replace(",", ".")),
     ),
     "commas": (
         r"\d+(?:\.\d+)?(?:,\d+(?:\.\d+)?)+",
@@ -652,7 +652,7 @@ _NUMBER_FORMS: dict[str, tuple[str, Callable[[str], list[list[Decimal]]]]] = {
     ),
     "plain": (
         r"\d+(?:\.\d+)?",
-        _read_plain,
+        _read_one,
     ),
 }
 _NUMBER = re.compile(
@@ -718,6 +718,25 @@ def _size_behind(text: str, start: int, end: int) -> str:
     return found[0]
 
 
+def _size_after(text: str, start: int, end: int) -> tuple[str, int] | None:
+    """Read what stands behind a number: a mark of size, a word of size or a word it is part of.
+
+    :param text: The scanned text.
+    :param start: Index of the number's first digit.
+    :param end: Index after its last one.
+    :return: The mark that belongs to how the number is written, and the power of ten of its size:
+        ``k`` and 3 for ``250k``, nothing and 6 for ``75 mil.``, nothing and 0 for ``5 m`` and
+        ``5000CZK``. None for a number that a letter behind it makes part of a word (``8mm``).
+    """
+    if not _LETTER_OR_UNDERSCORE.match(text, end):
+        found = _SIZE_AFTER_BLANK.match(text, end)
+        return "", int(str(found.lastgroup)[1:]) if found else 0
+    size = _size_behind(text, start, end)
+    if size or _CURRENCY_BEHIND.match(text, end):
+        return size, _SIZES.get(size, 0)
+    return None
+
+
 def _parts_after_word(text: str, match: re.Match[str]) -> tuple[_Token, ...]:
     """Read a number whose first digits may end the word before it, as in ``gpt-4 128 000``.
 
@@ -754,6 +773,10 @@ def _scan_numbers(text: str) -> list[_Token]:
     ``_GROUPS_START``), and may be one after a word with a hyphen and digits (``gpt-4 128 000``,
     see :func:`_parts_after_word`).
 
+    A word of size one blank after a number gives it a further value, and is no part of how it is
+    written (see ``_SIZE_WORDS``). The first number of a range without a size of its own shares the
+    one of the second (``200-250k``, see ``_RANGE_LINK``).
+
     A superscript or subscript digit, a fraction, a digit in a circle and a raised or lowered
     letter are no such letters (``100\u00b2`` is 100, see ``_NOTE_MARKS``), but a raised
     ordinal ending is part of the word (``5\u1d57\u02b0``). A fraction right after a whole number
@@ -764,24 +787,26 @@ def _scan_numbers(text: str) -> list[_Token]:
     """
     text = _LATEX_COMMA.sub(",", _LATEX_SPACE.sub(" ", text))
     tokens: list[_Token] = []
+    last = 0
     for match in _NUMBER.finditer(text):
         start, end = match.span()
         if _is_glued(text, start):
             continue
-        glued = end < len(text) and _LETTER_OR_UNDERSCORE.match(text[end])
-        size = _size_behind(text, start, end) if glued else ""
-        if glued and not size and not _CURRENCY_BEHIND.match(text, end):
+        after = _size_after(text, start, end)
+        if after is None or _RAISED_ORDINAL.match(text, end):
             continue
-        if _RAISED_ORDINAL.match(text, end):
-            continue
+        size, power = after
         negative = _has_minus_sign(text, start)
         form = str(match.lastgroup)
+        if power and tokens and _RANGE_LINK.fullmatch(text, last, start):
+            tokens[-1] = replace(tokens[-1], power=power)
+        last = end
         tokens.append(
             _Token(
                 written=text[start - negative : end] + size,
                 readings=_readings(form, match[0], negative),
                 parts=_parts_after_word(text, match),
-                power=_SIZES.get(size, 0),
+                power=power,
             )
         )
     return tokens
@@ -934,7 +959,7 @@ _COLONS = ("]:", "];")
 _CLOSERS = "*_`\"'\u201c\u201d\u00bb)]"
 _CLOSING = rf"[{re.escape(_CLOSERS)}]{{0,6}}"
 _LARGE = (
-    r"(?:tis|tis[i\u00ed]c\w{0,3}|ml[nd]|mrd|mio|mil|m?bn|[km]|thousands?"
+    r"(?:tis|tis[i\u00ed]c\w{0,3}|ml[nd]|mrd|mio|mil|mn|m?bn|[km]|thousands?"
     r"|(?:mil|bil)l?i[o\u00f3]n\w{0,3}|miliard\w{0,3})\.?"
 )
 _AMOUNT_END = rf"(?:,[{_HYPHENS}\u2013\u2014])?{_CLOSING}(?:[^\S\n]{{0,3}}{_LARGE}{_CLOSING})?"
@@ -1006,22 +1031,11 @@ def _flanks(text: str, start: int, end: int) -> tuple[bool, bool]:
 def _underscore_marks(text: str, every: bool = False) -> list[tuple[int, int]]:
     """Find the underscore runs next to a number that could open or close emphasis in the panel.
 
-    The panel shows ``__7000__`` as bold 7000 and ``_7000_`` as italic 7000, with no underscore,
-    but the scan skips a number next to an underscore. A run is read as markup when CommonMark's
-    flanking rules let it open or close, whether or not another run pairs with it: a digit right
-    after a run that can open (or a minus sign, any underscores and then a digit, so that
-    ``_-5_`` and ``__-_5_`` keep their sign), or a digit right before a run that can close, makes
-    the whole run markup. No parser runs and nothing pairs: the reading looks at the two
-    characters beside each run, so it is linear and holds for any text.
-
-    A run can open or close by CommonMark's rules (see :func:`_flanks`). A run inside a word
-    (``a_1``, ``x_2027``, ``foo_7000_bar``) can do neither and is no mark, so an identifier
-    keeps the underscore that glues its digits. An underscore outside a word next to a number
-    (``_7000``, ``7000_``) is read as a mark though the panel may show it as it is. The reading
-    never leaves a number glued to an underscore the panel hides, and taking a run out never
-    joins text or makes a sign, apart from a run between a sign and its digit (see
-    :func:`_mark_cuts`). A number the panel shows across a
-    mark is read in pieces: ``x 3._93_`` shows 3.93 and reads 3 and 93.
+    The panel shows ``__7000__`` as bold 7000, but the scan skips a number next to an underscore. A
+    run goes when CommonMark's flanking rules let it open and a digit follows (or a minus sign, any
+    underscores and a digit), or let it close after a digit, whether or not another run pairs with
+    it. So the reading is linear and holds for any text, and an underscore the panel prints as it is
+    (``_7000``) goes too. A run inside a word (``a_1``, ``foo_7000_bar``) can do neither and stays.
 
     The characters beside a run decide as they are written, where a reference begins with ``&`` and
     ends with ``;``, and the digit beside it counts as it is shown, so ``_&#55;000_`` is 7000. An
@@ -1062,10 +1076,7 @@ def _link_parts(read: _Reading) -> dict[int, tuple[int, bool]]:
     """
     if read.links == "none":
         return {}
-    try:
-        paragraphs = read_paragraphs(read.written, read.links == "doubted").markup
-    except ValueError:  # a lone surrogate, which ``_list_breaks`` logs
-        return {}
+    paragraphs = read_paragraphs(read.written, read.links == "doubted").markup
     spans: list[tuple[int, int, bool]] = []
     for kind, start, end, text_end in (piece for markup in paragraphs for piece in markup):
         if kind == "link":
@@ -1139,10 +1150,7 @@ def _emphasis_runs(text: str, every: bool) -> dict[int, tuple[int, bool]]:
         in the text that :func:`_decode` gives.
     """
     read = _decode(text, every)
-    try:
-        unmarked, paragraphs = read_paragraphs(text, read.links == "doubted")
-    except ValueError:  # a lone surrogate, which ``_list_breaks`` logs
-        return {}
+    unmarked, paragraphs = read_paragraphs(text, read.links == "doubted")
     return {
         read.at(end): (read.at(start), makes_sign)
         for markup in paragraphs
@@ -1509,19 +1517,6 @@ def _signs(
             yield minus, number.digit
 
 
-@lru_cache(maxsize=32)
-def _paragraph_ranges(text: str) -> tuple[tuple[int, int], ...]:
-    """Find the blocks of a text whose line breaks the panel shows as spaces, for all its minuses.
-
-    :param text: The text, with the invisible characters already removed.
-    :return: The range of each, in order, and none for a text the parser cannot read.
-    """
-    try:
-        return tuple(flowing_ranges(text))
-    except ValueError:  # a lone surrogate, which ``_list_breaks`` logs
-        return ()
-
-
 def _in_one_paragraph(read: _Reading, minus: int, digit: int) -> bool:
     """Tell whether a minus and the number after it stand in one paragraph, heading or HTML block.
 
@@ -1532,7 +1527,7 @@ def _in_one_paragraph(read: _Reading, minus: int, digit: int) -> bool:
     """
     if "\n" not in read.text[minus:digit]:
         return True
-    blocks = _paragraph_ranges(read.written)
+    blocks = block_ranges(read.written, FLOWING_BLOCKS)
     at = bisect_left(blocks, (read.index[minus] + 1,)) - 1
     return at >= 0 and read.index[digit] < blocks[at][1]
 
@@ -1610,23 +1605,14 @@ def _take_out_marks(
         cut is an insertion in front of the character at its position, which it leaves in place.
     :return: The new text and its index; a filler maps to where its cut started.
     """
-    pieces: list[str] = []
-    origins: list[int] = []
-    position = 0
-    for first, last, filler in cuts:
-        start, end = bisect_left(index, first), bisect_left(index, last)
-        pieces += [text[position:start], filler]
-        origins += [*index[position:start], *[index[start]] * len(filler)]
-        position = end
-    pieces.append(text[position:])
-    origins += index[position:]
-    return "".join(pieces), origins
+    placed = [(bisect_left(index, first), bisect_left(index, last), f) for first, last, f in cuts]
+    return _replace_mapped(text, index, placed)
 
 
 def strip_citations(text: str) -> str:
     """Remove citation-like brackets from a text, and the target of a link after one.
 
-    The brackets are those :func:`check_citations` reads. A bracket that is not a
+    The brackets are those :func:`unknown_citations` reads. A bracket that is not a
     citation, such as ``[11.54, 14.19]``, stays. The chat service uses this on earlier answers in
     the history, whose ``[n]`` numbers mean nothing in a new turn.
 
@@ -1672,7 +1658,6 @@ class _DropStep(NamedTuple):
     """One drop the plain scan makes before it reads a word.
 
     :ivar find: Finds the ranges to drop in the text the step before left.
-    :ivar filler: What stands for each range.
     :ivar is_drop: Whether the range is a citation or a date (what a copy that overlaps one must
         leave as written).
     :ivar reads: ``markup``, for the citations, and ``address`` look at the text as it is written,
@@ -1681,7 +1666,6 @@ class _DropStep(NamedTuple):
     """
 
     find: Callable[[str], list[tuple[int, int]]]
-    filler: str
     is_drop: bool
     reads: Literal["markup", "address", "shown"]
 
@@ -1689,19 +1673,10 @@ class _DropStep(NamedTuple):
 # The drops, in order. ``_strip_answer`` runs the steps and ``_drop_marks`` follows them to the
 # text; the ordinals that come after them are marked by ``_drop_marks`` as well.
 _DROP_STEPS = (
-    _DropStep(
-        lambda text: [m.span() for m in _BARE_URL.finditer(text)], _DROPPED, False, "address"
-    ),
-    _DropStep(
-        lambda text: [(start, end) for start, end, _numbers in _citation_spans(text)],
-        _DROPPED,
-        True,
-        "markup",
-    ),
-    _DropStep(lambda text: [m.span() for m in _DATE_ISO.finditer(text)], _DROPPED, True, "shown"),
-    _DropStep(
-        lambda text: [m.span() for m in _DATE_DOTTED.finditer(text)], _DROPPED, True, "shown"
-    ),
+    _DropStep(lambda text: [m.span() for m in _BARE_URL.finditer(text)], False, "address"),
+    _DropStep(lambda text: [span[:2] for span in _citation_spans(text)], True, "markup"),
+    _DropStep(lambda text: [m.span() for m in _DATE_ISO.finditer(text)], True, "shown"),
+    _DropStep(lambda text: [m.span() for m in _DATE_DOTTED.finditer(text)], True, "shown"),
 )
 
 
@@ -1793,27 +1768,14 @@ def remove_citations(
 ) -> str:
     """Remove citation-like brackets, with the link target and the blanks around them.
 
-    A bracket that writes numbers (``[2]``, ``[source 2]``, ``\u30103\u3011``, ``[1, 2]``,
-    ``[1-3]``) is a citation and goes only when every number in it is one of ``source_numbers``, so
-    that ``[4]`` with three sources, ``[0, 1]``, ``[1, 5]``, ``[5, 5, 5]`` and the fuzzy number
-    ``[6, 8, 11]`` stay, and so does every number when the turn has no source. Several numbers
-    without a label stay as well where they are a value: right after a word or a sign that a value
-    follows (``The scale is [1-3]``, see ``_VALUE_WORDS``), or with a number written twice (``[1, 1,
-    2]``). Nothing in code is removed, in a span between backticks or in a block fenced with them.
-    Brackets are taken innermost first, so ``[[1]2]`` goes whole. Each citation goes together with
-    the spaces and tabs before it and with a markdown link target right after it, so that ``The
-    midpoint [1].`` reads ``The midpoint.``. A citation that opens a line keeps the indent before it
-    instead, and takes the blanks after it. A bracket whose whole content is one of a fixed set of
-    internal names that models write as if they were sources (``[project_data]``,
-    ``[earlier_answer]``, ``[Tool Result]``, ``[search_docs]``, ``[System Instruction]``,
-    ``[source]``, ``[data]``; case, ``_``, hyphens and whitespace are alike) goes the same way as a
-    citation, except that a name followed at once by ``(`` is the text of a markdown link and stays
-    with it. A name whose bracket the end of the text leaves open (``[project_data`` in an answer
-    cut short) goes too, and then the one around it if that is now one; inside a code span or a
-    fenced block that the end cuts short it stays. A name that one of ``own_texts`` holds in
-    brackets is not one for this text and stays, closed or not. A bracket that is neither, such as
-    ``[11.54, 14.19]``, ``[a_ij]`` or ``[TODO]``, stays. Unlike :func:`strip_citations`, which
-    leaves a space, this returns text meant to be shown. The result has none of them left.
+    Which brackets go is in ``api/assistant/README.md``: a citation whose every number is one of
+    ``source_numbers`` and that is no value (see ``_VALUE_WORDS``), and an internal name that models
+    write as if it were a source (``_INTERNAL_NAMES``), unless a ``(`` follows it or one of
+    ``own_texts`` holds it in brackets. Nothing in code goes. Brackets are taken innermost first, so
+    ``[[1]2]`` goes whole. Each goes with the blanks before it and a link target right after it, so
+    that ``The midpoint [1].`` reads ``The midpoint.``; one that opens a line keeps the indent
+    before it and takes the blanks after it. Unlike :func:`strip_citations`, which leaves a space,
+    this returns text meant to be shown.
 
     :param text: The text to clean.
     :param source_numbers: The source numbers handed out this turn, one-based.
@@ -2127,14 +2089,8 @@ class CitationStreamFilter:
 def _drop_ordinals(text: str) -> str:
     """Remove the numbers of Czech ordinals, such as the ``2.`` in ``Ve 2. kroku``.
 
-    An ordinal is a number of one or two digits and a dot before one of the words of
-    ``_ORDINAL_WORDS`` or ``_ORDINAL_ABBREVIATIONS``, or each number of a run joined by a
-    conjunction, a comma or a dash that ends in such a word (``11. a 12. hodnota``). A run holds at
-    most ten numbers, so that the scan stays linear; in a longer run the numbers before the last ten
-    are checked. No run starts at a number right after a comma with no blank, so a longer run whose
-    links are all such commas is checked whole. The number and its dot go, each one of a run, and
-    the words stay. The same number before any other word (``57. million``, ``12. units``) stays and
-    is checked.
+    The number and its dot go, each one of a run (``11. a 12. hodnota``), and the words stay (see
+    ``_ORDINAL``). The same number before any other word (``57. million``) stays and is checked.
 
     :param text: The text to clean.
     :return: The text without the numbers of the ordinals.
@@ -2145,20 +2101,14 @@ def _drop_ordinals(text: str) -> str:
 def _word_drops(text: str) -> list[tuple[int, int]]:
     """Find the digits of names and identifiers that a scan drops, as in ``v1.2.3``, ``COVID-19``.
 
-    A word that holds both a letter and a digit (``v1``, ``Qwen3``, ``doc1``, ``1st``,
-    ``H2O``) stays as it is, because the neighbour rule of :func:`_scan_numbers` already
-    skips the digits glued to its letters; only its dot- or comma-joined digit tail
-    (``v1.2.3``, ``Qwen3,5``) is found, so that the tail is not read as a
-    number of its own. A hyphen-joined digit run after such a word stays and is checked.
-    A word made of letters that starts with a capital, a hyphen and a digit run
-    (``COVID-19``, ``GPT-4``, ``ISO-8601``, ``\u010cSN-73``) is a name and goes whole, unless it is a
-    currency or the unit of the number before it (see :func:`_is_unit`), or the end of a word that a
-    raised or lowered character joins (``W/m\u00b2K-0.30``), or its digits go on with a group that
-    starts with 0, as no number does (``Change-5 000``). A
-    lowercase word before a hyphen (``error-15.3``, ``peak-3``, ``n-1``) is not a name.
-    A word that starts right after a word character (``84.3W-1``, ``12.5m2``) is left
-    alone: the number glued to it is judged by the neighbour rule. A name after a dot
-    (``docs.GPT-4``) is a name like any other.
+    A word that holds both a letter and a digit (``v1``, ``Qwen3``) stays, because the neighbour
+    rule of :func:`_scan_numbers` skips its digits. Only its dot- or comma-joined digit tail is
+    found (``v1.2.3``, ``Qwen3,5``), and digits behind a hyphen (``Qwen3-5``) stay and are checked.
+    A word of letters that starts with a capital, a hyphen and a digit run is a name and goes whole
+    (``COVID-19``, ``docs.GPT-4``). It is none when it starts right after a number (``84.3W-1``),
+    when it is a currency or the unit of the number before it (see :func:`_is_unit`), the end of a
+    word that a raised or lowered character joins (``W/m\u00b2K-0.30``), or when a group that starts
+    with 0 follows (``Change-5 000``).
 
     :param text: The text to scan.
     :return: A ``(start, end)`` pair per dropped token, in order and apart.
@@ -2205,57 +2155,32 @@ def _mask_copies(
 ) -> tuple[str, list[int], list[tuple[int, int]]]:
     """Replace every verbatim copy of a free-text field in a text by a filler.
 
-    A copy is a field as the model was shown it, matched case-sensitively and as a whole word
-    sequence (see ``_COPY_BEFORE``, ``_UNIT_BEFORE`` and ``_COPY_AFTER``); any run of whitespace in
-    the field matches any run of whitespace in the text. A field that ends in ``...`` was cut to its
-    limit and is matched without the dots. A field is a copy only when, after that, it has at least
-    4 characters and a letter, or in a scale unit a currency sign. The longest copy is tried first.
-    The pattern is built from escaped literals only, so matching is linear in the text.
+    A copy is a field as the model was shown it, in the same case and as a whole word sequence (see
+    ``_COPY_BEFORE``, ``_UNIT_BEFORE``, ``_COPY_AFTER`` and :func:`_copy_prefixes`). The longest is
+    tried first. A kept field is matched among the others but stays as written, so that a shorter
+    copy inside it masks nothing.
 
-    The kept fields are matched the same way, among the others and longest first, but their
-    matches stay as written: they decide which copy covers an occurrence, and a shorter
-    copy inside a kept one masks nothing. A field in both lists is kept.
+    The filler takes only what the plain scan does not read around: the whitespace, the brackets,
+    the decoration characters ``> # * _`` and the minus signs of a copy stay, and so does a URL's
+    scheme, also one that the copy cuts (``Visit http:`` before ``//x.y``), so that a URL runs on
+    past the copy as it does without one. A word of size that starts a copy stays too, as in the
+    unit ``mil. K\u010d``, because it belongs to the number before it.
 
-    The filler keeps the whitespace, the round and the square brackets, the decoration
-    characters ``> # * _`` and the minus signs (``_MINUS_SIGNS``) of the copy, which the plain scan
-    reads as they are (a bracket pairs with another, a minus sign before a number is its sign, as in
-    ``Alpha \u2212_5_`` after a name ``Alpha \u2212``), and replaces every run of the other
-    characters by a dropped token. A bare URL stops at whitespace, so one that runs into a copy
-    ends where the plain scan ends it, and no digit of the copy is left. A link is found in the
-    text before the copies are masked, and keeps its brackets. A scheme (``https://``) is kept
-    wherever it is in the copy, so that a URL that starts inside the copy still runs on past
-    its end, a bracket included, as in the plain scan; a copy that starts with one gets no
-    letter in front. A scheme the copy cuts is kept the same way: its first part at the end of
-    the copy (``Visit http:`` before ``//x.y``) and its slashes at the start (``//x.y/a`` after
-    ``https:``).
-
-    The part of a copy that lies in a citation-like bracket, a date or a Czech ordinal of the text
-    stays as written, as the plain scan drops the whole citation or date and a filler inside it
-    would leave the rest to be read (``[Source 1, 3]`` with a name ``Source 1``, ``On 1. 2. 2027
-    Plan 5`` with a name ``2027 Plan 5``); whether a number is an ordinal depends on the words
-    after it, so a masked word would change that (``Ve 2. kroku 2027`` with a name ``kroku 2027``:
-    the number and the word stay as written). The rest of the copy is masked as above, so its
-    digits are hidden (the ``5``, the ``2027``). What is a citation, a date or an ordinal is
-    decided as the plain scan decides it, after it has dropped the links' targets and the bare URLs
-    (see :func:`_drop_marks`), so a copy in a URL, or in a citation or a date that a URL cuts, is
-    masked as any other.
-
-    The copies are found in the text as it is shown, with the list markers still in it, as
-    :func:`repeated_names` finds them, so a name that starts at a numbering marker (``1. Alpha
-    500`` at the start of a line) is a copy there. A numbering marker is masked with the rest of
-    the name, and the caller breaks it off afterwards (see :func:`break_ranges`) at the places
-    the index gives, whole, so the filler that stands for its digits goes with it. A reported
-    marker keeps its digits, which the copy masks like any other.
+    What the plain scan drops as a citation, a date or an ordinal stays as written too (see
+    :func:`_drop_marks`), because a filler inside would leave the rest to be read: ``[Source 1, 3]``
+    with a name ``Source 1``, ``On 1. 2. 2027 Plan 5`` with a name ``2027 Plan 5``. The rest of such
+    a copy is masked. The list markers are still in the text, so a name may start at one (``1. Alpha
+    500``); the caller breaks them off afterwards.
 
     :param read: The answer, with the invisible characters already removed (see :func:`_decode`).
     :param copies: The fields the model was shown, as it was shown them.
     :param kept: Fields to find but not to mask.
     :param units: Those of the fields that are scale units.
     :return: The shown text with each copy replaced by the filler of a dropped token, for each of
-        its characters the position it came from in the shown text, and what the plain scan drops
-        as the digits of a name or an identifier, as ranges of the shown text. A word that a copy
-        ends inside (``Team A1__b,5`` with a name ``Team A1``) loses the part that makes it one, so
-        the caller drops these ranges too. There are none when there is no copy to look for.
+        its characters the position it came from in the shown text, and what the plain scan drops as
+        the digits of a name or an identifier, as ranges of the shown text. A word that a copy ends
+        inside (``Team A1__b,5`` with a name ``Team A1``) loses the part that makes it one, so the
+        caller drops these ranges too. There are none when there is no copy to look for.
     """
     held = _copy_prefixes(kept, units)
     found = sorted(_copy_prefixes(copies, units) | held, key=len, reverse=True)
@@ -2268,12 +2193,14 @@ def _mask_copies(
     for match in _find_copies(text, found, _copy_prefixes(units, units), numbers):
         if " ".join(match[0].split()) in held:
             continue
-        offset = match.start()
-        for i, part in enumerate(_URL_SCHEME.split(match[0])):
+        # A size that starts a unit (``mil. K\u010d``) belongs to the number before it as well.
+        size = _SIZE_WORD.match(match[0])
+        offset = match.start() + (size.end() if size else 0)
+        for i, part in enumerate(_URL_SCHEME.split(text[offset : match.end()])):
             if i % 2 == 0:
                 ranges += _ranges_outside_drops(part, marks, offset)
             offset += len(part)
-    return *_replace_mapped(text, index, ranges, _DROPPED), words
+    return *_replace_mapped(text, index, _filled(ranges, _DROPPED)), words
 
 
 def _ranges_outside_drops(part: str, marks: bytearray, start: int) -> list[tuple[int, int]]:
@@ -2313,31 +2240,12 @@ class _PlainScan(NamedTuple):
 def _drop_marks(read: _Reading) -> _PlainScan:
     """Mark the characters of a text that a copy must leave as written.
 
-    They are what the plain scan drops as a citation, a date or an ordinal, and the words that
-    make a number an ordinal.
-
-    The scan first takes out the underscore runs that the panel shows as emphasis and what it hides
-    of links and images (see :func:`_take_out_marks`), and so does this function, so that a date
-    that a run stood before (``_1. 2. 2027``, which a literal underscore would keep from being a
-    date) is marked as the plain scan reads it.
-
-    The scan drops what it drops in turn: the bare URLs, the citations, the ISO dates, the dotted
-    dates (``_DROP_STEPS``, which ``_strip_answer`` runs as well). Each step here reads the text the
-    step before it left, and an index map takes every character back to the one in ``text`` it came
-    from, so a citation or a date that a URL cuts, or that an earlier date eats, is marked only as
-    far as the plain scan drops it. A filler stands for the character where its match started.
-
-    The steps then run as ``_strip_answer`` runs them: the digits of names and identifiers go (see
-    :func:`_word_drops`), and last each ordinal (see :func:`_drop_ordinals`) is marked, its
-    numbers and its word. Each is found on exactly the text the plain scan reads at that step, so
-    the masked scan meets the same ordinals whatever the earlier steps took away: a name such as
+    They are what the plain scan drops as a citation, a date or an ordinal, and the words that make
+    a number an ordinal. The steps are those of :func:`_strip_answer` without the list markers, each
+    on the text the step before it left, with an index that takes every character back to the one it
+    came from. So a citation that a URL cuts, or a date that an earlier date eats, is marked only as
+    far as the plain scan drops it, and the masked scan meets the same ordinals: a name such as
     ``COVID-19`` takes the number of ``COVID-19. kroku`` with it, and no ordinal is marked there.
-    The list markers stay in the text: a copy may mask their digits, and the caller breaks them
-    off afterwards (see :func:`break_ranges`), whole, so nothing a copy leaves of one matters.
-
-    Whether a number is an ordinal depends on the words after it, so a copy that masked them
-    would change that. With each ordinal the plain scan accepts left as written (its numbers, its
-    links and its word), the masked text carries the same ones, and the same decision on each.
 
     :param read: The text the copies are found in.
     :return: The marks, with the words and the numbers that the same steps find on the way.
@@ -2350,10 +2258,10 @@ def _drop_marks(read: _Reading) -> _PlainScan:
         ranges = _step_ranges(step, read, text, index)
         if step.is_drop:
             _mark_spans(marks, index, ranges)
-        text, index = _replace_mapped(text, index, ranges, step.filler)
+        text, index = _replace_mapped(text, index, _filled(ranges, _DROPPED))
     drops = _word_drops(text)
     words = [(index[start], index[end - 1] + 1) for start, end in drops]
-    text, index = _replace_mapped(text, index, drops, _DROPPED)
+    text, index = _replace_mapped(text, index, _filled(drops, _DROPPED))
     _mark_spans(marks, index, [found.span() for found in _ORDINAL.finditer(text)])
     # A number glued to a letter before it (``Q3``) is not read, whatever follows it.
     numbers = [
@@ -2419,23 +2327,30 @@ def _replace_ranges(text: str, ranges: list[tuple[int, int]], filler: str) -> st
 
 
 def _replace_mapped(
-    text: str, index: list[int], ranges: list[tuple[int, int]], filler: str
+    text: str, index: list[int], cuts: Iterable[tuple[int, int, str]]
 ) -> tuple[str, list[int]]:
-    """Replace ranges of a text by a filler, and keep the map of each character to its origin.
+    """Replace ranges of a text by fillers, and keep the map of each character to its origin.
 
     :param text: The text to change.
     :param index: For each character of ``text``, the position it came from in the first text.
-    :param ranges: ``(start, end)`` pairs in ``text``, in order and apart.
-    :param filler: What stands in place of each range.
+    :param cuts: ``(start, end, filler)`` for each range of ``text``, in order and apart.
     :return: The new text and its index; a filler character maps to where its range started.
     """
+    pieces: list[str] = []
     origins: list[int] = []
     position = 0
-    for start, end in ranges:
+    for start, end, filler in cuts:
+        pieces += [text[position:start], filler]
         origins += [*index[position:start], *[index[start]] * len(filler)]
         position = end
+    pieces.append(text[position:])
     origins += index[position:]
-    return _replace_ranges(text, ranges, filler), origins
+    return "".join(pieces), origins
+
+
+def _filled(ranges: Iterable[tuple[int, int]], filler: str) -> list[tuple[int, int, str]]:
+    """Give each range the same filler."""
+    return [(start, end, filler) for start, end in ranges]
 
 
 def _copy_prefixes(fields: Iterable[str], units: Collection[str]) -> set[str]:
@@ -2465,6 +2380,9 @@ def _copy_prefixes(fields: Iterable[str], units: Collection[str]) -> set[str]:
 
 def _copy_pattern(prefixes: list[str], units: Collection[str]) -> re.Pattern[str]:
     """Build the pattern that finds copies, the longest of the given prefixes first.
+
+    The names are text of a user, so they go in as literals only, and matching stays linear in the
+    text.
 
     :param prefixes: Reduced fields, longest first (see :func:`_copy_prefixes`).
     :param units: Those of them that are scale units, which may follow a number.
@@ -2530,15 +2448,10 @@ def repeated_names(answer: str, names: Iterable[str], units: Collection[str] = (
 def _list_breaks(text: str) -> tuple[tuple[int, int], ...]:
     """Find the list markers to break off, or none when the reader cannot read the answer.
 
-    The reader parses the answer with markdown-it, which raises a ``ValueError`` (a
-    ``UnicodeError`` is one) on an answer the regular expressions never minded (a split surrogate
-    pair, two lone surrogates in a Python string). The answer then has no structure and no marker
-    is broken off, so every number at the start of a line is checked like a number anywhere, the
-    ``1.``, ``2.`` and ``3.`` of a numbered list included: they are reported when the data does not
-    hold them, where the check before the reader skipped them. Any other exception propagates and
-    fails the turn, so that an answer never passes unchecked. A turn reads the same text several
-    times, so the reading is kept for the last few texts: one parse, and one warning, for each
-    distinct text.
+    The reader raises a ``ValueError`` on a lone surrogate. The answer then has no structure, so
+    every number at the start of a line is checked, the ``1.`` and ``2.`` of a list included. Any
+    other exception propagates and fails the turn, so that an answer never passes unchecked. The
+    reading is kept for the last few texts: one parse, and one warning, for each distinct text.
 
     :param text: The answer, with the invisible characters already removed.
     :return: The ranges of the markers that are list numbering (see :func:`break_ranges`).
@@ -2582,30 +2495,17 @@ def _strip_answer(
 ) -> str:
     """Remove what is not a data point from an answer, before its numbers are scanned.
 
-    The drops run in this order: first the characters that render as nothing (see
-    :func:`~api.utils.invisible.strip_invisible`), so that none can hide a digit or
-    split a number; then the character references are decoded (see :func:`_decode`); then the
-    list markers (see :func:`break_ranges`), and with them what the panel hides of links and images
-    (see :func:`_link_parts`); then bare URLs, citation-like brackets, dates, the digits of
-    identifiers and names (see :func:`_word_drops`: a word that mixes letters and digits stays, only
-    its digit tail goes, and a name such as ``COVID-19`` goes whole), and last
-    Czech ordinals (one or two digits and a dot before a Czech word that follows an ordinal, see
-    :func:`_drop_ordinals`). Invisible characters go before everything else so that no pattern is
-    cut by one. What is a marker depends on the lines around it, which a later drop would change, so
-    the markers are read once, on the text the panel is sent. Copies of the fields the model was
-    shown are found in that same text (see :func:`_mask_copies`), as :func:`repeated_names` finds
-    them, and the markers are broken off after that, at the places the masking moved them to, so a
-    copy that holds a marker is still a copy. The underscore runs that the panel shows as emphasis
-    (see
-    :func:`_underscore_marks`), the brackets and targets of links and the images are found in the
-    same text and taken out with a filler that joins nothing and makes no sign (see
-    :func:`_mark_cuts`), so that ``__7000__`` and ``[7000](u)`` are read as 7000. URLs go next so
-    that a digit in an address is never read; citations go
-    before the words because ``[doc1]`` is a citation; dates and words go before the ordinals
-    because those match on a number and a dot. A URL, a citation, a date, a name and a digit
-    tail are each replaced by a filler that is not whitespace, so a hyphen right after one
-    (``[1]-5``) is not read as a minus sign and the digits around it do not run together. A list
-    marker is replaced by a line break, so that it joins nothing.
+    The order matters. The characters that render as nothing go first, so that none cuts a pattern,
+    and then the references are decoded. The list markers, the emphasis marks, what is hidden of
+    links and the copies are all found in that one text, because a later drop would change what is a
+    marker or a name, and they are taken out at the places the index gives. Then the drops of
+    ``_DROP_STEPS``: URLs before citations, so that no digit of an address is read, and citations
+    before words, because ``[doc1]`` is one. Names and identifiers follow (see :func:`_word_drops`),
+    and last the ordinals, which match on a number and a dot that a date or a word may hold.
+
+    Each leaves a filler that is no whitespace, so a hyphen after one (``[1]-5``) is no sign and the
+    digits around it do not run together. A list marker leaves a line break, and an ordinal nothing,
+    as its word follows.
 
     :param answer: The model's final answer text.
     :param copies: The free-text fields whose digits are part of a copy.
@@ -2624,10 +2524,10 @@ def _strip_answer(
     # The scan reads the text the panel shows, so the marks are taken out after the copies are
     # masked and before the breaks, which are mapped on the index that is left.
     text, index = _take_out_marks(text, index, cuts)
-    text, index = _replace_mapped(text, index, _moved(breaks, index), _BREAK)
+    text, index = _replace_mapped(text, index, _filled(_moved(breaks, index), _BREAK))
     for step in _DROP_STEPS:
         ranges = _step_ranges(step, read, text, index)
-        text, index = _replace_mapped(text, index, ranges, step.filler)
+        text, index = _replace_mapped(text, index, _filled(ranges, _DROPPED))
     return _drop_names(text, _moved(words, index))
 
 
@@ -2705,7 +2605,7 @@ class _Grounding:
         """
         cleaned = (
             way
-            for text in filter(_is_source, map(strip_invisible, texts))
+            for text in filter(_is_source, dict.fromkeys(map(strip_invisible, texts)))
             for way in dict.fromkeys((text, _with_open_html(text)))
         )
         unmarked = (
@@ -2732,11 +2632,13 @@ class _Grounding:
 
         :param number: A number from the answer; the decimals it was written with
             decide how coarsely the grounding values are compared.
-        :param power: The power of ten the number is written in: 3 for the 250 of ``250k``.
+        :param power: The power of ten the number is written in: 3 for the 250 of ``250k``. A zero
+            has none, because every small value rounds to zero thousand.
         :return: True when a value, quantized to those decimals, equals the number
             under round-half-up or under truncation.
         """
         places = _places(number)
+        power = power if number else 0
         if (places, power) not in self._by_places:
             self._by_places[places, power] = {
                 _quantized(_shifted(value, -power), places, rounding)
@@ -2765,6 +2667,10 @@ class _Grounding:
         if token.parts and self._holds(token.parts[-1]):
             return [part.written for part in token.parts if not self._holds(part)]
         return [token.written]
+
+
+# The readings of one turn check the same grounding texts, so what is read of them is kept.
+_grounding = lru_cache(maxsize=4)(_Grounding)
 
 
 # Stands for the ``&`` of a reference that is read as written: a sign as well, but it starts none.
@@ -2841,131 +2747,40 @@ def find_ungrounded_numbers(
 ) -> list[str]:
     """Return the numbers in the answer that no grounding text supports.
 
-    Before scanning, the answer and every grounding text lose the characters that render as
-    nothing (see :func:`~api.utils.invisible.strip_invisible`): a bidirectional override
-    cannot hide a number, a zero-width space cannot split one, and a soft hyphen inside a
-    source number does not stop it grounding. A character reference is then read as the panel shows
-    it, ``&#55;000`` as 7000 (see :func:`_decode`). An answer that shows a reference as it is
-    written, in code for example, is also read with every reference decoded, and what either
-    reading reports is reported: the parser here and the one of the panel read some odd shapes
-    differently, and a reference that only the panel decodes would hide its number. The cost is a
-    warning about a number that code writes as a reference. From a block of HTML on that may not
-    have ended for the panel, the references are read as written too (see
-    :func:`_with_open_html`). An answer with a link is read again for
-    the same reason where the two may see other paragraphs (see :func:`_how_links_read`), and one
-    that may define a label once more as if it defined none. The answer then loses the
-    brackets and targets of links and whole images, neither of which the panel shows, but no
-    ``](7000)`` that ends no link, which is text (see :func:`_link_parts`); bare URLs, citation-like
-    brackets (see :func:`strip_citations`), dates, the dot- or comma-joined digit tail of an
-    identifier (``v1.2.3``, ``Qwen3,5``), names that start with a capital of any script before a
-    hyphen and digits (``COVID-19``, but not a currency such as ``EUR-5`` or the unit of the number
-    before it, as in ``5 MW-7``; see :func:`_word_drops`), list numbering and Czech ordinals; the
-    order is in ``_strip_answer``. An ordinal is one or two digits and a dot before one of the Czech words that
-    follow an ordinal (``Ve 2. kroku``, ``5. listopadu``; see ``_ORDINAL_WORDS`` and
-    ``_ORDINAL_ABBREVIATIONS``), or each number of a run (``11. a 12. hodnota``); the same number
-    before any other word (``57. million``, ``12. units``) is checked. List numbering is what the
-    chat panel shows as such (see
-    :mod:`api.assistant.agent.list_numbering`): an item of a list after the first when it is written
-    with 1, with its place in the list or with the number of the item before it, the first item when
-    it is 1 or goes on from an earlier list, and the number a title starts with. Any other number
-    the panel shows is checked like a number anywhere, an opening above 1 and a joined line
-    (``3.`` under a line of text) among them. A number is then a digit run, with a sign when a
-    minus opens the text or follows anything that ends no number and no word (whitespace, an opening
-    bracket, a separator, an operator, a run that opens emphasis; see :func:`_is_signed`), and
-    never one that sits next to a letter or an underscore, so a number glued to a unit
-    (``8mm``, ``5 000km``, ``12.5m2``) is not checked. The name of a currency
-    (``_CURRENCY_NAMES``) and a mark of size (``_SIZES``) are the exceptions: ``CZK5 000`` is 5 000,
-    ``5000CZK`` is 5000, and ``250k`` is grounded by 250 and by 250 000.
-    A superscript or subscript digit, a fraction, a digit in a circle and a raised or lowered letter
-    are no letters beside a number, on either side: ``100\u00b2`` is 100, ``7000\u00b9 CZK`` 7000
-    and ``10\u207b\u2075`` 10, while ``m\u00b2`` and ``H\u2082O`` hold no number. A raised ordinal
-    ending is part of the word, as ``th`` is, and a name or a date stays one beside these marks
-    (``COVID-19\u00b2``, ``\u00b92027-05-17``). A fraction right after a whole number belongs to
-    it: ``5\u00bd`` is 5.5 and ``1 000\u00bd`` 1000.5, and a third, a sixth, a seventh or a
-    ninth is read with two decimals. A fraction that stands alone is no number (``x \u00bc 0.26``
-    reads 0.26, ``5 \u00bd`` reads 5).
-    A minus is a hyphen, U+2212 or a dash that looks like one (``_MINUS_SIGNS``), and one currency,
-    a sign or a name, may stand between it and the digit (see :func:`_number_after`). The name of a
-    currency is read as a currency sign is: ``K\u010d-5`` is -5 and ``5 K\u010d-7 K\u010d`` a range.
-    An underscore run that the chat panel can
-    show as emphasis is no such underscore: a run with a digit right after it (or a minus sign
-    and a digit) that CommonMark's flanking rules let open emphasis, or with a digit right before
-    it that they let close it, is taken out with a filler that joins nothing and makes no sign
-    (see :func:`_mark_cuts`), so ``__7000__`` and ``_7000_`` are the number 7000 and
-    ``_-5_`` is -5. No pairing and no parsing decide which run goes, so an underscore the panel
-    prints as it is (``_7000``, ``7000_``) goes too, and a run inside a word (``a_1``,
-    ``foo_7000_bar``) stays.
-    The reading never leaves a number glued to an underscore that the panel hides, and taking a
-    run out never joins text or makes a sign, apart from a run between a sign and its digit
-    (``1._7x``, ``[4, 12_ 48]`` and ``_20_-40`` read as they did with the run in, or with more
-    numbers). A number the panel shows across a mark is read in pieces (``x 3._93_`` shows 3.93 and
-    reads 3 and 93). A closing run after a dot stays (``__7.__ listopadu`` reports 7). The digit
-    class of the patterns matches every Unicode decimal digit, full-width ones included, and stays
-    that way because the patterns also rely on Unicode word characters: a full-width digit is a
-    number like an ASCII one. Thousands may be grouped with spaces (``1 000``), commas
-    (``1,234.56``) or dots with a decimal comma (``1.000,50``). A token is read every way it can be,
-    and is grounded when one reading has all its numbers grounded: ``14,19`` is 14.19 or 14 and 19,
-    ``1,234`` is 1234 or 1 and 234, ``1.234`` is 1.234 or 1234, ``12.345.678`` is only 12345678,
-    ``6,8.75,11`` is three numbers, and ``100 200 300`` is one number or three. A group of exactly
-    three digits that starts with zero (``5,000,000``, ``5 000``) is a thousands group and never a
-    list member, but ``5,000`` still passes when the data holds 5, because a comma before three
-    digits may be a decimal comma. ``1.422,7`` is one number with dot-grouped thousands and a
-    decimal comma, never a list of two, unless a dot or a comma and a digit follow it
-    (``(1.500,2.500)``, ``(1.884,90,12.1)`` are lists).
+    What is read as a number, what is left out and what supports a number is in
+    ``docs/assistant.md``, "How citations and numbers are checked". In short: the answer and the
+    grounding texts are read as the panel shows them (see :func:`_decode` and :func:`_mark_cuts`),
+    the answer loses what is no data point (see :func:`_strip_answer`), and each number left (see
+    :func:`_scan_numbers`) is grounded when some reading of it has all its numbers in the grounding,
+    rounded or shortened to the decimals it was written with (see :class:`_Grounding`). A shape that
+    the parser here and the one of the panel may read differently is read both ways (see
+    :func:`_ways_to_read`), and what either way reports is reported.
 
-    A token that fits no reading (``1,000,5``, ``5.5,000``, ``0.000.000``) is reported
-    as written, even when the grounding holds the same text.
-
-    A number written with ``d`` decimals is grounded when some number in the grounding
-    texts, quantized to ``d`` decimals, equals it under round-half-up or under
-    truncation: the data says ``14.1923076923``, so ``14.19``, ``14.2`` and ``14`` are
-    grounded and ``15`` is not. Percentages are compared as written: ``0.2`` does not
-    ground ``20 %``. Known limits: unless ``cites`` is false, a square-bracketed group of bare
-    integers, or of integers each labelled with a source word, is read as a citation and
-    skipped, so a fuzzy number written ``[6, 8, 11]`` is not checked.
-
-    Other known limits: a number spelled as a word is not checked; the check matches a
-    bag of numbers, so a grounded number attached to the wrong quantity passes; a
-    citation written outside square brackets (``(Source 3)``) is not seen by
-    :func:`check_citations`; a number written inside a bare URL is never checked, though the panel
-    shows it: the plain scan drops the URL up to the next whitespace, so a number there goes into no
-    list; a link reference definition (``[r]: 7000``) is read as text, though the panel hides it; a
-    one- or two-digit number written right before one of the Czech words of ``_ORDINAL_WORDS``
-    or ``_ORDINAL_ABBREVIATIONS`` is read as an ordinal and not checked, in an answer in any
-    language.
-
-    ``copies`` lists the names and the scale units the model was shown (of the projects and of the
-    experts, as the data blocks write them): an answer that repeats one verbatim, as a whole word
-    sequence and in the same case, is not scanned for the digits inside it (see :func:`_mask_copies`
-    for what counts as a repeat and as a name; a unit is read by the same rules, except that it may
-    follow a number and a space, and that a currency sign does for its letter). The caller decides
-    what to say about those digits: the assistant service reports them on a line of their own, so a
-    name written as a claim (a project called ``is 7351``) hides nothing, and only when a name the
-    answer repeats holds the number (see :func:`numbers_in` and :func:`repeated_names`), so that a
-    number beside a name that the name does not hold stays ungrounded, whatever a copy changes
-    around it. A copy grounds nothing: the same number written anywhere else in the answer is
-    checked as usual. A masked copy becomes a filler like any other dropped token, so a minus right
-    after it is not read as a sign.
+    The names and units an answer repeats are not scanned for digits (see :func:`_mask_copies`), and
+    they ground nothing. The caller says what becomes of those digits: the assistant service reports
+    them on a line of their own, and only when a name that the answer repeats holds the number (see
+    :func:`numbers_in` and :func:`repeated_names`), so a name written as a claim (a project called
+    ``is 7351``) hides nothing.
 
     :param answer: The model's final answer text.
-    :param grounding_texts: Everything the answer may legitimately quote: the source
-        registry's chunk texts, the structured values of the project data (result and
-        opinion values, scale bounds, counts), the user's question and the user's own
-        earlier turns, and the pinned numbers. Never the free text of a project (name,
-        description, unit, expert names, positions), never earlier answers, and never the
-        system prompt, whose citation example would ground a digit.
-    :param copies: The names the model was shown, as written in the data blocks: the names of
-        the projects and of the experts, and the scale units. Never the description or a
-        position, and never part of the grounding.
-    :param kept: Names found like the copies, among them and longest first, but whose digits
-        stay in the scan. They tell a caller which copy covers an occurrence.
+    :param grounding_texts: Everything the answer may legitimately quote: the source registry's
+        chunk texts, the structured values of the project data (result and opinion values, scale
+        bounds, counts), the user's question and the user's own earlier turns, and the pinned
+        numbers. Never the free text of a project (name, description, unit, expert names,
+        positions), never earlier answers, and never the system prompt, whose citation example would
+        ground a digit.
+    :param copies: The names the model was shown, as written in the data blocks: the names of the
+        projects and of the experts, and the scale units. Never the description or a position, and
+        never part of the grounding.
+    :param kept: Names found like the copies, among them and longest first, but whose digits stay in
+        the scan. They tell a caller which copy covers an occurrence.
     :param units: Those of the copies and the kept names that are scale units.
     :param cites: Whether a bracket of numbers is a citation. When it is not, as in a text whose
         citations were taken out, the numbers in it are checked.
-    :return: Each ungrounded number as written in the answer, sign included, once, in
-        order of first appearance, those that only a later reading holds last.
-        Every number of an answer with too many quotes to read its blocks, whatever the sources and
-        the copies hold (see :func:`_every_number`).
+    :return: Each ungrounded number as written in the answer, sign included, once, in order of first
+        appearance, those that only a later reading holds last. Every number of an answer with too
+        many quotes to read its blocks, whatever the sources and the copies hold (see
+        :func:`_every_number`).
     """
     copies, kept, units = list(copies), list(kept), list(units)
     written = strip_invisible(answer)
@@ -2980,8 +2795,8 @@ def find_ungrounded_numbers(
         masked, found, of_scale = (
             [each.replace("]:", colon) for each in fields] for fields in (copies, kept, units)
         )
-        grounds = (strip_invisible(each).replace("]:", colon) for each in grounding_texts)
-        grounding = _Grounding(grounds, every)
+        grounds = tuple(strip_invisible(each).replace("]:", colon) for each in grounding_texts)
+        grounding = _grounding(grounds, every)
         stripped = _strip_answer(text, masked, found, of_scale, every, written, cites)
         for token in _scan_numbers(stripped):
             ungrounded.update(dict.fromkeys(grounding.missing(token)))

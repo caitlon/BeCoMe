@@ -13,7 +13,6 @@ from api import startup_checks
 from api.assistant import startup
 from api.assistant.errors import AssistantUnavailableError
 from api.assistant.rag.models import make_answer_model
-from api.assistant.rag.retrieval import RetrievalConfig
 from api.assistant.roles import tag_role
 from api.config import get_settings
 from tests.shared.helpers import captured_log_records
@@ -67,10 +66,7 @@ class _Backends:
         self.query = _FakeModel()
         self.embeddings = _FakeEmbeddings()
         self.vector_db_error: Exception | None = None
-        self.rerank_error: Exception | None = None
         self.vector_db_calls = 0
-        self.rerank_calls: list[tuple[str, list[str]]] = []
-        self.reranker_built = 0
 
 
 @pytest.fixture
@@ -83,7 +79,7 @@ def settings():
 
 @pytest.fixture
 def backends(monkeypatch):
-    """Replace every backend the check reaches; the config asks for rerank and a query model."""
+    """Replace every backend the check reaches."""
     fake = _Backends()
 
     def get_docs_retriever():
@@ -91,28 +87,11 @@ def backends(monkeypatch):
         if fake.vector_db_error is not None:
             raise fake.vector_db_error
 
-    class _Reranker:
-        def __init__(self, base_url: str, model: str, timeout: float) -> None:
-            fake.reranker_built += 1
-
-        async def rerank(self, query: str, texts: list[str]) -> list[float]:
-            fake.rerank_calls.append((query, texts))
-            if fake.rerank_error is not None:
-                raise fake.rerank_error
-            return [0.5] * len(texts)
-
     monkeypatch.setattr(startup, "get_docs_retriever", get_docs_retriever)
     monkeypatch.setattr(startup, "get_answer_model", lambda: fake.answer)
     monkeypatch.setattr(startup, "get_query_model", lambda: fake.query)
     monkeypatch.setattr(startup, "make_embeddings", lambda _settings: fake.embeddings)
-    monkeypatch.setattr(startup, "LlamaServerReranker", _Reranker)
-    _configure(monkeypatch, rerank=True, query_transform="translate_en")
     return fake
-
-
-def _configure(monkeypatch, **fields) -> None:
-    """Make the check read a retrieval config with the given fields."""
-    monkeypatch.setattr(startup, "RetrievalConfig", lambda k: RetrievalConfig(k=k, **fields))
 
 
 def _records(caplog, level: int) -> list[logging.LogRecord]:
@@ -128,9 +107,9 @@ def _failures(caplog) -> dict[str, logging.LogRecord]:
 class TestWhenEveryBackendAnswers:
     async def test_logs_one_summary_and_no_error(self, settings, backends, caplog):
         """
-        GIVEN every backend healthy and a config that asks for a query model and a reranker
+        GIVEN every backend healthy
         WHEN the check runs
-        THEN there is no ERROR and one INFO record counting the five backends checked
+        THEN there is no ERROR and one INFO record counting the four backends checked
         """
         # GIVEN
         caplog.set_level(logging.INFO, logger=_LOGGER)
@@ -142,7 +121,7 @@ class TestWhenEveryBackendAnswers:
         assert _records(caplog, logging.ERROR) == []
         (summary,) = _records(caplog, logging.INFO)
         assert summary.event == "assistant_backends_checked"
-        assert summary.checked == 5
+        assert summary.checked == 4
         assert summary.duration_ms >= 0
 
     async def test_sends_one_short_request_to_each_backend(self, settings, backends, caplog):
@@ -159,14 +138,13 @@ class TestWhenEveryBackendAnswers:
         assert len(backends.embeddings.texts) == 1
         assert len(backends.answer.prompts) == 1
         assert len(backends.query.prompts) == 1
-        assert backends.rerank_calls == [("ping", ["ping"])]
         assert backends.answer.bound == {"max_completion_tokens": 8}
         assert backends.query.bound == {"max_completion_tokens": 8}
 
 
 @pytest.mark.asyncio
 class TestWhenABackendFails:
-    @pytest.mark.parametrize("role", ["vector_db", "embedding", "answer", "query", "rerank"])
+    @pytest.mark.parametrize("role", ["vector_db", "embedding", "answer", "query"])
     async def test_logs_one_error_naming_the_role(self, settings, backends, caplog, role):
         """
         GIVEN one backend that raises an error whose text names a host and a key
@@ -183,10 +161,8 @@ class TestWhenABackendFails:
             backends.embeddings.error = error
         elif role == "answer":
             backends.answer.error = error
-        elif role == "query":
-            backends.query.error = error
         else:
-            backends.rerank_error = error
+            backends.query.error = error
 
         # WHEN
         await startup.check_assistant_backends(settings)
@@ -266,57 +242,13 @@ class TestWhenABackendFails:
         """
         # GIVEN
         backends.answer.error = RuntimeError("a")
-        backends.rerank_error = RuntimeError("b")
+        backends.embeddings.error = RuntimeError("b")
 
         # WHEN
         await startup.check_assistant_backends(settings)
 
         # THEN
-        assert set(_failures(caplog)) == {"answer", "rerank"}
-
-
-@pytest.mark.asyncio
-class TestWhichBackendsAreChecked:
-    async def test_skips_the_query_model_when_no_query_is_transformed(
-        self, settings, backends, monkeypatch, caplog
-    ):
-        """
-        GIVEN a retrieval config with no query transform
-        WHEN the check runs
-        THEN the query model is not asked, and the summary counts four backends
-        """
-        # GIVEN
-        caplog.set_level(logging.INFO, logger=_LOGGER)
-        _configure(monkeypatch, rerank=True, query_transform="none")
-
-        # WHEN
-        await startup.check_assistant_backends(settings)
-
-        # THEN
-        assert backends.query.prompts == []
-        (summary,) = _records(caplog, logging.INFO)
-        assert summary.checked == 4
-
-    async def test_skips_the_reranker_when_the_config_does_not_rerank(
-        self, settings, backends, monkeypatch, caplog
-    ):
-        """
-        GIVEN a retrieval config without rerank
-        WHEN the check runs
-        THEN the reranker is neither built nor called, and the summary counts four backends
-        """
-        # GIVEN
-        caplog.set_level(logging.INFO, logger=_LOGGER)
-        _configure(monkeypatch, rerank=False, query_transform="translate_en")
-
-        # WHEN
-        await startup.check_assistant_backends(settings)
-
-        # THEN
-        assert backends.reranker_built == 0
-        assert backends.rerank_calls == []
-        (summary,) = _records(caplog, logging.INFO)
-        assert summary.checked == 4
+        assert set(_failures(caplog)) == {"answer", "embedding"}
 
 
 def _completion_cut_off_by_the_cap(request: httpx.Request) -> httpx.Response:

@@ -1,5 +1,6 @@
 """Mutations invalidate the cached user snapshot."""
 
+from api.services.account_deletion_service import AccountDeletionService
 from api.services.user_cache import CachedUserData, InMemoryUserCache
 from api.services.user_service import UserService
 
@@ -17,8 +18,8 @@ def test_update_user_invalidates_cache(session):
     assert cache.get(user.id) is None
 
 
-def test_change_password_invalidates_cache(session):
-    """change_password drops the cached snapshot after the hash is updated."""
+def test_set_password_invalidates_cache(session):
+    """set_password drops the cached snapshot after the hash is updated."""
     cache = InMemoryUserCache()
     service = UserService(session, user_cache=cache)
     user = service.create_user(
@@ -26,7 +27,7 @@ def test_change_password_invalidates_cache(session):
     )
     cache.set(CachedUserData.from_user(user), ttl_seconds=60)
 
-    service.change_password(user, current_password="pw-123456", new_password="pw-654321")
+    service.set_password(user, "pw-654321")
 
     assert cache.get(user.id) is None
 
@@ -45,8 +46,8 @@ def test_replace_photo_key_invalidates_cache(session):
     assert cache.get(user.id) is None
 
 
-def test_delete_user_invalidates_cache(session):
-    """delete_user drops the cached snapshot after the account is removed."""
+def test_account_deletion_invalidates_cache(session):
+    """The deletion of an account drops the cached snapshot after the row is removed."""
     cache = InMemoryUserCache()
     service = UserService(session, user_cache=cache)
     user = service.create_user(
@@ -54,6 +55,6 @@ def test_delete_user_invalidates_cache(session):
     )
     cache.set(CachedUserData.from_user(user), ttl_seconds=60)
 
-    service.delete_user(user)
+    AccountDeletionService(session, cache).delete(user.id, [])
 
     assert cache.get(user.id) is None

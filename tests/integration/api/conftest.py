@@ -32,7 +32,7 @@ from api.services.email_policy import EmailAddressPolicy
 from api.services.email_verification_service import EmailVerificationService, PendingCredentials
 from api.services.user_cache import get_user_cache
 from api.services.user_service import UserService
-from tests import api_answer_guard
+from tests.guards import api_answer_guard, connection_guard, store_guard
 from tests.shared.database import sqlite_engine
 from tests.shared.helpers import DEFAULT_TEST_PASSWORD, auth_header, insert_demo_experts
 from tests.shared.pgvector import PG_CTL
@@ -52,6 +52,8 @@ _OFFLINE_EMAIL_POLICY = EmailAddressPolicy(
 
 
 api_answer_guard.install()
+connection_guard.install()
+store_guard.install()
 
 
 @pytest.fixture(autouse=True)
@@ -61,6 +63,25 @@ def _every_answer_is_declared() -> Iterator[None]:
     yield
     if found := api_answer_guard.take_violations():
         pytest.fail("undeclared answer(s):\n" + "\n".join(found), pytrace=False)
+
+
+@pytest.fixture(autouse=True)
+def _every_worker_call_gives_its_connection_back() -> Iterator[None]:
+    """Fail a test whose app kept a connection when a worker-thread call ended."""
+    connection_guard.take_violations()
+    yield
+    if found := connection_guard.take_violations():
+        report = "connection(s) kept after a worker-thread call:\n" + "\n".join(found)
+        pytest.fail(report, pytrace=False)
+
+
+@pytest.fixture(autouse=True)
+def _no_request_asks_a_store_on_the_event_loop() -> Iterator[None]:
+    """Fail a test whose app asked a store on the event loop, where its client would wait."""
+    store_guard.take_violations()
+    yield
+    if found := store_guard.take_violations():
+        pytest.fail("store(s) asked on the event loop:\n" + "\n".join(found), pytrace=False)
 
 
 def create_test_app() -> FastAPI:
@@ -579,6 +600,17 @@ postgresql_schema_proc = factories.postgresql_noproc(
     depends_on="postgresql_proc", load=[_load_schema]
 )
 postgresql_with_schema = factories.postgresql("postgresql_schema_proc")
+
+
+@pytest.fixture
+def pg_engine(postgresql_with_schema) -> Iterator[Engine]:
+    """Engine on a PostgreSQL database with the tables of the models."""
+    info = postgresql_with_schema.info
+    engine = create_engine(
+        f"postgresql+psycopg2://{info.user}:@{info.host}:{info.port}/{info.dbname}"
+    )
+    yield engine
+    engine.dispose()
 
 
 @pytest.fixture

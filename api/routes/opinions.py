@@ -30,7 +30,8 @@ from api.openapi_responses import (
     refusals,
 )
 from api.pagination import PaginationParams
-from api.schemas.calculation import CalculationResultResponse, FuzzyNumberOutput
+from api.routes.releasing_route import ReleasingRoute
+from api.schemas.calculation import CalculationResultResponse
 from api.schemas.opinion import OpinionCreate, OpinionResponse
 from api.services.agreement_level import derive_agreement
 from api.services.calculation_service import CalculationService
@@ -46,7 +47,12 @@ from api.services.project_membership_service import ProjectMembershipService
 # result_export_service.
 logger = logging.getLogger("api.route.opinions")
 
-router = APIRouter(prefix="/api/v1/projects", tags=["opinions"], responses=refusals(RATE_LIMITED))
+router = APIRouter(
+    prefix="/api/v1/projects",
+    tags=["opinions"],
+    responses=refusals(RATE_LIMITED),
+    route_class=ReleasingRoute,
+)
 
 _NOTHING_TO_EXPORT = "No calculation result to export"
 
@@ -135,8 +141,9 @@ def submit_opinion(
     """Submit or update own opinion for a project.
 
     If opinion already exists, it will be updated. Auto-triggers recalculation.
-    ValuesOutOfRangeError is handled by centralized exception middleware. Rate
-    limited because each call also writes to the database and recomputes the result.
+    The service checks the values against the project's scale, and ValuesOutOfRangeError
+    is handled by centralized exception middleware. Rate limited because each call also
+    writes to the database and recomputes the result.
 
     :param request: FastAPI request (for rate limiting)
     :param project: Project (verified membership)
@@ -146,8 +153,6 @@ def submit_opinion(
     :param calculation_service: Calculation service
     :return: Created or updated opinion
     """
-    opinion_service.validate_values_in_range(project, data.lower_bound, data.peak, data.upper_bound)
-
     result = opinion_service.upsert_opinion(
         project_id=project.id,
         user_id=current_user.id,
@@ -224,29 +229,10 @@ def get_result(
         result.best_compromise_peak,
         result.best_compromise_upper,
     )
-    return CalculationResultResponse(
+    return CalculationResultResponse.from_model(
+        result,
         agreement_level=derive_agreement(project, result.max_error),
-        best_compromise=FuzzyNumberOutput.from_bounds(
-            result.best_compromise_lower,
-            result.best_compromise_peak,
-            result.best_compromise_upper,
-        ),
-        arithmetic_mean=FuzzyNumberOutput.from_bounds(
-            result.arithmetic_mean_lower,
-            result.arithmetic_mean_peak,
-            result.arithmetic_mean_upper,
-        ),
-        median=FuzzyNumberOutput.from_bounds(
-            result.median_lower,
-            result.median_peak,
-            result.median_upper,
-        ),
-        max_error=result.max_error,
-        num_experts=result.num_experts,
-        likert_value=verdict.likert_value if verdict else None,
-        likert_decision=verdict.decision_text if verdict else None,
-        likert_recommendation=verdict.recommendation if verdict else None,
-        calculated_at=result.calculated_at,
+        verdict=verdict,
     )
 
 

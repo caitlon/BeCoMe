@@ -1,6 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach, onTestFinished } from 'vitest';
 import { renderHook, act, waitFor } from '@testing-library/react';
-import { Storage } from 'happy-dom';
 import i18n from '@/i18n';
 import {
   clearAssistantHistory,
@@ -18,6 +17,7 @@ import {
   StreamIncompleteError,
 } from '@/lib/errors';
 import type { AssistantChatResponse } from '@/types/api';
+import { createAssistantResponse } from '@tests/factories/assistant';
 
 const mockStreamAssistantMessage = vi.fn();
 vi.mock('@/components/assistant/assistant-api', () => ({
@@ -29,18 +29,15 @@ vi.mock('@/components/assistant/sse', () => ({
   readAssistantSseStream: (...args: unknown[]) => mockReadAssistantSseStream(...args),
 }));
 
-const CHECKS = { citations_valid: true, numbers_grounded: true, ungrounded_numbers: [] };
 const SOURCE = {
   n: 1, title: 'Method', section: 'Steps', snippet: 'The midpoint.', url: null, layer: 'public' as const,
 };
-const RESPONSE: AssistantChatResponse = {
+const RESPONSE = createAssistantResponse({
   answer: 'The best compromise is the midpoint [1].',
   sources: [SOURCE],
   tools_used: ['search_docs'],
-  checks: CHECKS,
-  usage: { input_tokens: 1, output_tokens: 1, total_tokens: 2, llm_calls: 1, complete: true },
-  timing: { ttft_ms: 12, total_ms: 340 },
-};
+});
+const { checks: CHECKS } = RESPONSE;
 
 type Item = { event: AssistantSseEvent } | { error: unknown };
 
@@ -132,6 +129,7 @@ describe('useAssistantChat', () => {
 
   afterEach(async () => {
     vi.restoreAllMocks();
+    vi.unstubAllGlobals();
     vi.useRealTimers();
     await i18n.changeLanguage('en');
   });
@@ -227,25 +225,6 @@ describe('useAssistantChat', () => {
       expect(warn).not.toHaveBeenCalled();
     });
 
-    it('does not log a cancel', async () => {
-      const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
-      const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
-      mockStreamAssistantMessage.mockImplementation(
-        (_request: unknown, signal: AbortSignal) =>
-          new Promise((_resolve, reject) => {
-            signal.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')));
-          })
-      );
-      const { result } = setup();
-      ask(result);
-
-      act(() => result.current.cancel());
-
-      await waitFor(() => expect(result.current.messages[1].status).toBe('cancelled'));
-      expect(error).not.toHaveBeenCalled();
-      expect(warn).not.toHaveBeenCalled();
-    });
-
     it('replaces the text with the final answer and attaches the extras on done', async () => {
       const stream = openStream();
       const { result } = setup();
@@ -262,7 +241,7 @@ describe('useAssistantChat', () => {
         sources: [SOURCE],
         toolsUsed: ['search_docs'],
         checks: CHECKS,
-        timing: { ttft_ms: 12, total_ms: 340 },
+        timing: RESPONSE.timing,
       });
       expect(result.current.messages[1].error).toBeUndefined();
     });
@@ -493,7 +472,9 @@ describe('useAssistantChat', () => {
       expect(result.current.messages[1].sources).toBeUndefined();
     });
 
-    it('cancels a request that has not opened its stream yet', async () => {
+    it('cancels a request that has not opened its stream yet, and logs nothing', async () => {
+      const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
       mockStreamAssistantMessage.mockImplementation(
         (_request: unknown, signal: AbortSignal) =>
           new Promise((_resolve, reject) => {
@@ -508,6 +489,8 @@ describe('useAssistantChat', () => {
       await waitFor(() => expect(result.current.messages[1].status).toBe('cancelled'));
       expect(result.current.messages[1].content).toBe('');
       expect(result.current.draft).toBe('');
+      expect(error).not.toHaveBeenCalled();
+      expect(warn).not.toHaveBeenCalled();
     });
 
     it('empties the conversation, aborts the request in flight and drops the stored copy', async () => {
@@ -751,14 +734,13 @@ describe('useAssistantChat', () => {
       expect(result.current.messages).toHaveLength(2);
     });
 
-    it('counts the seconds a pending answer has waited and exposes when it started', () => {
+    it('counts the seconds a pending answer has waited', () => {
       vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] });
       vi.setSystemTime(50_000);
       openStream();
       const { result } = setup();
 
       ask(result);
-      expect(result.current.startedAt).toBe(50_000);
       expect(result.current.pendingSeconds).toBe(0);
       act(() => {
         vi.advanceTimersByTime(3000);
@@ -768,10 +750,9 @@ describe('useAssistantChat', () => {
       expect(result.current.messages[1].createdAt).toBe(50_000);
     });
 
-    it('reports no start time and no wait while nothing is pending', () => {
+    it('reports no wait while nothing is pending', () => {
       const { result } = setup();
 
-      expect(result.current.startedAt).toBeNull();
       expect(result.current.pendingSeconds).toBe(0);
     });
   });
@@ -837,7 +818,6 @@ describe('useAssistantChat', () => {
       await act(() => result.current.retry('Why?'));
 
       expect(mockStreamAssistantMessage.mock.calls[1][0].history).toEqual([]);
-      expect(result.current.messages[0].status).toBe('error');
       expect(result.current.messages).toHaveLength(4);
       expect(result.current.messages[2]).toMatchObject({ role: 'user', content: 'Why?', status: 'done' });
     });
@@ -871,25 +851,10 @@ describe('useAssistantChat', () => {
       openStream().done();
       await act(() => result.current.retry('Why?'));
 
-      expect(result.current.messages[0].status).toBe('done');
       expect(mockStreamAssistantMessage.mock.calls[1][0].history).toEqual([
         { role: 'user', content: 'Why?' },
         { role: 'assistant', content: 'a0' },
       ]);
-    });
-
-    it('marks no earlier question failed when the text is not that of the failed turn', async () => {
-      const stream = openStream();
-      const { result } = setup();
-      ask(result, 'Why?');
-      stream.token('Half');
-      stream.fail(new StreamIncompleteError());
-      await waitFor(() => expect(result.current.messages[1].status).toBe('cut'));
-
-      openStream().done();
-      await act(() => result.current.retry('Something else'));
-
-      expect(result.current.messages[0].status).toBe('done');
     });
 
     it('is refused while a turn is pending, and for an empty question', async () => {
@@ -1014,7 +979,6 @@ describe('useAssistantChat', () => {
       stream.error(500, 'Boom');
       await waitFor(() => expect(result.current.messages[1].status).toBe('error'));
 
-      expect(result.current.messages[0]).toMatchObject({ role: 'user', status: 'error' });
       expect(result.current.historyWindowStart).toBe(-1);
       expect(result.current.draft).toBe('failed question');
       act(() => {
@@ -1025,17 +989,6 @@ describe('useAssistantChat', () => {
         message: 'failed question',
         history: [],
       });
-    });
-
-    it('keeps the question of a turn that failed after some text was shown', async () => {
-      const stream = openStream();
-      const { result } = setup();
-      ask(result, 'half answered');
-      stream.token('Partial');
-      stream.error(500, 'Boom');
-      await waitFor(() => expect(result.current.messages[1].status).toBe('error'));
-
-      expect(result.current.messages[0].status).toBe('done');
     });
 
     it('does not count a question that is sent but not yet answered in the window', () => {
@@ -1204,7 +1157,7 @@ describe('useAssistantChat', () => {
         sources: [SOURCE],
         toolsUsed: ['search_docs'],
         checks: CHECKS,
-        timing: { ttft_ms: 12, total_ms: 340 },
+        timing: RESPONSE.timing,
       };
       seed([storedMessage(0, 'user'), full as AssistantMessage]);
 
@@ -1378,6 +1331,9 @@ describe('useAssistantChat', () => {
       const setItem = vi.spyOn(window.sessionStorage, 'setItem').mockImplementation(() => {
         throw new DOMException('The quota has been exceeded', 'QuotaExceededError');
       });
+      // restoreAllMocks leaves a spy on happy-dom's storage in place, and a later test
+      // that seeds storage would hit the quota error.
+      onTestFinished(() => setItem.mockRestore());
       const reported: unknown[] = [];
       const onError = (event: Event) => reported.push(event);
       window.addEventListener('error', onError);
@@ -1390,21 +1346,18 @@ describe('useAssistantChat', () => {
       window.removeEventListener('error', onError);
       expect(setItem).toHaveBeenCalled();
       expect(reported).toEqual([]);
-      // restoreAllMocks leaves a spy on happy-dom's storage in place, and a later test
-      // that seeds storage would hit the quota error.
-      setItem.mockRestore();
     });
 
     it('keeps working when storage refuses every read and write', async () => {
-      vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
+      const refuse = () => {
         throw new DOMException('blocked', 'SecurityError');
-      });
-      vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
-        throw new DOMException('blocked', 'SecurityError');
-      });
-      vi.spyOn(Storage.prototype, 'removeItem').mockImplementation(() => {
-        throw new DOMException('blocked', 'SecurityError');
-      });
+      };
+      const storage = {
+        getItem: vi.fn(refuse),
+        setItem: vi.fn(refuse),
+        removeItem: vi.fn(refuse),
+      };
+      vi.stubGlobal('sessionStorage', storage);
       // React reports an error thrown from an effect on the window, not to the test.
       const reported: unknown[] = [];
       const onError = (event: Event) => reported.push(event);
@@ -1419,6 +1372,9 @@ describe('useAssistantChat', () => {
       window.removeEventListener('error', onError);
       expect(result.current.messages).toEqual([]);
       expect(reported).toEqual([]);
+      expect(storage.getItem).toHaveBeenCalled();
+      expect(storage.setItem).toHaveBeenCalled();
+      expect(storage.removeItem).toHaveBeenCalled();
     });
 
     it('writes nothing for the other conversation when a turn settles after the switch', async () => {
@@ -1484,8 +1440,6 @@ describe('useAssistantChat', () => {
 
       await waitFor(() => expect(stored()?.[1].status).toBe('error'));
       expect(stored()?.[1].error).toEqual({ code: 404, detail: 'Not Found' });
-      // The question is stored as failed in the same write that stores the refusal.
-      expect(stored()?.[0].status).toBe('error');
       expect(setItem).toHaveBeenCalledTimes(2);
     });
 
@@ -1628,6 +1582,7 @@ describe('clearAssistantHistory', () => {
     seed([storedMessage(0, 'user')]);
 
     expect(() => clearAssistantHistory()).not.toThrow();
+    expect(blocked).toHaveBeenCalled();
   });
 });
 

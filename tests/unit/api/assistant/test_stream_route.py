@@ -26,11 +26,7 @@ from api.schemas.assistant import AssistantChatRequest
 from tests.shared.assistant_fakes import NoNetworkAdapter, ScriptedToolCallingModel
 from tests.shared.helpers import captured_log_records
 
-
-@pytest.fixture(autouse=True)
-def _no_dotenv(monkeypatch, tmp_path):
-    """Keep Settings away from the repository's own .env file."""
-    monkeypatch.chdir(tmp_path)
+pytestmark = pytest.mark.usefixtures("no_dotenv")
 
 
 def _turn() -> PreparedTurn:
@@ -42,7 +38,6 @@ def _turn() -> PreparedTurn:
         sources=SourceRegistry(),
         tool_outputs=[],
         current_project_id=None,
-        locale="en",
     )
     return PreparedTurn(request=AssistantChatRequest(message="hi", history=[]), context=context)
 
@@ -279,21 +274,106 @@ class TestReasoningThatNeverCloses:
         assert record.reason == "cut_off"
 
 
-class _RecordingClient(tracing.MaskingClient):
-    """A LangSmith client that sends nothing and records the traces it was told to release.
+AI_SOURCE_TYPE = "http://cv.iptc.org/newscodes/digitalsourcetype/trainedAlgorithmicMedia"
 
-    :ivar released: The id of each trace handed to :meth:`release`, in order.
+
+async def _events_of(model: ScriptedToolCallingModel, **overrides) -> tuple[list[str], list]:
+    """Stream one turn of the model, and return the body's blocks and its parsed events."""
+    settings = Settings(
+        secret_key="test-secret-key",  # pragma: allowlist secret
+        assistant_answer_llm_model="test-answer-model",
+        **overrides,
+    )
+    response = await chat_stream(
+        _QuietRequest(),  # type: ignore[arg-type]
+        _turn(),
+        AssistantService(settings, model),
+        settings,
+    )
+    blocks = [block async for block in response.body_iterator]
+    events = [
+        (lines[0].removeprefix("event: "), json.loads(lines[1].removeprefix("data: ")))
+        for block in blocks
+        if (lines := block.strip().split("\n"))[0].startswith("event: ")
+    ]
+    return blocks, events
+
+
+@pytest.mark.asyncio
+class TestMarkOfTheStreamedText:
+    """The first token says that an AI wrote the text, so a broken-off answer is marked too."""
+
+    async def test_the_first_piece_shown_is_marked_and_the_later_ones_are_not(self):
+        """
+        GIVEN a heartbeat of 50 ms and a model that pauses 150 ms before each piece, the first
+            of which is a zero-width space that the stream shows nothing of
+        WHEN the whole body is read
+        THEN a keep-alive comes first, the first token event carries the mark beside its text,
+            and every later token event holds its text alone
+        """
+        # GIVEN
+        model = ScriptedToolCallingModel(
+            responses=[AIMessage(content="\u200bOne two")],
+            stream_chunks=["\u200b", "One ", "two"],
+            stream_delay_s=0.15,
+        )
+
+        # WHEN
+        blocks, events = await _events_of(model, assistant_stream_heartbeat_seconds=0.05)
+
+        # THEN
+        assert blocks[0] == KEEP_ALIVE
+        first, *later = [payload for name, payload in events if name == "token"]
+        assert first == {"text": first["text"], "digital_source_type": AI_SOURCE_TYPE}
+        assert first["text"].startswith("One")
+        assert later
+        assert all(set(payload) == {"text"} for payload in later)
+
+    @pytest.mark.parametrize(
+        ("pieces_before_the_failure", "expected"),
+        [
+            (0, [("error", None)]),
+            (1, [("token", AI_SOURCE_TYPE), ("error", None)]),
+        ],
+        ids=["before any text", "after one piece"],
+    )
+    async def test_a_failure_is_marked_only_by_the_text_sent_before_it(
+        self, pieces_before_the_failure: int, expected: list[tuple[str, str | None]]
+    ):
+        """
+        GIVEN a model that dies before its first piece, or after it
+        WHEN the whole body is read
+        THEN the mark is on the piece that was sent, and never on the error event
+        """
+        # GIVEN
+        model = ScriptedToolCallingModel(
+            responses=[AIMessage(content="One two three.")],
+            fail_after_chunks=pieces_before_the_failure,
+        )
+
+        # WHEN
+        _, events = await _events_of(model)
+
+        # THEN
+        assert [(name, p.get("digital_source_type")) for name, p in events] == expected
+
+
+class _RecordingClient(ls.Client):
+    """A LangSmith client that sends nothing and records the root runs it was told to close.
+
+    :ivar closed: The trace id of each update of a root run, in order.
     """
 
     def __init__(self, **kwargs):
         super().__init__(auto_batch_tracing=False, **kwargs)
-        self.released: list[str] = []
+        self.closed: list[str] = []
         self.session.mount("http://", NoNetworkAdapter())
         self.session.mount("https://", NoNetworkAdapter())
 
-    def release(self, trace_id: str) -> None:
-        self.released.append(trace_id)
-        super().release(trace_id)
+    def update_run(self, run_id, **kwargs) -> None:
+        if kwargs.get("parent_run_id") is None:
+            self.closed.append(str(kwargs["trace_id"]))
+        super().update_run(run_id, **kwargs)
 
     def request_with_retries(self, method, pathname, **kwargs):
         return requests.Response()
@@ -343,14 +423,14 @@ async def _never_disconnects():
 
 @pytest.mark.asyncio
 class TestTraceOfAResponseThatIsTornDown:
-    """The held trace of a stream ends once, whether or not the body was ever read."""
+    """The trace of a recorded stream ends once, whether or not the body was ever read."""
 
     async def test_a_body_that_is_never_read_still_ends_the_trace(self, traced):
         """
-        GIVEN a prepared stream whose trace is held, and a client that is gone before Starlette
+        GIVEN a prepared stream that is recorded, and a client that is gone before Starlette
             reads the first piece of the body, so that sending the headers fails
         WHEN the response is run
-        THEN the trace is ended, with no answer and the disconnect as its error, and released once
+        THEN the trace is ended once, with no answer and the disconnect as its error
         """
         # GIVEN
         client, runs = traced
@@ -365,7 +445,7 @@ class TestTraceOfAResponseThatIsTornDown:
         )
         (run,) = runs
         assert run.end_time is None
-        assert client.released == []
+        assert client.closed == []
 
         async def failing_send(message) -> None:
             raise OSError("client gone")
@@ -380,13 +460,13 @@ class TestTraceOfAResponseThatIsTornDown:
         assert run.end_time is not None
         assert not run.outputs
         assert run.error == "ClientDisconnect"
-        assert client.released == [str(run.trace_id)]
+        assert client.closed == [str(run.trace_id)]
 
     async def test_a_turn_that_streams_is_ended_once_with_its_answer(self, traced):
         """
-        GIVEN a prepared stream whose trace is held
+        GIVEN a prepared stream that is recorded
         WHEN the response is run to its end
-        THEN the trace was ended by the stream with the answer, and released exactly once
+        THEN the trace was ended by the stream with the answer, exactly once
         """
         # GIVEN
         client, runs = traced
@@ -409,7 +489,7 @@ class TestTraceOfAResponseThatIsTornDown:
         # THEN
         assert run.outputs == {"answer": "One two"}
         assert run.error is None
-        assert client.released == [str(run.trace_id)]
+        assert client.closed == [str(run.trace_id)]
 
     async def test_a_failed_write_after_the_first_piece_closes_the_body_and_cancels_the_model(
         self, traced
@@ -419,7 +499,7 @@ class TestTraceOfAResponseThatIsTornDown:
             headers and the first keep-alive and then fails a write
         WHEN the response is run
         THEN the model's call was cancelled before the response returned, and the trace was
-            ended and released once
+            ended once
         """
         # GIVEN
         client, runs = traced
@@ -454,14 +534,14 @@ class TestTraceOfAResponseThatIsTornDown:
         # THEN
         assert model.closed_early
         assert run.end_time is not None
-        assert client.released == [str(run.trace_id)]
+        assert client.closed == [str(run.trace_id)]
 
     async def test_the_trace_is_ended_once_when_the_server_reports_spec_2_3(self, traced):
         """
-        GIVEN a prepared stream whose trace is held, a server reporting ASGI 2.3 (uvicorn does),
+        GIVEN a prepared stream that is recorded, a server reporting ASGI 2.3 (uvicorn does),
             and a client whose disconnect is the first message
         WHEN the response is run
-        THEN the trace is ended and released exactly once
+        THEN the trace is ended exactly once
         """
         # GIVEN
         client, runs = traced
@@ -486,7 +566,7 @@ class TestTraceOfAResponseThatIsTornDown:
 
         # THEN
         assert run.end_time is not None
-        assert client.released == [str(run.trace_id)]
+        assert client.closed == [str(run.trace_id)]
 
     async def test_a_turn_with_tracing_off_streams_as_before(self):
         """

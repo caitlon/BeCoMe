@@ -1,19 +1,20 @@
 """Integration tests that pin the assistant's logs: no record of a turn carries what a user wrote.
 
-``TestLogsCarryNoText`` in ``test_assistant_chat.py`` covers /chat in two modes. These tests
-widen it to /chat/stream, the hybrid mode, a traced turn and a stream turn that fails with an
-exception whose message holds text, and they search more of each record: the traceback text
-and the stack of every record, not only its message, arguments and attributes.
+They cover /chat and /chat/stream in each mode, a traced turn, and a turn that fails with an
+exception whose message holds text. They search the whole of each record: its message,
+arguments and attributes, and the traceback text and the stack.
 
 The model is the real chat client talking to a stub server on localhost (so the libraries'
 own loggers run), or a scripted fake that raises. Tracing goes to a client that sends
 nothing. Nothing here reaches a real model server, embedding server or LangSmith.
 """
 
+import http.server
 import io
 import json
 import logging
 import sys
+import threading
 from collections.abc import AsyncIterator, Callable, Iterator
 from contextlib import AbstractContextManager, contextmanager, nullcontext
 from typing import Any, override
@@ -31,14 +32,14 @@ from api.assistant.agent.generation import raised_at
 from api.middleware.unhandled_errors import UnhandledErrorMiddleware
 from api.routes import assistant as assistant_routes
 from tests.integration.api import test_assistant_chat as chat_tests
-from tests.integration.api.conftest import _HeaderOnlyClient, build_test_app
+from tests.integration.api.conftest import (
+    _HeaderOnlyClient,
+    build_test_app,
+    register_and_login,
+)
 from tests.integration.api.test_assistant_chat import (
     _ALL_MODES,
     _ANSWER_SENTINEL,
-    _CHATTY_LOGGERS,
-    _LIBRARY_PREFIXES,
-    _NAME_SENTINEL,
-    _QUESTION_SENTINEL,
     CHAT,
     OWNER_LAST_NAME,
     STREAM,
@@ -49,9 +50,6 @@ from tests.integration.api.test_assistant_chat import (
     _events,
     _owner_project,
     _scripted,
-    _stub_model_server,
-    _StubModelHandler,
-    _StubModelServer,
     _use_model,
     _watched_refunds,
 )
@@ -66,6 +64,8 @@ from tests.shared.sentry_capture import KeepEnvelopes, app_sentry
 _chat_settings = chat_tests._chat_settings
 configure = chat_tests.configure
 
+_QUESTION_SENTINEL = "SENTINEL-QUESTION-5d80b4e6"
+_NAME_SENTINEL = "Sentinelnameqzxwvk"
 _POSITION_SENTINEL = "SENTINEL-POSITION-c41e8d07"
 _ERROR_SENTINEL = "SENTINEL-ERROR-9b2f6a35"
 _TEXT_SENTINELS = [
@@ -76,12 +76,111 @@ _TEXT_SENTINELS = [
     _ANSWER_SENTINEL,
     _ERROR_SENTINEL,
 ]
+_LIBRARY_PREFIXES = ("openai", "httpx", "httpcore")
+_CHATTY_LOGGERS = [
+    "openai",
+    "httpx",
+    "httpx2",
+    "httpcore",
+    "httpcore2",
+    "langchain",
+    "langchain_core",
+    "langchain_openai",
+    "langgraph",
+    "langsmith",
+    "api",
+    "",
+]
+
+
+class _StubModelServer(http.server.ThreadingHTTPServer):
+    """A model server on localhost that follows a script instead of running a model.
+
+    A request that offers tools and has not yet been given a tool's reply is answered with a
+    call of ``get_project_opinions`` for ``project_id``; every other request is answered with
+    one fixed sentence. The bodies of all requests are kept, so a test can see what the
+    application sent.
+
+    :param project_id: The project the scripted tool call asks about.
+    """
+
+    def __init__(self, project_id: str) -> None:
+        super().__init__(("127.0.0.1", 0), _StubModelHandler)
+        self.project_id = project_id
+        self.bodies: list[dict[str, Any]] = []
+
+    @property
+    def base_url(self) -> str:
+        """The URL the application's model client is pointed at."""
+        return f"http://127.0.0.1:{self.server_address[1]}/v1"
+
+
+class _StubModelHandler(http.server.BaseHTTPRequestHandler):
+    server: _StubModelServer
+
+    def do_POST(self) -> None:
+        request = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
+        self.server.bodies.append(request)
+        roles = [message["role"] for message in request["messages"]]
+        if request.get("tools") and "tool" not in roles:
+            message: dict[str, Any] = {
+                "role": "assistant",
+                "content": None,
+                "tool_calls": [
+                    {
+                        "id": "call_1",
+                        "type": "function",
+                        "function": {
+                            "name": "get_project_opinions",
+                            "arguments": json.dumps({"project_id": self.server.project_id}),
+                        },
+                    }
+                ],
+            }
+            finish_reason = "tool_calls"
+        else:
+            message = {"role": "assistant", "content": f"It says {_ANSWER_SENTINEL}."}
+            finish_reason = "stop"
+        body = json.dumps(
+            {
+                "id": "chatcmpl-stub",
+                "object": "chat.completion",
+                "created": 0,
+                "model": "test-answer-model",
+                "choices": [{"index": 0, "message": message, "finish_reason": finish_reason}],
+                "usage": {"prompt_tokens": 1, "completion_tokens": 1, "total_tokens": 2},
+            }
+        ).encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, format: str, *args: Any) -> None:
+        """Keep the stub quiet."""
+
+
+@contextmanager
+def _stub_model_server(project_id: str) -> Iterator[_StubModelServer]:
+    """Run the scripted model server on a free local port until the block ends."""
+    server = _StubModelServer(project_id)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        yield server
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=5)
+
+
 _ENDPOINTS = [CHAT, STREAM]
 _ENDPOINT_IDS = ["chat", "stream"]
 
 
 class _StreamingStubHandler(_StubModelHandler):
-    """The chat tests' stub model, which also answers a streamed request in server-sent events."""
+    """The stub model, which also answers a streamed request in server-sent events."""
 
     @override
     def do_POST(self) -> None:
@@ -116,7 +215,7 @@ class _StreamingStubHandler(_StubModelHandler):
 
 @contextmanager
 def _streaming_stub_server(project_id: str) -> Iterator[_StubModelServer]:
-    """Run the chat tests' stub model server with a handler that can also stream."""
+    """Run the stub model server with a handler that can also stream."""
     with _stub_model_server(project_id) as server:
         server.RequestHandlerClass = _StreamingStubHandler
         yield server
@@ -206,7 +305,7 @@ class TestLogsOfAnAnsweredTurnCarryNoText:
             the model was shown the question, the name and the position (workflow and hybrid
             read the project ahead; the tool modes through the tool), some library record was
             captured (so the capture is live), the app's own assistant_turn record was captured,
-            the trace client received runs when tracing is on, and no record's message,
+            no trace client was built even when tracing is on, and no record's message,
             arguments, attributes, traceback or stack holds a sentinel
         """
         # GIVEN
@@ -238,8 +337,7 @@ class TestLogsOfAnAnsweredTurnCarryNoText:
         assert any(record.name.split(".")[0].startswith(_LIBRARY_PREFIXES) for record in records)
         assert any(getattr(record, "event", "") == "assistant_turn" for record in records)
         if traced:
-            (recorder,) = trace_clients
-            assert recorder.bodies
+            assert trace_clients == []  # the turn names a project, so it is not recorded
         _assert_records_hold_no_text(emitted)
 
 
@@ -257,7 +355,7 @@ class TestLogsOfAFailedStreamCarryNoText:
         WHEN a turn is posted through /chat/stream in each mode
         THEN the stream ends with its error event holding the fixed public text, the failure
             was recorded as a RuntimeError (so the stub model's exception is what failed and
-            the capture is live), the trace client received runs when tracing is on, and no
+            the capture is live), no trace client was built even when tracing is on, and no
             record's message, arguments, attributes, traceback or stack holds a sentinel
         """
         # GIVEN
@@ -285,8 +383,7 @@ class TestLogsOfAFailedStreamCarryNoText:
         failure = [r for r in records if getattr(r, "event", "") == "assistant_stream_failed"]
         assert {getattr(r, "reason", "") for r in failure} == {"RuntimeError"}
         if traced:
-            (recorder,) = trace_clients
-            assert recorder.bodies
+            assert trace_clients == []  # the turn names a project, so it is not recorded
         _assert_records_hold_no_text(emitted)
 
 
@@ -305,9 +402,8 @@ class TestLogsOfAFailedChatTurnCarryNoText:
         THEN the answer is the fixed 500 body without the sentinel, the failure was recorded
             once as an assistant_error event naming a RuntimeError, where it was raised and the
             request id (so the stub model's exception is what failed and the capture is live),
-            the trace
-            client received runs when tracing is on, and no record's message, arguments,
-            attributes, traceback or stack holds a sentinel
+            no trace client was built even when tracing is on, and no record's message,
+            arguments, attributes, traceback or stack holds a sentinel
         """
         # GIVEN
         owner = _owner_project(client, position=_POSITION_SENTINEL, first_name=_NAME_SENTINEL)
@@ -332,8 +428,70 @@ class TestLogsOfAFailedChatTurnCarryNoText:
         assert failure.request_id  # type: ignore[attr-defined]
         assert failure.where  # type: ignore[attr-defined]
         if traced:
-            (recorder,) = trace_clients
-            assert recorder.bodies
+            assert trace_clients == []  # the turn names a project, so it is not recorded
+        _assert_records_hold_no_text(emitted)
+
+
+class TestLogsOfARecordedTurnCarryNoText:
+    """A turn without a project is recorded, and still writes no record with its text."""
+
+    @pytest.mark.parametrize("endpoint", _ENDPOINTS, ids=_ENDPOINT_IDS)
+    def test_no_record_of_an_answered_turn_holds_its_text(
+        self, assistant_settings, client, configure, monkeypatch, endpoint
+    ):
+        """
+        GIVEN tracing on, the real chat client talking to a stub server on localhost, a
+            question with no project and every library logger at DEBUG
+        WHEN the turn is answered through /chat or /chat/stream
+        THEN the trace client received the question and the answer, and no record holds
+            either
+        """
+        # GIVEN
+        token = register_and_login(client, "recorded-logs@example.com")
+        body = {"message": f"Question {_QUESTION_SENTINEL}?"}
+        with (
+            _captured_tracing(monkeypatch, configure) as trace_clients,
+            _streaming_stub_server("no-project") as server,
+        ):
+            configure(ASSISTANT_MODE="workflow", ASSISTANT_ANSWER_LLM_BASE_URL=server.base_url)
+
+            # WHEN
+            response, records, emitted = _post_capturing_records(client, endpoint, body, token)
+
+        # THEN
+        assert response.status_code == 200
+        (recorder,) = trace_clients
+        payload = "\n".join(recorder.bodies)
+        assert _QUESTION_SENTINEL in payload
+        assert _ANSWER_SENTINEL in payload
+        assert any(getattr(record, "event", "") == "assistant_turn" for record in records)
+        _assert_records_hold_no_text(emitted)
+
+    @pytest.mark.parametrize("endpoint", _ENDPOINTS, ids=_ENDPOINT_IDS)
+    def test_no_record_of_a_failed_turn_holds_its_text(
+        self, assistant_settings, client, configure, monkeypatch, endpoint
+    ):
+        """
+        GIVEN tracing on, a question with no project and a model that raises an exception
+            whose message holds a sentinel
+        WHEN the turn is posted through /chat or /chat/stream
+        THEN the trace client received the question, and no record holds it or the
+            exception's text
+        """
+        # GIVEN
+        token = register_and_login(client, "recorded-failure@example.com")
+        body = {"message": f"Question {_QUESTION_SENTINEL}?"}
+        with _captured_tracing(monkeypatch, configure) as trace_clients:
+            _use_model(client, _RaisingModel(responses=[]))
+
+            # WHEN
+            response, _records, emitted = _post_capturing_records(client, endpoint, body, token)
+
+        # THEN
+        assert response.status_code == (500 if endpoint == CHAT else 200)
+        assert _ERROR_SENTINEL not in response.text
+        (recorder,) = trace_clients
+        assert _QUESTION_SENTINEL in "\n".join(recorder.bodies)
         _assert_records_hold_no_text(emitted)
 
 

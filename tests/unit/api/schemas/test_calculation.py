@@ -1,11 +1,16 @@
 """Tests for calculation schemas."""
 
 import math
+from datetime import UTC, datetime
+from uuid import uuid4
 
 import pytest
 from pydantic import ValidationError
 
-from api.schemas.calculation import ExpertInput, FuzzyNumberOutput
+from api.db.models import CalculationResult
+from api.schemas.calculation import CalculationResultResponse, ExpertInput, FuzzyNumberOutput
+from src.interpreters.agreement_level import AgreementLevel
+from src.interpreters.likert_interpreter import LikertDecision
 from src.models.fuzzy_number import FuzzyTriangleNumber
 
 
@@ -143,3 +148,64 @@ class TestFuzzyNumberOutputFromDomain:
 
         # THEN
         assert output.centroid == expected_centroid
+
+
+class TestCalculationResultResponseFromModel:
+    """Tests for CalculationResultResponse.from_model method."""
+
+    @pytest.mark.parametrize(
+        ("verdict", "likert"),
+        [
+            (
+                LikertDecision(
+                    likert_value=75,
+                    decision_text="Rather agree",
+                    recommendation="Recommended with minor reservations",
+                ),
+                (75, "Rather agree", "Recommended with minor reservations"),
+            ),
+            (None, (None, None, None)),
+        ],
+        ids=["with-verdict", "without-verdict"],
+    )
+    def test_creates_response_from_stored_result(self, verdict, likert):
+        """
+        GIVEN a stored calculation and the two readings derived from its project
+        WHEN from_model is called
+        THEN every field carries the stored number or the reading it was given
+        """
+        # GIVEN
+        result = CalculationResult(
+            project_id=uuid4(),
+            best_compromise_lower=1.0,
+            best_compromise_peak=2.0,
+            best_compromise_upper=6.0,
+            arithmetic_mean_lower=4.0,
+            arithmetic_mean_peak=5.0,
+            arithmetic_mean_upper=9.0,
+            median_lower=7.0,
+            median_peak=8.0,
+            median_upper=12.0,
+            max_error=1.5,
+            num_experts=3,
+            calculated_at=datetime(2026, 1, 2, 3, 4, 5, tzinfo=UTC),
+        )
+
+        # WHEN
+        response = CalculationResultResponse.from_model(
+            result, agreement_level=AgreementLevel.MODERATE, verdict=verdict
+        )
+
+        # THEN
+        assert response.best_compromise == FuzzyNumberOutput.from_bounds(1.0, 2.0, 6.0)
+        assert response.arithmetic_mean == FuzzyNumberOutput.from_bounds(4.0, 5.0, 9.0)
+        assert response.median == FuzzyNumberOutput.from_bounds(7.0, 8.0, 12.0)
+        assert response.max_error == 1.5
+        assert response.num_experts == 3
+        assert response.agreement_level is AgreementLevel.MODERATE
+        assert (
+            response.likert_value,
+            response.likert_decision,
+            response.likert_recommendation,
+        ) == likert
+        assert response.calculated_at == result.calculated_at

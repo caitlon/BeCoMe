@@ -3,7 +3,6 @@
 import unicodedata
 from dataclasses import dataclass, field
 
-from api.assistant.agent.masking import TurnRoster
 from api.assistant.client import UserApiClient
 from api.assistant.rag.retrieval import DocsRetriever, RetrievedChunk
 from api.schemas.assistant import SourceRef
@@ -130,7 +129,6 @@ class AssistantContext:
         bracketed internal names stay in an answer with sources hidden, so only the person's own
         data and fixed replies belong in it.
     :ivar current_project_id: The project the user is viewing, if any.
-    :ivar locale: The UI locale the request carried (``en`` or ``cs``).
     :ivar data_values: The numbers of structured project data (result and opinion values,
         scale bounds, counts, project ids), written as the data blocks write them. They are
         the only project data that
@@ -141,8 +139,6 @@ class AssistantContext:
         ground nothing.
     :ivar expert_name_copies: The same for the names of the experts.
     :ivar scale_unit_copies: The same for the scale units of the projects.
-    :ivar roster: The experts of every opinions list this turn fetched, with their labels.
-        The trace of the turn is masked with it.
     :ivar prepared: True once :meth:`~api.assistant.agent.service.AssistantService.prepare` has
         finished, which is the last step before the answer model is called. The route's
         dependency reads it to tell a turn that failed in preparation from one that did not.
@@ -153,10 +149,8 @@ class AssistantContext:
     sources: SourceRegistry
     tool_outputs: list[str]
     current_project_id: str | None
-    locale: str
     data_values: list[str] = field(default_factory=list)
     project_name_copies: list[str] = field(default_factory=list)
     expert_name_copies: list[str] = field(default_factory=list)
     scale_unit_copies: list[str] = field(default_factory=list)
-    roster: TurnRoster = field(default_factory=TurnRoster)
     prepared: bool = False

@@ -1,4 +1,5 @@
 import { test, expect, type Page, type Route } from '@playwright/test';
+import { mockApp, openPanel, QUESTION, sse } from './assistant-app';
 
 // A model's answer is untrusted text. If the panel rendered its links, images or embeds,
 // merely reading an answer would make the reader's browser fetch an address the model
@@ -18,24 +19,6 @@ test.skip(
   'The assistant is built only with VITE_ASSISTANT_ENABLED=true'
 );
 
-const USER = {
-  id: 'e2e-user',
-  email: 'assistant-e2e@example.com',
-  first_name: 'Ada',
-  last_name: 'Tester',
-  photo_url: null,
-};
-
-const CONFIG = {
-  enabled: true,
-  model: 'test-model',
-  mode: 'workflow',
-  collection: 'test',
-  answer_provider: 'local',
-  query_provider: 'local',
-  embedding_provider: 'local',
-};
-
 // The url is an https address outside the app. The row is closed here and nothing in this
 // test opens it, so the "Open source" link, which a user may click on purpose, is never
 // rendered; what is checked is that nothing is FETCHED.
@@ -48,8 +31,6 @@ const SOURCE = {
   layer: 'public',
 };
 
-const QUESTION = 'What does the result mean?';
-const STREAM = '**/api/v1/assistant/chat/stream';
 const MARKER = 'Zanzibar closing sentence';
 
 // Every way of making a browser fetch something from markdown or from raw HTML, split
@@ -65,10 +46,6 @@ const TOKENS = [
   '[pic]: https://evil.example/ref.png\n[ref]: https://evil.example/ref\n',
 ];
 const ANSWER = TOKENS.join('');
-
-function sse(events: ReadonlyArray<readonly [string, unknown]>): string {
-  return events.map(([name, data]) => `event: ${name}\ndata: ${JSON.stringify(data)}\n\n`).join('');
-}
 
 const hostileStream = (route: Route) =>
   route.fulfill({
@@ -132,22 +109,6 @@ async function watchOutbound(page: Page, baseURL: string): Promise<Set<string>> 
     if (isOutside(request.url())) outside.add(request.url());
   });
   return outside;
-}
-
-/** Signs the app in and answers the config, with everything else a 404 so nothing reaches a server. */
-async function mockApp(page: Page, onStream: (route: Route) => unknown) {
-  await page.route('**/api/v1/**', (route) =>
-    route.fulfill({ status: 404, contentType: 'application/json', body: JSON.stringify({ detail: 'not mocked' }) })
-  );
-  await page.route('**/api/v1/auth/me', (route) => route.fulfill({ json: USER }));
-  await page.route('**/api/v1/assistant/config', (route) => route.fulfill({ json: CONFIG }));
-  await page.route(STREAM, onStream);
-}
-
-async function openPanel(page: Page) {
-  await page.goto('/about');
-  await page.getByRole('button', { name: 'Assistant' }).first().click();
-  await expect(page.getByRole('dialog', { name: 'Assistant' })).toBeVisible();
 }
 
 test.describe('Assistant panel, outbound requests', () => {

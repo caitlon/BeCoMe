@@ -35,7 +35,7 @@ from langchain_core.messages import (
 )
 
 from api.assistant.agent.context import AssistantContext
-from api.assistant.agent.prompt import SYSTEM_PROMPT, render_context_block
+from api.assistant.agent.prompt import SYSTEM_PROMPT, render_excerpts
 from api.assistant.agent.tools import ASSISTANT_TOOLS, UNAVAILABLE_REPLY
 from api.assistant.rag.models import THINK_OPEN, answer_outside_reasoning, has_unclosed_think_block
 from api.assistant.rag.retrieval import question_language
@@ -129,25 +129,11 @@ def user_message(parts: Sequence[str], question: str) -> str:
     return f"{message}\n\n{_ANSWER_LANGUAGE_LINE[language]}"
 
 
-def answer_text(message: BaseMessage) -> str:
-    """Read the answer out of a model reply.
-
-    A reply given as a list of content blocks is joined from its text parts, and every
-    reasoning block a model writes is removed. A reply that was cut off inside its
-    reasoning, so that a block opens and never closes, keeps the text written before that
-    block: the half-written thoughts are dropped. The generators tell
-    such a reply with nothing before the block from a blank one with
-    :func:`~api.assistant.rag.models.has_unclosed_think_block`.
-
-    :param message: The model's reply.
-    :return: The answer, stripped; empty when the reply held nothing else, or opened with
-        a reasoning block that never closed.
-    """
-    return answer_outside_reasoning(message.text)
-
-
 def _answer_of(message: BaseMessage) -> str:
     """Read the answer out of a model reply, refusing one that was cut off with no answer.
+
+    A reply given as a list of content blocks is joined from its text parts, and every reasoning
+    block goes. A block that opens and never closes takes the text after it along.
 
     :param message: The model's reply.
     :return: The answer, empty when the reply was only reasoning that closed. A reply
@@ -156,7 +142,7 @@ def _answer_of(message: BaseMessage) -> str:
     :raises CutOffAnswerError: If the reply ends inside a reasoning block and nothing but
         whitespace comes before it.
     """
-    answer = answer_text(message)
+    answer = answer_outside_reasoning(message.text)
     if has_unclosed_think_block(message.text):
         if not answer:
             raise CutOffAnswerError
@@ -429,8 +415,8 @@ class AgentGenerator(AnswerGenerator):
     ) -> tuple[str, AIMessage]:
         """Answer with one call, and no tools, over everything the run gathered.
 
-        The user message is built as the workflow mode builds its own: the excerpts of
-        every source in the registry, then the replies the tools gave, then the question.
+        The user message holds the excerpts of every source in the registry, then the
+        replies the tools gave, then the question.
         A run that reached the model-call limit was usually looping, and a loop repeats
         the same call, so a reply that appears more than once is shown once, in the order
         it first appeared. The size is bounded by ``max_tool_calls``, but not to the
@@ -445,7 +431,7 @@ class AgentGenerator(AnswerGenerator):
         :raises CutOffAnswerError: If the reply ends inside a reasoning block with no
             answer before it.
         """
-        excerpts = render_context_block(ctx.sources.numbered(), None)
+        excerpts = render_excerpts(ctx.sources.numbered())
         parts = [*([excerpts] if excerpts else []), *dict.fromkeys(ctx.tool_outputs)]
         content = user_message(parts, question)
         response = await self._model.ainvoke(

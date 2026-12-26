@@ -21,10 +21,10 @@ afterEach(async () => {
 });
 
 describe.each([false, true])('hydrating the prerendered pages with reduced motion, assistant %s', (assistant) => {
-  let pages: ServerPages = {};
+  let pages: ServerPages['en'] = {};
 
   beforeAll(async () => {
-    pages = await renderServerPages(assistant);
+    pages = (await renderServerPages(assistant)).en;
   }, 60_000);
 
   it.each([...publicRoutes, '/not-a-page'])('keeps the server HTML of %s', async (url) => {

@@ -15,6 +15,14 @@ from api.services.calculation_service import CalculationService
 from api.services.project_membership_service import ProjectMembershipService
 
 
+def _lock_rows(project_id, admin_id) -> list[object]:
+    """What the lock reads for the admin: the project, then the admin's membership."""
+    return [
+        Project(id=project_id, name="Project", admin_id=admin_id),
+        ProjectMember(project_id=project_id, user_id=admin_id, role=MemberRole.ADMIN),
+    ]
+
+
 class TestProjectMembershipServiceGetMembers:
     """Tests for ProjectMembershipService.get_members method."""
 
@@ -66,6 +74,7 @@ class TestProjectMembershipServiceRemoveMember:
         # GIVEN
         project_id = uuid4()
         user_id = uuid4()
+        admin_id = uuid4()
         membership = ProjectMember(
             project_id=project_id,
             user_id=user_id,
@@ -73,11 +82,15 @@ class TestProjectMembershipServiceRemoveMember:
         )
         mock_session = MagicMock()
         # Second lookup is the member's opinion; this member submitted none.
-        mock_session.exec.return_value.first.side_effect = [membership, None]
+        mock_session.exec.return_value.first.side_effect = [
+            *_lock_rows(project_id, admin_id),
+            membership,
+            None,
+        ]
         service = ProjectMembershipService(mock_session)
 
         # WHEN
-        discarded = service.remove_member(project_id, user_id)
+        discarded = service.remove_member(project_id, user_id, admin_id=admin_id)
 
         # THEN
         mock_session.delete.assert_called_once_with(membership)
@@ -89,6 +102,7 @@ class TestProjectMembershipServiceRemoveMember:
         # GIVEN
         project_id = uuid4()
         user_id = uuid4()
+        admin_id = uuid4()
         membership = ProjectMember(project_id=project_id, user_id=user_id, role=MemberRole.EXPERT)
         opinion = ExpertOpinion(
             project_id=project_id,
@@ -98,11 +112,15 @@ class TestProjectMembershipServiceRemoveMember:
             upper_bound=3.0,
         )
         mock_session = MagicMock()
-        mock_session.exec.return_value.first.side_effect = [membership, opinion]
+        mock_session.exec.return_value.first.side_effect = [
+            *_lock_rows(project_id, admin_id),
+            membership,
+            opinion,
+        ]
         service = ProjectMembershipService(mock_session)
 
         # WHEN
-        discarded = service.remove_member(project_id, user_id)
+        discarded = service.remove_member(project_id, user_id, admin_id=admin_id)
 
         # THEN
         assert mock_session.delete.call_args_list == [call(membership), call(opinion)]
@@ -114,6 +132,7 @@ class TestProjectMembershipServiceRemoveMember:
         # GIVEN
         project_id = uuid4()
         user_id = uuid4()
+        admin_id = uuid4()
         membership = ProjectMember(project_id=project_id, user_id=user_id, role=MemberRole.EXPERT)
         opinion = ExpertOpinion(
             project_id=project_id,
@@ -123,11 +142,17 @@ class TestProjectMembershipServiceRemoveMember:
             upper_bound=3.0,
         )
         calls = MagicMock()
-        calls.session.exec.return_value.first.side_effect = [membership, opinion]
+        calls.session.exec.return_value.first.side_effect = [
+            *_lock_rows(project_id, admin_id),
+            membership,
+            opinion,
+        ]
         service = ProjectMembershipService(calls.session)
 
         # WHEN
-        discarded = service.remove_member(project_id, user_id, calls.calculation_service)
+        discarded = service.remove_member(
+            project_id, user_id, calls.calculation_service, admin_id=admin_id
+        )
 
         # THEN
         expected = [
@@ -147,14 +172,21 @@ class TestProjectMembershipServiceRemoveMember:
         # GIVEN
         project_id = uuid4()
         user_id = uuid4()
+        admin_id = uuid4()
         membership = ProjectMember(project_id=project_id, user_id=user_id, role=MemberRole.EXPERT)
         mock_session = MagicMock()
-        mock_session.exec.return_value.first.side_effect = [membership, None]
+        mock_session.exec.return_value.first.side_effect = [
+            *_lock_rows(project_id, admin_id),
+            membership,
+            None,
+        ]
         calculation_service = MagicMock(spec=CalculationService)
         service = ProjectMembershipService(mock_session)
 
         # WHEN
-        discarded = service.remove_member(project_id, user_id, calculation_service)
+        discarded = service.remove_member(
+            project_id, user_id, calculation_service, admin_id=admin_id
+        )
 
         # THEN
         calculation_service.stage_recalculation.assert_not_called()
@@ -166,6 +198,7 @@ class TestProjectMembershipServiceRemoveMember:
         # GIVEN
         project_id = uuid4()
         user_id = uuid4()
+        admin_id = uuid4()
         membership = ProjectMember(project_id=project_id, user_id=user_id, role=MemberRole.EXPERT)
         opinion = ExpertOpinion(
             project_id=project_id,
@@ -175,27 +208,31 @@ class TestProjectMembershipServiceRemoveMember:
             upper_bound=3.0,
         )
         mock_session = MagicMock()
-        mock_session.exec.return_value.first.side_effect = [membership, opinion]
+        mock_session.exec.return_value.first.side_effect = [
+            *_lock_rows(project_id, admin_id),
+            membership,
+            opinion,
+        ]
         calculation_service = MagicMock(spec=CalculationService)
         calculation_service.stage_recalculation.side_effect = RuntimeError("boom")
         service = ProjectMembershipService(mock_session)
 
         # WHEN / THEN
         with pytest.raises(RuntimeError, match="boom"):
-            service.remove_member(project_id, user_id, calculation_service)
+            service.remove_member(project_id, user_id, calculation_service, admin_id=admin_id)
         mock_session.commit.assert_not_called()
 
     def test_raises_when_the_project_is_gone_at_lock_time(self):
         """A project deleted before the lock is refused, and nothing is removed."""
         # GIVEN
         mock_session = MagicMock()
+        mock_session.exec.return_value.first.return_value = None
         calculation_service = MagicMock(spec=CalculationService)
-        calculation_service.lock_project.return_value = False
         service = ProjectMembershipService(mock_session)
 
         # WHEN / THEN
         with pytest.raises(ProjectNotFoundError):
-            service.remove_member(uuid4(), uuid4(), calculation_service)
+            service.remove_member(uuid4(), uuid4(), calculation_service, admin_id=uuid4())
         mock_session.delete.assert_not_called()
         mock_session.commit.assert_not_called()
         calculation_service.stage_recalculation.assert_not_called()
@@ -205,6 +242,7 @@ class TestProjectMembershipServiceRemoveMember:
         # GIVEN
         project_id = uuid4()
         user_id = uuid4()
+        admin_id = uuid4()
         membership = ProjectMember(project_id=project_id, user_id=user_id, role=MemberRole.EXPERT)
         opinion = ExpertOpinion(
             project_id=project_id,
@@ -214,11 +252,15 @@ class TestProjectMembershipServiceRemoveMember:
             upper_bound=3.0,
         )
         mock_session = MagicMock()
-        mock_session.exec.return_value.first.side_effect = [membership, opinion]
+        mock_session.exec.return_value.first.side_effect = [
+            *_lock_rows(project_id, admin_id),
+            membership,
+            opinion,
+        ]
         service = ProjectMembershipService(mock_session)
 
         # WHEN
-        discarded = service.remove_member(project_id, user_id)
+        discarded = service.remove_member(project_id, user_id, admin_id=admin_id)
 
         # THEN
         mock_session.commit.assert_called_once()
@@ -227,27 +269,37 @@ class TestProjectMembershipServiceRemoveMember:
     def test_raises_error_when_not_member(self):
         """MemberNotFoundError is raised when user is not a member."""
         # GIVEN
+        project_id = uuid4()
+        admin_id = uuid4()
         mock_session = MagicMock()
-        mock_session.exec.return_value.first.return_value = None
+        mock_session.exec.return_value.first.side_effect = [
+            *_lock_rows(project_id, admin_id),
+            None,
+        ]
         service = ProjectMembershipService(mock_session)
 
         # WHEN/THEN
         with pytest.raises(MemberNotFoundError, match="not a member"):
-            service.remove_member(uuid4(), uuid4())
+            service.remove_member(project_id, uuid4(), admin_id=admin_id)
 
     def test_logs_member_removed_event(self):
         """A successful removal logs a member_removed event with both IDs."""
         # GIVEN
         project_id = uuid4()
         user_id = uuid4()
+        admin_id = uuid4()
         membership = ProjectMember(project_id=project_id, user_id=user_id, role=MemberRole.EXPERT)
         mock_session = MagicMock()
-        mock_session.exec.return_value.first.side_effect = [membership, None]
+        mock_session.exec.return_value.first.side_effect = [
+            *_lock_rows(project_id, admin_id),
+            membership,
+            None,
+        ]
         service = ProjectMembershipService(mock_session)
 
         # WHEN
         with patch("api.services.project_membership_service.logger") as mock_logger:
-            service.remove_member(project_id, user_id)
+            service.remove_member(project_id, user_id, admin_id=admin_id)
 
         # THEN
         extra = mock_logger.info.call_args[1]["extra"]

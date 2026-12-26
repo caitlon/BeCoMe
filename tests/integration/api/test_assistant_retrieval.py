@@ -1,74 +1,24 @@
 """Integration tests for retrieval.py against real PostgreSQL+pgvector."""
 
-import json
-import threading
-from http.server import BaseHTTPRequestHandler, HTTPServer
-
 import pytest
 from langchain_core.documents import Document
-from langchain_core.embeddings import DeterministicFakeEmbedding
 
 from api.assistant.rag.models import make_embeddings
 from api.assistant.rag.retrieval import DocsRetriever, RetrievalConfig
 from api.assistant.rag.store import create_collection, make_engine, open_store
 from api.config import Settings
-from tests.shared.pgvector import needs_pgvector
+from tests.shared.assistant_fakes import verbatim_query_model
+from tests.shared.embedding_server import EmbeddingHandler, serve
+from tests.shared.pgvector import connection_url, needs_pgvector
 
-pytestmark = needs_pgvector
-
-
-class _FakeEmbeddingHandler(BaseHTTPRequestHandler):
-    """Answers any POST like a hosted /embeddings endpoint: one 8-d vector per input text.
-
-    The vector comes from langchain_core's own DeterministicFakeEmbedding, hashed from
-    the input text, rather than a single constant: a test asserting on relative
-    similarity between documents (TestDocsRetrieverAgainstRealPgvector below) needs
-    embeddings that actually vary with content, not one identical vector for every
-    input.
-    """
-
-    _embeddings = DeterministicFakeEmbedding(size=8)
-
-    def do_POST(self) -> None:
-        length = int(self.headers["Content-Length"])
-        body = json.loads(self.rfile.read(length))
-        inputs = body.get("input", [""])
-        if isinstance(inputs, str):
-            inputs = [inputs]
-        vectors = self._embeddings.embed_documents(inputs)
-        payload = {
-            "data": [{"embedding": vector, "index": i} for i, vector in enumerate(vectors)],
-            "model": body.get("model", "fake"),
-            "usage": {"prompt_tokens": 0, "total_tokens": 0},
-        }
-        response = json.dumps(payload).encode("utf-8")
-        self.send_response(200)
-        self.send_header("Content-Type", "application/json")
-        self.send_header("Content-Length", str(len(response)))
-        self.end_headers()
-        self.wfile.write(response)
-
-    def log_message(self, format_str, *args):
-        pass
+pytestmark = [*needs_pgvector, pytest.mark.usefixtures("no_dotenv")]
 
 
 @pytest.fixture
 def fake_embedding_server():
     """Start a local HTTP server answering like a hosted embeddings endpoint."""
-    server = HTTPServer(("127.0.0.1", 0), _FakeEmbeddingHandler)
-    thread = threading.Thread(target=server.serve_forever, daemon=True)
-    thread.start()
-    try:
-        yield f"http://127.0.0.1:{server.server_port}/v1"
-    finally:
-        server.shutdown()
-        thread.join()
-
-
-def _connection_url(postgresql) -> str:
-    """Build a postgresql+psycopg:// URL from pytest-postgresql's connection info."""
-    info = postgresql.info
-    return f"postgresql+psycopg://{info.user}:@{info.host}:{info.port}/{info.dbname}"
+    with serve(EmbeddingHandler) as url:
+        yield url
 
 
 class TestDocsRetrieverAgainstRealPgvector:
@@ -92,11 +42,9 @@ class TestDocsRetrieverAgainstRealPgvector:
             assistant_embedding_model="fake-embedding-model",
         )
         embeddings = make_embeddings(settings)
-        engine = make_engine(_connection_url(postgresql))
+        engine = make_engine(connection_url(postgresql))
         try:
-            await create_collection(
-                engine, table="docs_test_retrieval", vector_size=8, hybrid=False
-            )
+            await create_collection(engine, table="docs_test_retrieval", vector_size=8)
             store = open_store(engine, table="docs_test_retrieval", embeddings=embeddings)
             await store.aadd_documents(
                 [
@@ -111,8 +59,8 @@ class TestDocsRetrieverAgainstRealPgvector:
                     )
                 ]
             )
-            config = RetrievalConfig(mode="dense", k=1, query_transform="none")
-            retriever = DocsRetriever(store=store, config=config, reranker=None, llm=None)
+            config = RetrievalConfig(k=1)
+            retriever = DocsRetriever(store=store, config=config, llm=verbatim_query_model())
 
             # WHEN
             results = await retriever.search("mean and median")
@@ -132,12 +80,13 @@ class TestDocsRetrieverAgainstRealPgvector:
         """
         GIVEN a PGVectorStore with one document matching the query exactly and one
               document with no textual relation to it
-        WHEN DocsRetriever searches for the exact-match text
-        THEN the exact-match document comes back first, its score is the higher of
-             the two, and the scores are in descending order - proving score means
-             "higher is more relevant" against the real store, not the raw distance
-             (lower is more relevant) that PGVectorStore's own similarity search
-             returns underneath
+        WHEN DocsRetriever searches for the exact-match text, and runs the meaning
+             ranking for it
+        THEN the exact-match document comes back first from both, its meaning score is
+             the higher of the two, and the meaning scores are in descending order -
+             proving score means "higher is more relevant" against the real store, not
+             the raw distance (lower is more relevant) that PGVectorStore's own
+             similarity search returns underneath
         """
         # GIVEN: the embeddings client comes from the same factory production code uses,
         # same as test_searches_a_real_pgvector_backed_store above.
@@ -148,11 +97,9 @@ class TestDocsRetrieverAgainstRealPgvector:
             assistant_embedding_model="fake-embedding-model",
         )
         embeddings = make_embeddings(settings)
-        engine = make_engine(_connection_url(postgresql))
+        engine = make_engine(connection_url(postgresql))
         try:
-            await create_collection(
-                engine, table="docs_test_retrieval_ranking", vector_size=8, hybrid=False
-            )
+            await create_collection(engine, table="docs_test_retrieval_ranking", vector_size=8)
             store = open_store(engine, table="docs_test_retrieval_ranking", embeddings=embeddings)
             await store.aadd_documents(
                 [
@@ -176,17 +123,22 @@ class TestDocsRetrieverAgainstRealPgvector:
                     ),
                 ]
             )
-            config = RetrievalConfig(mode="dense", k=2, query_transform="none")
-            retriever = DocsRetriever(store=store, config=config, reranker=None, llm=None)
+            config = RetrievalConfig(k=2)
+            retriever = DocsRetriever(store=store, config=config, llm=verbatim_query_model())
 
             # WHEN
             results = await retriever.search(query_text)
+            ranking = await retriever._search_dense(query_text, 2)
 
             # THEN
             assert len(results) == 2
             assert results[0].title == "Method"
-            scores = [chunk.score for chunk in results]
-            assert results[0].score == max(scores)
+            merged = [chunk.score for chunk in results]
+            assert merged == sorted(merged, reverse=True)
+            assert len(ranking) == 2
+            assert ranking[0][0].metadata["title"] == "Method"
+            scores = [score for _, score in ranking]
+            assert scores[0] == max(scores)
             assert scores == sorted(scores, reverse=True)
         finally:
             await engine.close()

@@ -13,12 +13,15 @@ from api.exceptions import (
     AlreadyInvitedError,
     ExampleProjectInvitationError,
     InvitationNotFoundError,
+    ProjectNotFoundError,
+    ProjectOwnershipChangedError,
     UserAlreadyMemberError,
     UserNotFoundForInvitationError,
 )
 from api.middleware.rate_limit import LIMIT_WRITE, limiter
 from api.openapi_responses import CSRF_REFUSED, RATE_LIMITED, UNREADABLE_BODY, refusals
 from api.pagination import PaginationParams
+from api.routes.releasing_route import ReleasingRoute
 from api.schemas.invitation import (
     InvitationListItemResponse,
     InvitationResponse,
@@ -30,7 +33,12 @@ from api.services.invitation_service import InvitationService
 
 logger = logging.getLogger("api.route.invitations")
 
-router = APIRouter(prefix="/api/v1", tags=["invitations"], responses=refusals(RATE_LIMITED))
+router = APIRouter(
+    prefix="/api/v1",
+    tags=["invitations"],
+    responses=refusals(RATE_LIMITED),
+    route_class=ReleasingRoute,
+)
 
 
 def _log_invitation_rejected(reason: str, project_id: UUID, inviter_id: UUID, email: str) -> None:
@@ -73,6 +81,8 @@ def _log_invitation_rejected(reason: str, project_id: UUID, inviter_id: UUID, em
         UserAlreadyMemberError,
         AlreadyInvitedError,
         ExampleProjectInvitationError,
+        ProjectNotFoundError,
+        ProjectOwnershipChangedError,
     ),
 )
 @limiter.limit(LIMIT_WRITE)
@@ -101,7 +111,7 @@ def invite_by_email(
     """
     try:
         invitation, invitee = invitation_service.invite_by_email(
-            project=project,
+            project_id=project.id,
             inviter_id=current_user.id,
             invitee_email=data.email,
         )
@@ -155,7 +165,13 @@ def list_project_invitations(
     "/projects/{project_id}/invitations/{invitation_id}",
     status_code=status.HTTP_204_NO_CONTENT,
     summary="Revoke a pending invitation",
-    responses=refusals(*ADMIN_REFUSALS, CSRF_REFUSED, InvitationNotFoundError),
+    responses=refusals(
+        *ADMIN_REFUSALS,
+        CSRF_REFUSED,
+        InvitationNotFoundError,
+        ProjectNotFoundError,
+        ProjectOwnershipChangedError,
+    ),
 )
 def revoke_invitation(
     project_id: UUID,

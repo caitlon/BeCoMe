@@ -1,7 +1,7 @@
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/hooks/use-toast";
-import { prepareLanguage } from "@/i18n";
+import { chooseLanguage, prepareLanguage } from "@/i18n";
 
 const languages = [
   { code: "en", name: "English" },
@@ -21,7 +21,7 @@ export function LanguageSwitcher() {
   const prepare = () => prepareLanguage(nextLang.code);
 
   const toggleLanguage = async () => {
-    await i18n.changeLanguage(nextLang.code);
+    await chooseLanguage(nextLang.code);
     if (i18n.resolvedLanguage !== nextLang.code) {
       toast({
         title: t("errorBoundary.title"),
@@ -38,6 +38,7 @@ export function LanguageSwitcher() {
       onPointerEnter={prepare}
       onFocus={prepare}
       onClick={toggleLanguage}
+      data-language={nextLang.code}
       className="h-10 px-3 hover:bg-muted transition-colors duration-300"
       aria-label={t("switchToLanguage", { code: currentLang.toUpperCase(), language: nextLang.name })}
     >

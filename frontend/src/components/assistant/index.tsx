@@ -60,19 +60,13 @@ function OnceSignedIn({ children }: { readonly children: ReactNode }) {
   return hasSignedIn ? children : null;
 }
 
-export interface AssistantEntryProps {
-  /** Whether the panel may read the session and render (App.tsx says why it has to wait). */
-  readonly pageReady: boolean;
-}
-
 function Panel() {
   const Root = useRoot(useLocation().pathname)?.default;
   return Root ? <Root /> : null;
 }
 
 /** The panel, which App.tsx mounts once, outside the routes. */
-function Entry({ pageReady }: AssistantEntryProps) {
-  if (!pageReady) return null;
+function Entry() {
   return (
     <OnceSignedIn>
       <Panel />
@@ -81,7 +75,7 @@ function Entry({ pageReady }: AssistantEntryProps) {
 }
 
 // eslint-disable-next-line react-refresh/only-export-components -- null is the disabled-build state
-export const AssistantEntry: ComponentType<AssistantEntryProps> | null = enabled ? Entry : null;
+export const AssistantEntry: ComponentType | null = enabled ? Entry : null;
 
 /**
  * `AssistantUIProvider` is imported statically (not via `import()`) on
@@ -109,14 +103,18 @@ export interface AssistantHeaderSlotProps {
   readonly resetKey?: string;
 }
 
-function HeaderTriggerSlot({ resetKey }: AssistantHeaderSlotProps) {
-  const Trigger = useTriggers(resetKey)?.HeaderTrigger;
-  if (!Trigger) return null;
+/** A part of a lazy chunk: nothing until the chunk has arrived, and nothing if the part throws. */
+function renderPart<P extends object>(Part: ComponentType<P> | undefined, props: P, resetKey?: string) {
+  if (!Part) return null;
   return (
     <ErrorBoundary fallback={null} resetKey={resetKey}>
-      <Trigger />
+      <Part {...props} />
     </ErrorBoundary>
   );
+}
+
+function HeaderTriggerSlot({ resetKey }: AssistantHeaderSlotProps) {
+  return renderPart(useTriggers(resetKey)?.HeaderTrigger, {}, resetKey);
 }
 
 /**
@@ -140,13 +138,7 @@ export interface AssistantResultSlotProps {
 
 /** Same reasoning as AssistantHeaderSlot, for ResultsSection.tsx. */
 export function AssistantResultSlot({ projectId }: AssistantResultSlotProps) {
-  const Trigger = useTriggers()?.ResultTrigger;
-  if (!Trigger) return null;
-  return (
-    <ErrorBoundary fallback={null}>
-      <Trigger projectId={projectId} />
-    </ErrorBoundary>
-  );
+  return renderPart(useTriggers()?.ResultTrigger, { projectId });
 }
 
 const usePrivacyCard: () => typeof import("./AssistantPrivacyCard") | null = enabled
@@ -155,13 +147,7 @@ const usePrivacyCard: () => typeof import("./AssistantPrivacyCard") | null = ena
 
 /** Same reasoning as AssistantHeaderSlot, for Profile.tsx: the privacy card and its copy. */
 export function AssistantProfileSlot() {
-  const Card = usePrivacyCard()?.AssistantPrivacyCard;
-  if (!Card) return null;
-  return (
-    <ErrorBoundary fallback={null}>
-      <Card />
-    </ErrorBoundary>
-  );
+  return renderPart(usePrivacyCard()?.AssistantPrivacyCard, {});
 }
 
 /** The module behind the documentation section and the guide's other parts, as the hook below hands it out. */

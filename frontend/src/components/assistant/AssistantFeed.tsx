@@ -84,8 +84,8 @@ export interface AssistantFeedProps {
   readonly mode: AssistantConfigResponse["mode"];
   /** Sends the given question again as a new turn. */
   readonly onRetry: (text: string) => void;
-  /** The conversation is about a project, not the general thread. */
-  readonly projectScoped: boolean;
+  /** Takes the unsent question along when the person chooses to ask it without the project. */
+  readonly onAskWithout: () => void;
   /** The project the conversation is about; null for the general thread. */
   readonly projectId: string | null;
 }
@@ -102,11 +102,12 @@ export function AssistantFeed({
   pendingSeconds,
   mode,
   onRetry,
-  projectScoped,
+  onAskWithout,
   projectId,
 }: AssistantFeedProps) {
   const { t } = useTranslation("assistant");
   const { openAssistant, closeAssistant } = useAssistantUI();
+  const projectScoped = Boolean(projectId);
   const scrollRef = useRef<HTMLDivElement>(null);
   const handleScroll = useStickToBottom(scrollRef, messages);
   const last = messages[messages.length - 1];
@@ -136,14 +137,20 @@ export function AssistantFeed({
   const notFound = useMemo<NotFoundActions | undefined>(
     () =>
       projectGone
-        ? { onAskWithout: () => openAssistant(null), onOpenProjects: closeAssistant }
+        ? {
+            onAskWithout: () => {
+              onAskWithout();
+              openAssistant(null);
+            },
+            onOpenProjects: closeAssistant,
+          }
         : undefined,
-    [projectGone, openAssistant, closeAssistant],
+    [projectGone, onAskWithout, openAssistant, closeAssistant],
   );
 
   // The divider says where the next request's memory begins, so there is nothing to
   // say when no answer lies before that point. A question counts for nothing here: a
-  // cancelled or cut turn leaves its question marked done, yet it is no longer sent.
+  // cancelled, cut or refused turn leaves its question marked done, yet it is no longer sent.
   const separatorAt =
     historyWindowStart > 0 &&
     messages.slice(0, historyWindowStart).some((m) => m.role === "assistant" && m.status === "done")

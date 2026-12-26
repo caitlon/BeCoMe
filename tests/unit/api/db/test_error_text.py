@@ -21,7 +21,7 @@ from api.db.error_text import (
     safe_error_text,
     safe_message_text,
 )
-from api.logging_config import SafeTextFormatter
+from api.observability.logging_config import SafeTextFormatter
 from tests.shared.database_errors import (
     SENTINEL,
     bind_processor_error,
@@ -811,7 +811,7 @@ class TestConnectionFailureLabel:
 _WITHOUT_PSYCOPG3 = """
 import sys
 sys.path.insert(0, sys.argv[1])
-from tests import network_guard
+from tests.guards import network_guard
 
 network_guard.install()
 

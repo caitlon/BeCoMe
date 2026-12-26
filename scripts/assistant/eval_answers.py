@@ -12,9 +12,9 @@ The app is driven in-process (httpx's ASGI transport), with the fixtures user si
 a bearer token the way every route authenticates, so authorization and the tenant checks
 run as in production. The mode is chosen through ``assistant_mode``: the service reads its
 settings through a FastAPI dependency, and the runner overrides that one dependency with a
-copy of the settings that carries the requested mode and has LangSmith tracing switched off
-unless ``--trace`` is passed, because tracing sends the question and answer text to a remote
-service.
+copy of the settings that carries the requested mode and has LangSmith tracing switched off unless
+``--trace`` is passed, because tracing sends question and answer text to a remote service. With
+``--trace`` the service still records only a ``workflow`` turn that names no project.
 
 Needs ``ASSISTANT_ENABLED=true`` and the model servers the settings point at; the runner
 starts none. The database must hold the fixtures' user and projects. Set
@@ -54,11 +54,13 @@ from fastapi import FastAPI
 from api.assistant.agent.prompt import SYSTEM_PROMPT
 from api.assistant.agent.tracing import shutdown_tracing, tracing_scope
 from api.assistant.rag.pipeline import git_version
-from api.assistant.rag.retrieval import RetrievalConfig
+from api.assistant.rag.retrieval import retrieval_config
+from api.assistant.rag.store import collection_versions
 from api.auth.jwt import create_access_token
 from api.config import Settings, get_settings
 from api.main import create_app
 from api.middleware import rate_limit
+from scripts.assistant.eval_rows import RunRefusedError, latest_rows, read_jsonl, read_rows
 
 CHAT = "/api/v1/assistant/chat"
 STREAM = "/api/v1/assistant/chat/stream"
@@ -90,10 +92,9 @@ _PROVENANCE_FIELDS = (
     "app_version",
     "answer_model",
     "answer_endpoint",
-    "retrieval_mode",
-    "retrieval_query_transform",
-    "retrieval_rerank",
     "retrieval_k",
+    "retrieval_candidates",
+    "retrieval_word_weight",
     "answer_max_tokens",
     "query_model",
     "max_tool_calls",
@@ -104,18 +105,6 @@ _PROVENANCE_FIELDS = (
     "query_provider",
     "embedding_provider",
 )
-# What a row written before the field existed is taken to hold: only /chat existed, and
-# every model role ran on a local server.
-_PROVENANCE_DEFAULTS = {
-    "transport": "chat",
-    "answer_provider": "local",
-    "query_provider": "local",
-    "embedding_provider": "local",
-}
-
-
-class RunRefusedError(Exception):
-    """The run must not start; the message says why."""
 
 
 def _starts_per_window() -> int:
@@ -218,12 +207,11 @@ def _load_questions(path: Path, project_keys: set[str]) -> list[dict[str, Any]]:
         and ``project`` (a fixtures key).
     :param project_keys: The keys the fixtures define.
     :return: The records, in file order.
-    :raises ValueError: If a record is not a JSON object, lacks an id or a question, or names
-        an unknown project key. The message names the line and the key, never the question.
+    :raises ValueError: If a line is not valid JSON, or a record is not a JSON object, lacks an
+        id or a question, or names an unknown project key. The message names the line or the
+        record and the key, never the question.
     """
-    records = [
-        json.loads(line) for line in path.read_text(encoding="utf-8").split("\n") if line.strip()
-    ]
+    records = [record for _, record in read_jsonl(path)]
     for number, record in enumerate(records, start=1):
         if not isinstance(record, dict):
             raise ValueError(f"question record {number} is not a JSON object")
@@ -233,61 +221,6 @@ def _load_questions(path: Path, project_keys: set[str]) -> list[dict[str, Any]]:
         if key is not None and key not in project_keys:
             raise ValueError(f"question record {number} names the unknown project {key!r}")
     return records
-
-
-def _row_problem(row: Any) -> str | None:
-    """Say why a decoded output line is not an eval row, or None when it is.
-
-    :param row: One decoded JSON line.
-    :return: The failed condition, such as ``no status``, or None.
-    """
-    if not isinstance(row, dict):
-        return "not a JSON object"
-    for field in ("id", "arm", "status"):
-        if field not in row:
-            return f"no {field}"
-        if not isinstance(row[field], str):
-            return f"{field} is not a string"
-    return None
-
-
-def _read_rows(path: Path) -> list[dict[str, Any]]:
-    """Read every row of an output file, oldest first.
-
-    :param path: The output JSONL; it may not exist yet.
-    :return: The rows, or an empty list.
-    :raises RunRefusedError: If a line is not valid JSON, for instance a last line cut short
-        by a crash, or is JSON but not an object whose ``id``, ``arm`` and ``status`` are
-        strings; the message names the line and the failed condition.
-    """
-    if not path.exists():
-        return []
-    rows = []
-    # Split on "\n" alone: str.splitlines also breaks at U+2028, U+2029 and U+0085, which an
-    # answer may hold unescaped, since rows are written with ensure_ascii=False.
-    for number, line in enumerate(path.read_text(encoding="utf-8").split("\n"), start=1):
-        if not line.strip():
-            continue
-        try:
-            row = json.loads(line)
-        except json.JSONDecodeError:
-            raise RunRefusedError(f"{path}: line {number} is not valid JSON") from None
-        reason = _row_problem(row)
-        if reason is not None:
-            raise RunRefusedError(f"{path}: line {number} is not an eval row: {reason}")
-        rows.append(row)
-    return rows
-
-
-def latest_rows(path: Path) -> dict[tuple[str, str], dict[str, Any]]:
-    """Return the winning row per ``(id, arm)``: the last one written.
-
-    A failed turn that was asked again with ``--retry-failed`` has two rows; the later wins.
-
-    :param path: The output JSONL; it may not exist yet.
-    :return: ``{(id, arm): row}``.
-    """
-    return {(row["id"], row["arm"]): row for row in _read_rows(path)}
 
 
 def _stop_reason(status: str, consecutive: int) -> str | None:
@@ -310,17 +243,6 @@ def _stop_reason(status: str, consecutive: int) -> str | None:
     return None
 
 
-def _retrieval_config(settings: Settings) -> RetrievalConfig:
-    """Return the retrieval settings the chat service searches with.
-
-    It repeats what ``deps.get_docs_retriever`` builds; a test compares the two.
-
-    :param settings: The application settings.
-    :return: The config.
-    """
-    return RetrievalConfig(k=settings.assistant_retrieval_k)
-
-
 def _provenance_problem(rows: list[dict[str, Any]], meta: dict[str, Any]) -> str | None:
     """Name the fields in which this run differs from the rows its arm already holds.
 
@@ -332,7 +254,7 @@ def _provenance_problem(rows: list[dict[str, Any]], meta: dict[str, Any]) -> str
     differing = [
         field
         for field in _PROVENANCE_FIELDS
-        if any(row.get(field, _PROVENANCE_DEFAULTS.get(field)) != meta[field] for row in same_arm)
+        if any(field not in row or row[field] != meta[field] for row in same_arm)
     ]
     if not differing:
         return None
@@ -346,9 +268,10 @@ def _eval_settings(settings: Settings, mode: str, trace: bool) -> Settings:
     """Copy the settings with the requested mode, the sources shown, and tracing off unless traced.
 
     The runner measures the answer as the model wrote it, markers and sources included, so it
-    shows them whatever the environment says. Tracing sends the full text of questions and
-    answers to a remote service, so it is off, whatever the environment says, unless ``trace``
-    is set; then the environment's setting stands.
+    shows them whatever the environment says. Tracing sends question and answer text to a remote
+    service, so it is off, whatever the environment says, unless ``trace`` is set. Then the
+    environment's setting stands, and the service records only a ``workflow`` turn that names no
+    project.
 
     :param settings: The application settings.
     :param mode: ``workflow``, ``hybrid`` or ``agent``.
@@ -371,16 +294,10 @@ def _collection_versions(settings: Settings) -> tuple[str | None, str | None]:
     url = settings.assistant_vector_db_url
     if not url:
         return None, None
-    dsn = url.replace("postgresql+psycopg://", "postgresql://")
     try:
-        with psycopg.connect(dsn, connect_timeout=5) as conn:
-            row = conn.execute(
-                "SELECT app_version, corpus_version FROM assistant_collections WHERE name = %s",
-                (settings.assistant_collection,),
-            ).fetchone()
+        return collection_versions(url, settings.assistant_collection) or (None, None)
     except psycopg.Error:
         return None, None
-    return (row[0], row[1]) if row is not None else (None, None)
 
 
 def _endpoint(base_url: str) -> str:
@@ -576,16 +493,15 @@ async def run_eval(
         route's limit cannot be paced to.
     """
     projects = _project_ids(fixtures)
-    retrieval = _retrieval_config(settings)
+    retrieval = retrieval_config(settings)
     meta = {
         "arm": arm,
         "mode": mode,
         "answer_model": settings.assistant_answer_llm_model,
         "answer_endpoint": _endpoint(settings.assistant_answer_llm_base_url),
-        "retrieval_mode": retrieval.mode,
-        "retrieval_query_transform": retrieval.query_transform,
-        "retrieval_rerank": retrieval.rerank,
         "retrieval_k": retrieval.k,
+        "retrieval_candidates": retrieval.candidates,
+        "retrieval_word_weight": retrieval.word_weight,
         "answer_max_tokens": settings.assistant_answer_max_tokens,
         "query_model": settings.assistant_llm_model,
         "max_tool_calls": settings.assistant_max_tool_calls,
@@ -599,7 +515,7 @@ async def run_eval(
         "query_provider": settings.assistant_llm_provider,
         "embedding_provider": settings.assistant_embedding_provider,
     }
-    problem = _provenance_problem(_read_rows(output), meta)
+    problem = _provenance_problem(read_rows(output), meta)
     if problem is not None:
         raise RunRefusedError(problem)
     done = {
@@ -619,7 +535,8 @@ async def run_eval(
     output.parent.mkdir(parents=True, exist_ok=True)
     run_settings = _eval_settings(settings, mode, trace)
     traced = run_settings.assistant_langsmith_enabled
-    print(f"tracing: {'on' if traced else 'off'}", file=sys.stderr)
+    scope = "on, workflow turns without a project only" if traced else "off"
+    print(f"tracing: {scope}", file=sys.stderr)
     if trace and not traced:
         print(
             "tracing: --trace given but ASSISTANT_LANGSMITH_ENABLED is off, nothing is traced",
@@ -637,7 +554,7 @@ async def run_eval(
             base_url="http://eval.invalid",
         ) as http:
             # The service opens its own tracing scope per turn; this one wraps the loop so that
-            # ambient tracing is suppressed for anything outside a turn when the setting is off.
+            # ambient tracing is suppressed for anything outside a turn.
             with tracing_scope(run_settings), output.open("a", encoding="utf-8") as sink:
                 for number, record in enumerate(todo, start=1):
                     key = record.get("project")
@@ -701,7 +618,10 @@ def _parse_args(argv: list[str] | None) -> argparse.Namespace:
     parser.add_argument(
         "--trace",
         action="store_true",
-        help="Leave LangSmith tracing as the environment sets it (sends question and answer text)",
+        help=(
+            "Leave LangSmith tracing as the environment sets it (records only workflow questions "
+            "without a project)"
+        ),
     )
     parser.add_argument(
         "--stream",

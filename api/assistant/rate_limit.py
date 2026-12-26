@@ -1,66 +1,29 @@
 """Hourly caps on assistant chat messages: per user, per client address and across all users.
 
-Modeled on ``api/auth/login_throttle.py``: Redis-backed when a store is configured and
-keyed on a hash of the identifier so no raw id sits in the store. It does not share that
-module's failure rule: the login throttle fails open, while this one fails closed and
-refuses the turn when Redis errors. Unlike the login throttle this is a fixed-window counter,
-not a lockout: the window opens with a user's first message and closes an hour later however
-many messages follow, because a later message never moves the expiry. A refused message is not
-counted: like the login throttle's reservation, a caller past the budget is refused and its
-increment is given back. In memory the refused message is never stored. In Redis the increment
-sits one above the budget until the guarded script gives it back a moment later, and if that
-give-back fails with a store error the counter stays above the budget until the window closes.
+Modeled on ``api/auth/login_throttle.py``; "Limits" in ``api/assistant/README.md`` says what each
+cap counts, refuses and gives back. What follows is the reasons behind the code.
 
-The Redis backend runs ``SET key 0 EX <ttl> NX`` and ``INCR key`` in one transaction, so
-a counter is created with its TTL in the same step that first increments it. A crash or
-a lost connection between two separate calls could otherwise leave a counter with no
-expiry, and that user would stay locked out for good.
+Each counter is a fixed window that opens with the first message: a later message never moves the
+expiry. The Redis backend runs ``SET key 0 EX <ttl> NX`` and ``INCR key`` in one transaction, so
+a counter is created with its TTL in the same step that first increments it. A crash or a lost
+connection between two separate calls could otherwise leave a counter with no expiry, and that
+user would stay locked out for good.
 
-The global ceiling is the same counter under one fixed key, :data:`GLOBAL_KEY`, with its own
-budget, so it bounds what all users together can spend in an hour. Both backends count any key:
-``hit``, ``charge`` and ``retry_after`` are the per-user forms and pass the user's digest to
-``hit_key``, ``charge_key`` and ``retry_after_key``, so the store failure, the zero limit and the
-remaining window apply to the global key as well. Its Redis key is ``assistant:chat:all``, which
-no user digest can equal.
+The counters cannot collide: a user's digest is hex only, the global key is ``all``
+(:data:`GLOBAL_KEY`) and an address key starts with ``addr:`` (:func:`address_key`). An IPv6
+address counts as its /64 network, because one subscriber usually holds a whole /64 and could
+otherwise take a fresh address for each message. The address is hashed with an HMAC under the
+server's log-hashing key and not a plain digest: the IPv4 space is small enough to enumerate, so
+an unkeyed hash of an address could be reversed from the store or from a log.
 
-The per-address cap is the same counter once more, under a key made by :func:`address_key`:
-``addr:`` and a keyed hash of the client address, so its Redis key,
-``assistant:chat:addr:<hash>``, equals neither a user digest nor the global key. Both chat routes
-count under that one key. An IPv6 address counts as its /64 network, because one subscriber
-usually holds a whole /64 and could otherwise take a fresh address for each message, and an
-IPv4-mapped IPv6 address counts as its IPv4 address. The hash is an HMAC under the server's
-log-hashing key, not a plain digest: the IPv4 space is small enough to enumerate, so an unkeyed
-hash of an address could be reversed from the store or from a log. Fixed windows allow up to
-twice the cap across a window edge (the cap's worth at the end of one window and again at the
-start of the next).
+A refund never creates a counter: a bare ``DECR`` on an expired key would create ``-1`` with no
+expiry and lock the user out for good. The accepted trade-off: a Redis refund or give-back that
+lands after the window rolled over takes one message off the new window.
 
-A message can be given back: ``charge`` and ``charge_key`` return a :class:`Charge` that records
-what was counted and where, and ``refund`` undoes exactly that charge, on the backend that took it,
-and only if it was allowed and stored something: a charge refused by the budget was never counted,
-and one made under a zero limit stored nothing, so neither has anything to give back. The user's
-message is given back when the global ceiling refuses it, so a refusal that is not the user's
-doing leaves the user's budget whole. A refund never creates a counter: the in-memory one acts
-only while the window the charge opened in is still open, and the Redis one runs a Lua script that
-decrements a key only while it exists and is above zero, because a bare ``DECR`` on an expired key
-would create ``-1`` with no expiry and lock the user out for good. The accepted trade-off: a Redis
-refund or give-back that lands after the window rolled over takes one message off the new window.
-
-A limit of zero switches the cap off; both backends then allow everything without
-touching their store. A deployed service refuses a zero limit at startup
-(``Settings._validate_assistant_deploy``), so that is for a laptop only.
-
-A Redis error does not open the cap and is not counted anywhere else: ``charge_key`` raises
-:class:`~api.assistant.errors.AssistantUnavailableError`, so the turn is refused with the fixed
-503 of an unreachable backend, not with a 429 that blames the caller. A per-process count
-that starts at zero would give a user who spent the hour in Redis a second budget as soon as
-the store failed on writes (a read-only replica, a full memory) while it still answered
-reads. The in-memory throttle used when no store is configured is unaffected. Charges the
-request already took are given back by the callers in :mod:`api.assistant.deps`, as for any
-later refusal.
-
-A refused message also learns how long the refusal lasts: ``retry_after`` reports the
-seconds until the window closes, for the ``Retry-After`` header of the refusal. When the
-store cannot be read, it answers with the full window, the longest the wait can be.
+A Redis error is not counted in memory instead: a per-process count that starts at zero would
+give a user who spent the hour in Redis a second budget as soon as the store failed on writes (a
+read-only replica, a full memory) while it still answered reads. The turn is refused as
+unavailable, not with a 429 that blames the caller.
 
 The Redis key holds an unkeyed digest of the user id. Never log it: anyone holding the
 logs could hash a known id and confirm it appears.
@@ -82,7 +45,7 @@ import redis
 
 from api.assistant.errors import AssistantUnavailableError
 from api.config import get_settings
-from api.redis_error_text import drop_pipeline_command
+from api.observability.redis_error_text import drop_pipeline_command
 from api.redis_timeouts import REDIS_TIMEOUTS
 
 logger = logging.getLogger("api.security")
@@ -119,8 +82,6 @@ class Charge:
     :param key: What the message was counted under: a user's digest, :data:`GLOBAL_KEY` or an
         :func:`address_key`. Never log it.
     :param allowed: Whether the message was within budget.
-    :param in_store: True when Redis took the charge, False when an in-memory table did or the
-        limit is zero and nothing was stored.
     :param window_opened: The monotonic time the in-memory window opened at, or None for a
         charge Redis took or a zero-limit one, which stores nothing and has no window. An
         in-memory refund does nothing once that window has closed or been replaced.
@@ -128,7 +89,6 @@ class Charge:
 
     key: str
     allowed: bool
-    in_store: bool = False
     window_opened: float | None = None
 
 
@@ -206,11 +166,7 @@ def _log_store_unavailable(exc: redis.RedisError) -> None:
 class AssistantThrottle(Protocol):
     """Backend counting how many assistant messages a user, or one fixed key, has sent this hour."""
 
-    def hit(self, user_id: UUID) -> bool: ...
-
     def retry_after(self, user_id: UUID) -> int: ...
-
-    def hit_key(self, key: str) -> bool: ...
 
     def retry_after_key(self, key: str) -> int: ...
 
@@ -237,25 +193,6 @@ class InMemoryAssistantThrottle:
         # digest -> (messages in the current window, when the window opened)
         self._counts: dict[str, tuple[int, float]] = {}
         self._lock = threading.Lock()
-
-    def hit(self, user_id: UUID) -> bool:
-        """Record one message and report whether the user is still within budget.
-
-        :param user_id: The user sending the message.
-        :return: True when this message is allowed, False when this window's budget
-            is already spent.
-        """
-        return self.charge(user_id).allowed
-
-    def hit_key(self, key: str) -> bool:
-        """Record one message under a key and report whether it is still within budget.
-
-        :param key: What the message is counted under: a user's digest,
-            :data:`GLOBAL_KEY` or an :func:`address_key`.
-        :return: True when this message is allowed, False when this window's budget
-            is already spent.
-        """
-        return self.charge_key(key).allowed
 
     def charge(self, user_id: UUID) -> Charge:
         """Record one message and return the charge, so it can be given back.
@@ -364,25 +301,6 @@ class RedisAssistantThrottle:
         """Close the Redis client, for application shutdown."""
         self._client.close()
 
-    def hit(self, user_id: UUID) -> bool:
-        """Count one message and report whether the user is within budget.
-
-        :param user_id: The user sending the message.
-        :return: True when this message is allowed, False when the budget is spent.
-        :raises AssistantUnavailableError: When the store cannot be reached.
-        """
-        return self.charge(user_id).allowed
-
-    def hit_key(self, key: str) -> bool:
-        """Count one message under a key and report whether it is within budget.
-
-        :param key: What the message is counted under: a user's digest,
-            :data:`GLOBAL_KEY` or an :func:`address_key`.
-        :return: True when this message is allowed, False when the budget is spent.
-        :raises AssistantUnavailableError: When the store cannot be reached.
-        """
-        return self.charge_key(key).allowed
-
     def charge(self, user_id: UUID) -> Charge:
         """Count one message and return the charge, so it can be given back.
 
@@ -419,7 +337,7 @@ class RedisAssistantThrottle:
             _log_store_unavailable(e)
             raise AssistantUnavailableError("the assistant's throttle store is unavailable") from e
         if int(results[1]) <= self._max:
-            return Charge(key, allowed=True, in_store=True)
+            return Charge(key, allowed=True)
         try:
             self._client.eval(_REFUND_SCRIPT, 1, redis_key)
         except redis.RedisError as e:
@@ -431,20 +349,20 @@ class RedisAssistantThrottle:
                 # line names the call. It prints no message: never a key, password or user text.
                 exc_info=e,
             )
-        return Charge(key, allowed=False, in_store=True)
+        return Charge(key, allowed=False)
 
     def refund(self, charge: Charge) -> None:
-        """Give back a message on the backend that took it.
+        """Give back a message this throttle counted.
 
-        Does nothing for a charge that was refused, which was never counted, or for one Redis
-        did not take, a zero-limit one. A charge Redis took is undone by one script that
-        decrements the key only while it exists and is above zero, so an expired window is
-        never recreated. A store error is logged and not raised: the charge is in Redis, and
-        the message stays spent there until its window closes.
+        Does nothing for a charge that was refused, which was never counted, or under a zero
+        limit, where nothing was stored. A charge is undone by one script that decrements the
+        key only while it exists and is above zero, so an expired window is never recreated. A
+        store error is logged and not raised: the charge is in Redis, and the message stays
+        spent there until its window closes.
 
-        :param charge: The charge to undo.
+        :param charge: The charge to undo, one this throttle returned.
         """
-        if not charge.allowed or not charge.in_store:
+        if not charge.allowed or self._max == 0:
             return
         try:
             self._client.eval(_REFUND_SCRIPT, 1, f"{KEY_PREFIX}:{charge.key}")
@@ -523,7 +441,7 @@ def get_assistant_throttle() -> AssistantThrottle:
 def get_assistant_global_throttle() -> AssistantThrottle:
     """Return the process-wide throttle for all users together, Redis-backed when configured.
 
-    Hit it under :data:`GLOBAL_KEY`; its budget is ``assistant_global_turns_per_hour``.
+    Charge it under :data:`GLOBAL_KEY`; its budget is ``assistant_global_turns_per_hour``.
 
     :return: The throttle backend.
     """

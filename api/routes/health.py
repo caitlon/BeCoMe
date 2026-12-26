@@ -11,7 +11,7 @@ router = APIRouter(prefix="/api/v1", tags=["health"])
 
 @router.get("/health")
 @limiter.exempt  # type: ignore[untyped-decorator]  # slowapi's exempt is untyped
-def health_check() -> HealthResponse:
+async def health_check() -> HealthResponse:
     """Check API health status.
 
     Exempt from rate limiting so infrastructure health probes are never throttled.

@@ -9,8 +9,8 @@ from logtail import LogtailHandler
 
 from api.config import Environment, Settings
 from api.db.error_text import format_exception_safely
-from api.foreign_records import STANDARD_FIELDS, reduce_foreign_record
-from api.logging_context import ContextFilter
+from api.observability.foreign_records import STANDARD_FIELDS, reduce_foreign_record
+from api.observability.logging_context import ContextFilter
 
 if TYPE_CHECKING:
     from logging import _SysExcInfoType
@@ -179,12 +179,12 @@ def _betterstack_host(raw: str) -> str:
 def _build_handlers(settings: Settings) -> list[logging.Handler]:
     """Build the handler set shared by every logger this module configures.
 
-    Always a console handler, plus a rotating file handler when ``LOG_FILE`` is set
-    and a Better Stack handler when both of its settings are present. Each carries
-    a :class:`~api.logging_context.ContextFilter` so the request-scoped
-    ``request_id`` and ``user_id`` reach every record, and then
-    :func:`~api.foreign_records.reduce_foreign_record`, so a library's record is written
-    without the values the library put into it.
+    Always a console handler, plus a rotating file handler when ``LOG_FILE`` is set and a Better
+    Stack handler when both of its settings are present. Each carries a
+    :class:`~api.observability.logging_context.ContextFilter` so the request-scoped ``request_id``
+    and ``user_id`` reach every record, and then
+    :func:`~api.observability.foreign_records.reduce_foreign_record`, so a library's record is
+    written without the values the library put into it.
 
     The handlers are built once and shared, not rebuilt per logger: that keeps the
     Better Stack handler a single HTTP client with a single buffer instead of one

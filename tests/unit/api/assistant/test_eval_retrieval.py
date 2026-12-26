@@ -1,10 +1,19 @@
 """Unit tests for the retrieval eval's metrics (fakes only, no network)."""
 
 import argparse
+import dataclasses
+import json
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
+from langchain_core.embeddings import DeterministicFakeEmbedding
+from langchain_core.vectorstores import InMemoryVectorStore
 
-from api.assistant.rag.retrieval import RetrievalConfig, RetrievedChunk
+from api.assistant.rag.retrieval import DocsRetriever, RetrievalConfig, RetrievedChunk
+from api.config import Settings
+from tests.shared.assistant_builders import make_chunk
+from tests.shared.assistant_fakes import stub_rankings, verbatim_query_model
+from tests.shared.git_repo import track_files
 from tests.shared.scripts import load_script
 
 ev = load_script("scripts/assistant/eval_retrieval.py")
@@ -12,9 +21,7 @@ ev = load_script("scripts/assistant/eval_retrieval.py")
 
 def _chunk(title: str) -> RetrievedChunk:
     """A RetrievedChunk with only the field the metrics care about (title)."""
-    return RetrievedChunk(
-        text="x", title=title, section="", url=None, layer="public", score=1.0, chunk_text="x"
-    )
+    return make_chunk(title=title)
 
 
 class TestNdcgAt5:
@@ -235,6 +242,7 @@ class TestTitleToPath:
         docs_dir.mkdir()
         (docs_dir / "one.md").write_text("# Same Title\n\nFirst file.\n", encoding="utf-8")
         (docs_dir / "two.md").write_text("# Same Title\n\nSecond file.\n", encoding="utf-8")
+        track_files(tmp_path)
 
         # WHEN / THEN
         with pytest.raises(ValueError, match=r"share a title \(docs/.+\.md and docs/.+\.md\)"):
@@ -292,10 +300,12 @@ class TestFinalizeReport:
         """
         # GIVEN
         metrics = {"per_query": [], "hit_at_1": 1.0, "mrr": 1.0, "ndcg_at_5": 1.0}
-        config = RetrievalConfig(mode="dense", k=5, rerank=False, query_transform="none")
+        config = RetrievalConfig(k=5)
 
         # WHEN
-        report = ev._finalize_report(metrics, "docs_default", "v1.2.3", "wave-1-dirty", config)
+        report = ev._finalize_report(
+            metrics, "docs_default", "v1.2.3", "wave-1-dirty", config, "query-model"
+        )
 
         # THEN
         assert report["collection"] == "docs_default"
@@ -309,53 +319,207 @@ class TestFinalizeReport:
         WHEN _finalize_report merges it
         THEN corpus_version stays None in the report rather than being coerced
         """
-        config = RetrievalConfig(mode="dense", k=5, rerank=False, query_transform="none")
-        report = ev._finalize_report({}, "docs_default", "v1.2.3", None, config)
+        config = RetrievalConfig(k=5)
+        report = ev._finalize_report({}, "docs_default", "v1.2.3", None, config, "query-model")
         assert report["corpus_version"] is None
 
     def test_records_the_retrieval_settings_next_to_the_versions(self):
         """
-        GIVEN a retrieval config with a non-default mode, rerank, query_transform, and k
+        GIVEN a retrieval config with a non-default k and word weight
         WHEN _finalize_report merges it into the report
-        THEN the report carries all four settings, so two reports of the same
+        THEN the report carries them, the candidates and the query model, so two reports of the same
              collection measured under different settings can be told apart
         """
-        config = RetrievalConfig(mode="bm25", k=3, rerank=True, query_transform="hyde")
+        config = RetrievalConfig(k=3, candidates=7, word_weight=2.0)
 
-        report = ev._finalize_report({}, "docs_default", "v1.2.3", "wave-1", config)
+        report = ev._finalize_report({}, "docs_default", "v1.2.3", "wave-1", config, "query-model")
 
-        assert report["mode"] == "bm25"
-        assert report["rerank"] is True
-        assert report["query_transform"] == "hyde"
         assert report["k"] == 3
+        assert report["candidates"] == 7
+        assert report["word_weight"] == 2.0
+        assert report["query_model"] == "query-model"
+
+
+def _assistant_settings(monkeypatch, tmp_path) -> Settings:
+    """Settings asking for 7 passages, read away from the repository's .env."""
+    monkeypatch.chdir(tmp_path)
+    return Settings(
+        secret_key="test-secret-key",  # pragma: allowlist secret
+        assistant_retrieval_k=7,
+    )
+
+
+def _parsed(monkeypatch, *flags: str) -> argparse.Namespace:
+    """The script's arguments as its parser reads this command line."""
+    monkeypatch.setattr("sys.argv", ["eval_retrieval.py", "--collection", "docs_x", *flags])
+    return ev._parse_args()
 
 
 class TestBuildRetrievalConfig:
-    """_build_retrieval_config turns parsed CLI arguments into a RetrievalConfig."""
+    """_build_retrieval_config starts from the assistant's config and applies the flags."""
 
-    def test_builds_a_dense_config_with_defaults(self):
+    def test_no_flag_gives_the_assistant_s_own_config(self, monkeypatch, tmp_path):
         """
-        GIVEN parsed arguments with no rerank flag and query_transform="none"
-        WHEN _build_retrieval_config converts them
-        THEN the resulting RetrievalConfig matches every field
+        GIVEN a command line with no retrieval flag
+        WHEN the config is built
+        THEN it is the one the assistant searches with, k taken from the settings
         """
-        args = argparse.Namespace(mode="dense", rerank=False, query_transform="none", k=5)
+        settings = _assistant_settings(monkeypatch, tmp_path)
 
-        config = ev._build_retrieval_config(args)
+        config = ev._build_retrieval_config(_parsed(monkeypatch), settings)
 
-        assert config == ev.RetrievalConfig(mode="dense", k=5, rerank=False, query_transform="none")
+        assert config == RetrievalConfig(k=7)
 
-    def test_builds_a_hybrid_reranked_config(self):
+    @pytest.mark.parametrize(
+        ("flags", "field", "value"),
+        [
+            (["--k", "2"], "k", 2),
+            (["--candidates", "9"], "candidates", 9),
+            (["--word-weight", "2.5"], "word_weight", 2.5),
+        ],
+    )
+    def test_a_flag_replaces_only_its_own_field(self, monkeypatch, tmp_path, flags, field, value):
         """
-        GIVEN parsed arguments requesting hybrid mode with reranking on
-        WHEN _build_retrieval_config converts them
-        THEN rerank is True and mode is "hybrid" in the resulting RetrievalConfig
+        GIVEN an assistant config that differs from the defaults, and one flag
+        WHEN the config is built
+        THEN the flag's field takes its value and every other field stays as the assistant's
         """
-        args = argparse.Namespace(mode="hybrid", rerank=True, query_transform="hyde", k=3)
+        settings = _assistant_settings(monkeypatch, tmp_path)
+        own = RetrievalConfig(k=7, candidates=4)
+        monkeypatch.setattr(ev, "retrieval_config", lambda _settings: own)
 
-        config = ev._build_retrieval_config(args)
+        config = ev._build_retrieval_config(_parsed(monkeypatch, *flags), settings)
 
-        assert config == ev.RetrievalConfig(mode="hybrid", k=3, rerank=True, query_transform="hyde")
+        assert config == dataclasses.replace(own, **{field: value})
+
+    @pytest.mark.parametrize(
+        ("flags", "candidates"),
+        [(["--k", "20"], 20), (["--k", "2"], 12), (["--k", "20", "--candidates", "9"], 9)],
+    )
+    def test_the_candidates_follow_a_given_k_as_they_follow_the_setting(
+        self, monkeypatch, tmp_path, flags, candidates
+    ):
+        """
+        GIVEN the assistant's settings and a --k flag, with or without --candidates
+        WHEN the config is built
+        THEN its candidates are those of an assistant with that k, unless a flag names them
+        """
+        settings = _assistant_settings(monkeypatch, tmp_path)
+
+        config = ev._build_retrieval_config(_parsed(monkeypatch, *flags), settings)
+
+        assert config.candidates == candidates
+
+
+class TestScoringConfig:
+    """_scoring_config searches far enough for hit@5 without changing what comes first."""
+
+    @pytest.mark.parametrize(
+        ("measured", "searched"),
+        [
+            (RetrievalConfig(k=3), RetrievalConfig(k=5)),
+            (RetrievalConfig(k=8), RetrievalConfig(k=8)),
+            (
+                RetrievalConfig(k=3, candidates=3, word_weight=1.0),
+                RetrievalConfig(k=5, candidates=3, word_weight=1.0),
+            ),
+        ],
+    )
+    def test_asks_for_five_at_least_and_keeps_the_rest(self, measured, searched):
+        """
+        GIVEN a measured config
+        WHEN the config to search with is made
+        THEN it asks for at least five passages and every other field is the measured one
+        """
+        assert ev._scoring_config(measured) == searched
+
+    @pytest.mark.asyncio
+    async def test_its_search_starts_with_what_the_assistant_gets(self, monkeypatch):
+        """
+        GIVEN rankings in which five candidates each would give another first three
+        WHEN a config with three candidates and its scoring config both search
+        THEN the scored list is longer and starts with the measured one
+        """
+        measured = RetrievalConfig(k=3, candidates=3)
+        results = []
+        for config in (measured, ev._scoring_config(measured)):
+            retriever = DocsRetriever(
+                store=InMemoryVectorStore(DeterministicFakeEmbedding(size=16)),
+                config=config,
+                llm=verbatim_query_model(),
+            )
+            stub_rankings(monkeypatch, retriever, {"q": "ABCDE"}, {"q": "FGEDH"})
+            results.append([chunk.title for chunk in await retriever.search("q")])
+
+        assert results == [["F", "G", "A"], ["F", "G", "A", "E", "B"]]
+
+
+class TestMain:
+    """_main searches with the scoring config and reports the measured one."""
+
+    @pytest.mark.asyncio
+    async def test_searches_for_five_and_reports_the_assistant_s_search(
+        self, monkeypatch, tmp_path, capsys
+    ):
+        """
+        GIVEN no flag beyond --collection, and every backend stubbed
+        WHEN _main runs
+        THEN the retriever asks for five passages with the default candidates and weight, and
+             the report and the printed line name the assistant's search
+        """
+        # GIVEN
+        golden_set = tmp_path / "scripts" / "assistant" / "golden_set.jsonl"
+        golden_set.parent.mkdir(parents=True)
+        golden_set.write_text("{}\n", encoding="utf-8")
+        monkeypatch.setattr(ev, "__file__", str(golden_set.with_name("eval_retrieval.py")))
+        monkeypatch.chdir(tmp_path)
+        settings = Settings(
+            secret_key="test-secret-key",  # pragma: allowlist secret
+            assistant_retrieval_k=3,
+        )
+        metrics = dict.fromkeys(["hit_at_1", "hit_at_3", "hit_at_5", "mrr", "ndcg_at_5"], 1.0)
+        retriever_class = MagicMock()
+        for name, stand_in in {
+            "get_settings": MagicMock(return_value=settings),
+            "make_engine": MagicMock(return_value=MagicMock(close=AsyncMock())),
+            "open_store": MagicMock(),
+            "make_embeddings": MagicMock(),
+            "make_chat_model": MagicMock(),
+            "DocsRetriever": retriever_class,
+            "_title_to_path": MagicMock(return_value={}),
+            "collection_versions": MagicMock(return_value=("v1", "c1")),
+            "_evaluate": AsyncMock(return_value=metrics),
+        }.items():
+            monkeypatch.setattr(ev, name, stand_in)
+        _parsed(monkeypatch)
+
+        # WHEN
+        await ev._main()
+
+        # THEN
+        searched = retriever_class.call_args.kwargs["config"]
+        assert (searched.k, searched.candidates, searched.word_weight) == (5, 12, 1.25)
+        [written] = (tmp_path / "supplementary" / "assistant-eval").iterdir()
+        report = json.loads(written.read_text(encoding="utf-8"))
+        assert (report["k"], report["candidates"], report["word_weight"]) == (3, 12, 1.25)
+        assert "candidates=12 word_weight=1.25" in capsys.readouterr().out
+        assert report["query_model"] == settings.assistant_llm_model
+
+
+class TestWordWeightFlag:
+    """--word-weight accepts only a finite number above zero."""
+
+    @pytest.mark.parametrize("text", ["0", "-1", "nan", "inf", "heavy"])
+    def test_refuses_anything_else(self, monkeypatch, capsys, text):
+        """
+        GIVEN zero, a negative number, not-a-number, infinity, or a word
+        WHEN the command line is parsed
+        THEN argparse stops with a usage error that names the flag
+        """
+        with pytest.raises(SystemExit):
+            _parsed(monkeypatch, "--word-weight", text)
+
+        assert "--word-weight" in capsys.readouterr().err
 
 
 class TestPositiveInt:

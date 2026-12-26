@@ -16,8 +16,8 @@ afterEach(() => {
   document.title = '';
 });
 
-async function expectTitleAt(path: string, title: string): Promise<void> {
-  await i18n.changeLanguage('en');
+async function expectTitleAt(path: string, title: string, language: 'en' | 'cs' = 'en'): Promise<void> {
+  await i18n.changeLanguage(language);
   const { api } = await import('@/lib/api');
   // The session probe never answers, so the page stays signed out and loading, as on the server.
   vi.mocked(api.getCurrentUser).mockImplementation(() => new Promise(() => {}));
@@ -34,11 +34,13 @@ async function expectTitleAt(path: string, title: string): Promise<void> {
 }
 
 describe('page titles in the prerendered head', () => {
-  it.each(publicRoutes)('match the title %s sets in the browser', async (path) => {
-    await expectTitleAt(path, pageMeta(path).title);
+  describe.each(['en', 'cs'] as const)('in %s', (language) => {
+    it.each(publicRoutes)('match the title %s sets in the browser', async (path) => {
+      await expectTitleAt(path, (await pageMeta(path, language)).title, language);
+    });
   });
 
   it('matches the title the 404 page sets in the browser', async () => {
-    await expectTitleAt(notFoundPath, notFoundMeta().title);
+    await expectTitleAt(notFoundPath, (await notFoundMeta()).title);
   });
 });

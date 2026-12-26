@@ -388,6 +388,7 @@ class TestRequireProjectAccess:
 
         # THEN
         assert result is project
+        project_service.release_connection.assert_called_once_with()
 
     def test_raises_404_when_project_missing(self):
         """Raises 404 when the project does not exist."""
@@ -403,6 +404,7 @@ class TestRequireProjectAccess:
             dependency(uuid4(), current_user, project_service, MagicMock())
 
         assert exc_info.value.status_code == 404
+        project_service.release_connection.assert_called_once_with()
 
     def test_logs_and_raises_403_when_member_lacks_level(self):
         """A member without the required level gets a logged 403, not a 404."""
@@ -433,6 +435,7 @@ class TestRequireProjectAccess:
         assert extra["user_id"] == str(user_id)
         assert extra["required_level"] == "admin"
         assert extra["reason"] == "insufficient_level"
+        project_service.release_connection.assert_called_once_with()
 
     def test_returns_404_when_not_member(self):
         """A non-member gets a 404 so project existence stays hidden."""
@@ -452,6 +455,7 @@ class TestRequireProjectAccess:
             dependency(project_id, current_user, project_service, membership_service)
 
         assert exc_info.value.status_code == 404
+        project_service.release_connection.assert_called_once_with()
 
 
 class TestGetEmailLanguage:

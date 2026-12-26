@@ -20,7 +20,7 @@ import pytest
 import sentry_sdk
 from fastapi.testclient import TestClient
 
-from api.logging_config import JsonLogFormatter, SafeTextFormatter
+from api.observability.logging_config import JsonLogFormatter, SafeTextFormatter
 from tests.shared.emitted_records import Emitted, emitted_records, the_record
 from tests.shared.sentry_capture import KeepEnvelopes
 

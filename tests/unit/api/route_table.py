@@ -76,7 +76,7 @@ def _logging_state_kept() -> Iterator[None]:
     names, and the formatter of the last-resort handler. For the rest of the worker that
     would change what every other test logs, so all of it is put back.
     """
-    from api.logging_config import _EXTERNAL_LOG_LEVELS
+    from api.observability.logging_config import _EXTERNAL_LOG_LEVELS
 
     saved = {
         name: (list(log.handlers), log.level, log.propagate)

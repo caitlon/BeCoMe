@@ -96,12 +96,9 @@ class OriginLockMiddleware:
         :param receive: The ASGI receive callable.
         :param send: The ASGI send callable.
         """
-        # A content type named here goes on the wire ahead of the content length, and a
-        # header added afterwards goes behind it.
         response = JSONResponse(
             {"detail": ORIGIN_REFUSED_DETAIL},
             status_code=403,
-            headers={"content-type": "application/json"},
+            headers={"cache-control": "no-store"},
         )
-        response.headers["cache-control"] = "no-store"
         await response(scope, receive, send)

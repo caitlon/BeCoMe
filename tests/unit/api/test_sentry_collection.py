@@ -1,12 +1,12 @@
 """Tests of the two layers that keep request data out of the tracker, one layer at a time.
 
 The layers are the SDK's own ``data_collection`` setting and the two hooks in
-``api/sentry_filter.py``. Each test of the first layer replaces both hooks by functions that
-pass everything through, so a sentinel that reaches an envelope got past the SDK's own
-settings. Each test of the second layer sets the SDK to collect widely and keeps the real
-hooks, so a sentinel that reaches an envelope got past the hooks. A control request in each
-group shows that the SDK, set to collect widely and with no hook, does send every sentinel, so
-no check passes because a request never carried it.
+``api/observability/sentry_filter.py``. Each test of the first layer replaces both hooks by
+functions that pass everything through, so a sentinel that reaches an envelope got past the SDK's
+own settings. Each test of the second layer sets the SDK to collect widely and keeps the real hooks,
+so a sentinel that reaches an envelope got past the hooks. A control request in each group shows
+that the SDK, set to collect widely and with no hook, does send every sentinel, so no check passes
+because a request never carried it.
 """
 
 from collections.abc import Iterator, Mapping
@@ -18,7 +18,7 @@ import sentry_sdk
 from fastapi.testclient import TestClient
 from pydantic import BaseModel
 
-from api.sentry_filter import ALLOWED_REQUEST_HEADERS, data_collection
+from api.observability.sentry_filter import ALLOWED_REQUEST_HEADERS, data_collection
 from tests.shared.sentry_capture import FAKE_DSN, KeepEnvelopes, capturing_transport
 
 _ORIGIN = "https://app.example.com"

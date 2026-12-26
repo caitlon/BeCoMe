@@ -16,11 +16,11 @@ from io import BytesIO
 from queue import Queue
 from typing import NamedTuple
 from unittest.mock import MagicMock
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import pytest
 from anyio import to_thread
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.testclient import TestClient
 from httpx import Response
 from PIL import Image
@@ -29,7 +29,9 @@ from sqlalchemy.pool import QueuePool
 from sqlmodel import Session, func, select
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
+from api import current_user
 from api.auth.email_throttle import EmailSendThrottle, get_verification_email_throttle
+from api.auth.jwt import create_access_token
 from api.auth.login_throttle import (
     LoginThrottle,
     get_activation_throttle,
@@ -40,6 +42,7 @@ from api.auth.revocation_store import get_revocation_store
 from api.db.models import EmailVerificationToken, ExpertOpinion, PasswordResetToken, User
 from api.db.session import get_session
 from api.dependencies import get_email_service, get_storage_service
+from api.middleware.rate_limit import limiter
 from api.services.email.base import EmailLanguage, EmailSender
 from api.services.email.exceptions import EmailSendError
 from api.services.export import result_export_service
@@ -60,9 +63,15 @@ from tests.integration.api.conftest import (
     register_verified,
     submit_opinion,
 )
+from tests.integration.api.tenant_helpers import send_route
 from tests.shared.database import sqlite_engine
 from tests.shared.helpers import DEFAULT_TEST_PASSWORD
-from tests.unit.api.route_table import api_routes, iter_dependants, route_key
+from tests.unit.api.route_table import (
+    api_routes,
+    iter_dependants,
+    project_access_levels,
+    route_key,
+)
 
 _ADDRESS = "mail@example.com"
 _CROWD = 3000
@@ -510,6 +519,63 @@ def test_no_connection_is_held_while_redis_is_asked(
     assert held == [0] * flow.asked
 
 
+# Every project route with a limit of its own, by endpoint name: its key in ``ALL_ROUTES`` of the
+# tenant helpers and the answer it gives.
+_LIMITED_PROJECT_ROUTES = {
+    "submit_opinion": ("submit_opinion", 201),
+    "delete_opinion": ("delete_opinion", 204),
+    "export_result": ("export_result", 200),
+    "invite_by_email": ("invite", 201),
+}
+
+
+def test_every_limited_project_route_has_a_case():
+    """A new project route with a limit of its own must join the table above."""
+    # GIVEN the endpoints the limiter holds a limit for
+    limited = limiter._route_limits.keys() | limiter._dynamic_route_limits.keys()
+
+    # WHEN
+    project_routes = {
+        route.endpoint.__name__
+        for route in api_routes()
+        if project_access_levels(route)
+        and f"{route.endpoint.__module__}.{route.endpoint.__name__}" in limited
+    }
+
+    # THEN
+    assert project_routes == set(_LIMITED_PROJECT_ROUTES)
+
+
+@pytest.mark.parametrize(
+    ("name", "status"), _LIMITED_PROJECT_ROUTES.values(), ids=_LIMITED_PROJECT_ROUTES.keys()
+)
+def test_no_connection_is_held_when_a_project_route_asks_the_limiter(
+    pool_client, engine, monkeypatch, name, status
+):
+    """The limit of a route is counted in Redis, after the access check has read the database."""
+    # GIVEN a project with an opinion, an account to invite and a limiter that records what is
+    # held when it is asked
+    token = register_and_login(pool_client, _ADDRESS)
+    register_verified(pool_client, _PENDING_ADDRESS)
+    project_id = create_project(pool_client, token)["id"]
+    submit_opinion(pool_client, token, project_id)
+    held: list[int] = []
+
+    def record(request: Request, *_args: object) -> None:
+        request.state.view_rate_limit = None
+        held.append(engine.pool.checkedout())
+
+    monkeypatch.setattr(limiter, "enabled", True)
+    monkeypatch.setattr(limiter, "_check_request_limit", record)
+
+    # WHEN
+    response = send_route(pool_client, name, token, project_id, invitee_email=_PENDING_ADDRESS)
+
+    # THEN
+    assert response.status_code == status
+    assert held == [0]
+
+
 @pytest.mark.parametrize(
     "send", [_register("free@example.com"), _resend], ids=["sign-up", "resend"]
 )
@@ -521,13 +587,12 @@ def test_others_are_answered_while_a_link_waits_for_a_connection(pool_client, en
     pool_client.app.dependency_overrides[get_email_service] = lambda: sender
     register(pool_client, _PENDING_ADDRESS)
     sender.verification_calls.clear()
-    # The mail limit is asked on the loop, so the stand-in below takes the connection there.
-    event.remove(engine, "checkout", _refuse_on_the_event_loop)
     with ThreadPoolExecutor() as threads:
         taken: Queue[Connection] = Queue()
 
         def take_the_connection(_address: str) -> bool:
-            taken.put(engine.connect())
+            # From a thread of its own: the other request holds it, not the call that asks.
+            taken.put(threads.submit(engine.connect).result())
             return True
 
         mails = MagicMock(spec=EmailSendThrottle)
@@ -588,6 +653,69 @@ def test_requests_at_once_get_by_with_one_worker_thread(pool_client, path, prepa
     assert answers == [202] * len(requests)
     mailed = len(sender.verification_calls) - prepared + len(sender.calls)
     assert mailed == len(requests)
+
+
+_OPINION = {"position": "Expert", "lower_bound": 40.0, "peak": 60.0, "upper_bound": 80.0}
+
+# Method, path under /api/v1, body and answer of a signed-in request, under the releases it needs.
+_SIGNED_IN_REQUESTS = {
+    # get_current_user and ReleasingRoute
+    "project list": ("GET", "projects", None, 200),
+    # get_current_user, RequireProjectAccess and ReleasingRoute
+    "one project": ("GET", "projects/{project}", None, 200),
+    "submitted opinion": ("POST", "projects/{project}/opinions", _OPINION, 201),
+    # get_current_user_fresh and ReleasingRoute
+    "data export": ("GET", "users/me/export", None, 200),
+}
+
+
+@pytest.mark.parametrize(
+    ("method", "path", "body", "status"),
+    _SIGNED_IN_REQUESTS.values(),
+    ids=_SIGNED_IN_REQUESTS.keys(),
+)
+def test_signed_in_requests_at_once_get_by_with_one_worker_thread(
+    pool_client, method, path, body, status
+):
+    """Each call that reads the database gives the connection back without a second one."""
+    # GIVEN eight accounts with a project each, none of them cached, and one thread
+    accounts = []
+    for number in range(8):
+        token = register_and_login(pool_client, f"{number}@example.com")
+        accounts.append((token, create_project(pool_client, token)["id"]))
+    get_user_cache().clear()
+    pool_client.portal.call(_leave_one_worker_thread)
+
+    def send(account: tuple[str, str]) -> int:
+        token, project = account
+        url = f"/api/v1/{path.format(project=project)}"
+        return pool_client.request(method, url, json=body, headers=auth_header(token)).status_code
+
+    # WHEN they arrive together
+    with ThreadPoolExecutor(len(accounts)) as threads:
+        answers = list(threads.map(send, accounts))
+
+    # THEN
+    assert answers == [status] * len(accounts)
+
+
+@pytest.mark.parametrize("path", ["projects", "users/me/export"], ids=["cached user", "fresh user"])
+def test_no_connection_is_held_after_the_user_of_a_token_was_not_found(
+    pool_client, engine, monkeypatch, path
+):
+    """The read that finds no account gives its connection back too."""
+    # GIVEN a valid token of an account that does not exist
+    held: list[int] = []
+    monkeypatch.setattr(
+        current_user, "_log_user_missing", lambda _id: held.append(engine.pool.checkedout())
+    )
+
+    # WHEN
+    response = pool_client.get(f"/api/v1/{path}", headers=auth_header(create_access_token(uuid4())))
+
+    # THEN
+    assert response.status_code == 401
+    assert held == [0]
 
 
 def test_no_connection_is_held_after_the_account_could_not_be_read(

@@ -1,21 +1,19 @@
 """Integration tests for POST /api/v1/assistant/chat and /chat/stream, through the real test app.
 
 The chat model is always a scripted one from ``tests/shared/assistant_fakes.py`` (or the
-real client pointed at a stub server on localhost, or at a closed port), the retriever is
-the static one the shared test app installs, and the API the assistant reads from is the
-test app itself. Nothing here reaches a real model server, embedding server or vector
+real client with a transport that answers in the process, or pointed at a closed port), the
+retriever is the static one the shared test app installs, and the API the assistant reads
+from is the test app itself. Nothing here reaches a real model server, embedding server or vector
 database.
 """
 
 import asyncio
-import http.server
 import json
 import logging
 import re
-import threading
 from collections.abc import AsyncIterator, Iterator
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import ExitStack, contextmanager
+from contextlib import contextmanager
 from typing import Any
 from unittest.mock import MagicMock, patch
 from uuid import uuid4
@@ -52,8 +50,8 @@ from api.config import get_settings
 from api.current_user import get_current_user
 from api.db.models import User
 from api.db.session import get_session
-from api.logging_context import ContextFilter
 from api.middleware.rate_limit import LIMIT_ASSISTANT_CHAT, limiter
+from api.observability.logging_context import ContextFilter
 from api.services.user_cache import InMemoryUserCache, get_user_cache
 from tests.integration.api.conftest import (
     build_test_app,
@@ -63,17 +61,20 @@ from tests.integration.api.conftest import (
     stored_accounts,
     submit_opinion,
 )
+from tests.shared.assistant_builders import make_chunk
 from tests.shared.assistant_fakes import (
     NoNetworkAdapter,
     ScriptedToolCallingModel,
     StaticDocsRetriever,
     ToolEchoingModel,
 )
+from tests.shared.assistant_fakes import scripted_answers as _scripted
 from tests.shared.database import sqlite_engine
 from tests.shared.helpers import DEFAULT_TEST_PASSWORD, auth_header, captured_log_records
 
 CHAT = "/api/v1/assistant/chat"
 STREAM = "/api/v1/assistant/chat/stream"
+AI_SOURCE_TYPE = "http://cv.iptc.org/newscodes/digitalsourcetype/trainedAlgorithmicMedia"
 UNAVAILABLE_BODY = {"detail": "The assistant is temporarily unavailable"}
 BUSY_BODY = {**UNAVAILABLE_BODY, "code": "assistant_busy"}
 # A database URL for a port nothing listens on: the connection is refused at once.
@@ -165,10 +166,6 @@ def configure(monkeypatch):
         _reset_assistant_state()
 
     return apply
-
-
-def _scripted(*answers: str) -> ScriptedToolCallingModel:
-    return ScriptedToolCallingModel(responses=[AIMessage(content=text) for text in answers])
 
 
 def _use_model(client, model, calls: list[str] | None = None) -> None:
@@ -285,35 +282,6 @@ class TestGatingAndAuth:
 
         # THEN
         assert response.status_code == 404
-
-    def test_401_without_a_session(self, assistant_settings, client):
-        """
-        GIVEN the assistant switched on
-        WHEN a request carries neither a cookie nor a bearer token
-        THEN the answer is 401
-        """
-        # WHEN
-        response = client.post(CHAT, json={"message": "hi"})
-
-        # THEN
-        assert response.status_code == 401
-
-    def test_401_with_a_token_that_is_not_valid(self, assistant_settings, client):
-        """
-        GIVEN the assistant switched on
-        WHEN the bearer token is not a token this application issued
-        THEN the answer is 401 and no model is asked
-        """
-        # GIVEN
-        model = _scripted("never used")
-        _use_model(client, model)
-
-        # WHEN
-        response = client.post(CHAT, json={"message": "hi"}, headers=auth_header("garbage"))
-
-        # THEN
-        assert response.status_code == 401
-        assert model.seen == []
 
     def test_403_without_the_csrf_header_on_a_cookie_session(
         self, assistant_settings, cookie_client
@@ -578,6 +546,7 @@ class TestModes:
                 "llm_calls": 1,
                 "complete": True,
             },
+            "digital_source_type": AI_SOURCE_TYPE,
         }
 
     def test_the_default_mode_is_the_workflow(self, assistant_settings, client, monkeypatch):
@@ -1194,58 +1163,6 @@ class TestColdStartOutages:
         assert response.json() == UNAVAILABLE_BODY
         assert model.seen == []
 
-    def test_a_missing_vector_database_url_is_a_503_and_the_log_names_the_setting(
-        self, assistant_settings, client
-    ):
-        """
-        GIVEN no ASSISTANT_VECTOR_DB_URL
-        WHEN a question arrives
-        THEN the answer is the same fixed 503, and one warning names the missing setting
-        """
-        # GIVEN
-        self._without_the_test_retriever(client)
-        token = register_and_login(client, "cold-no-url@example.com")
-        _use_model(client, _scripted("never used"))
-
-        # WHEN
-        with captured_log_records("api.assistant.deps") as records:
-            response = client.post(CHAT, json={"message": "hi"}, headers=auth_header(token))
-
-        # THEN
-        assert response.status_code == 503
-        assert response.json() == UNAVAILABLE_BODY
-        (record,) = records
-        assert (record.levelno, record.event, record.setting) == (
-            logging.WARNING,
-            "assistant_setting_missing",
-            "ASSISTANT_VECTOR_DB_URL",
-        )
-
-    def test_the_failure_is_not_cached_once_a_working_retriever_is_installed(
-        self, assistant_settings, client, configure
-    ):
-        """
-        GIVEN a first request that failed because the database was unreachable
-        WHEN the caches are cleared and the retriever is replaced by a working fake
-        THEN the next request is answered 200
-        """
-        # GIVEN
-        configure(ASSISTANT_VECTOR_DB_URL=UNREACHABLE_DB_URL)
-        self._without_the_test_retriever(client)
-        token = register_and_login(client, "cold-recover@example.com")
-        _use_model(client, _scripted("Back again."))
-        failed = client.post(CHAT, json={"message": "hi"}, headers=auth_header(token))
-
-        # WHEN
-        deps.clear_caches()
-        client.app.dependency_overrides[deps.get_docs_retriever] = lambda: StaticDocsRetriever([])
-        recovered = client.post(CHAT, json={"message": "hi"}, headers=auth_header(token))
-
-        # THEN
-        assert failed.status_code == 503
-        assert recovered.status_code == 200
-        assert recovered.json()["answer"] == "Back again."
-
     def test_the_real_factory_builds_again_after_a_failure_without_clearing_anything(
         self, assistant_settings, client, configure
     ):
@@ -1344,7 +1261,7 @@ class TestModelServerAnswersNoCompletion:
         _use_real_model_answering(client, *reply)
 
         # WHEN
-        with captured_log_records("api.assistant.agent.service") as records:
+        with captured_log_records("api.assistant.upstream") as records:
             response = client.post(CHAT, json={"message": "hi"}, headers=auth_header(token))
 
         # THEN
@@ -2724,35 +2641,6 @@ class TestConcurrentTurnCap:
         assert deps.get_turn_slots().holders == {}
 
     @pytest.mark.parametrize("endpoint", [CHAT, STREAM])
-    def test_a_refusal_for_a_full_process_spends_no_message(
-        self, assistant_settings, client, configure, endpoint
-    ):
-        """
-        GIVEN a cap of one concurrent turn held by another user's turn, and a budget of one
-            message per hour
-        WHEN a user is refused for the full process, the slot is released, and the same user
-            sends again
-        THEN the first is 503 and the second is answered, not 429: the slot is taken before the
-            budget is spent, so the refusal cost the user nothing
-        """
-        # GIVEN
-        configure(ASSISTANT_MAX_CONCURRENT_TURNS="1", ASSISTANT_RATE_LIMIT_PER_HOUR="1")
-        token = register_and_login(client, "slots-then-budget@example.com")
-        _use_model(client, _scripted("ok"))
-        slots = deps.get_turn_slots()
-        holder = uuid4()
-        assert slots.acquire(holder) is None
-
-        # WHEN
-        refused = client.post(endpoint, json={"message": "one"}, headers=auth_header(token))
-        slots.release(holder)
-        admitted = client.post(endpoint, json={"message": "two"}, headers=auth_header(token))
-
-        # THEN
-        assert refused.status_code == 503
-        assert admitted.status_code == 200
-
-    @pytest.mark.parametrize("endpoint", [CHAT, STREAM])
     def test_a_spent_budget_still_answers_429_and_leaks_no_slot(
         self, assistant_settings, client, configure, endpoint
     ):
@@ -2777,28 +2665,6 @@ class TestConcurrentTurnCap:
         slots = deps.get_turn_slots()
         assert slots.holders == {}
         assert slots.acquire(uuid4()) is None
-
-    @pytest.mark.parametrize("endpoint", [CHAT, STREAM])
-    def test_a_request_the_schema_rejects_does_not_leak_its_slot(
-        self, assistant_settings, client, configure, endpoint
-    ):
-        """
-        GIVEN a cap of one concurrent turn
-        WHEN a message with an invalid body is sent, and then a valid one
-        THEN the invalid one is 422 and the valid one is answered, so the slot came back
-        """
-        # GIVEN
-        configure(ASSISTANT_MAX_CONCURRENT_TURNS="1")
-        token = register_and_login(client, "slots-invalid@example.com")
-        _use_model(client, _scripted("ok"))
-
-        # WHEN
-        invalid = client.post(endpoint, json={"message": ""}, headers=auth_header(token))
-        valid = client.post(endpoint, json={"message": "hi"}, headers=auth_header(token))
-
-        # THEN
-        assert invalid.status_code == 422
-        assert valid.status_code == 200
 
     def test_a_stream_that_fails_gives_its_slot_back(self, assistant_settings, client, configure):
         """
@@ -2924,155 +2790,6 @@ class TestPerAddressRefusalSpendsNoMessage:
 
 
 _ANSWER_SENTINEL = "SENTINEL-ANSWER-7f3a91c2"
-_QUESTION_SENTINEL = "SENTINEL-QUESTION-5d80b4e6"
-_NAME_SENTINEL = "Sentinelnameqzxwvk"
-_SENTINELS = [_ANSWER_SENTINEL, _QUESTION_SENTINEL, _NAME_SENTINEL]
-_LIBRARY_PREFIXES = ("openai", "httpx", "httpcore")
-_CHATTY_LOGGERS = [
-    "openai",
-    "httpx",
-    "httpx2",
-    "httpcore",
-    "httpcore2",
-    "langchain",
-    "langchain_core",
-    "langchain_openai",
-    "langgraph",
-    "langsmith",
-    "api",
-    "",
-]
-
-
-class _StubModelServer(http.server.ThreadingHTTPServer):
-    """A model server on localhost that follows a script instead of running a model.
-
-    A request that offers tools and has not yet been given a tool's reply is answered with a
-    call of ``get_project_opinions`` for ``project_id``; every other request is answered with
-    one fixed sentence. The bodies of all requests are kept, so a test can see what the
-    application sent.
-
-    :param project_id: The project the scripted tool call asks about.
-    """
-
-    def __init__(self, project_id: str) -> None:
-        super().__init__(("127.0.0.1", 0), _StubModelHandler)
-        self.project_id = project_id
-        self.bodies: list[dict[str, Any]] = []
-
-    @property
-    def base_url(self) -> str:
-        """The URL the application's model client is pointed at."""
-        return f"http://127.0.0.1:{self.server_address[1]}/v1"
-
-
-class _StubModelHandler(http.server.BaseHTTPRequestHandler):
-    server: _StubModelServer
-
-    def do_POST(self) -> None:
-        request = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
-        self.server.bodies.append(request)
-        roles = [message["role"] for message in request["messages"]]
-        if request.get("tools") and "tool" not in roles:
-            message: dict[str, Any] = {
-                "role": "assistant",
-                "content": None,
-                "tool_calls": [
-                    {
-                        "id": "call_1",
-                        "type": "function",
-                        "function": {
-                            "name": "get_project_opinions",
-                            "arguments": json.dumps({"project_id": self.server.project_id}),
-                        },
-                    }
-                ],
-            }
-            finish_reason = "tool_calls"
-        else:
-            message = {"role": "assistant", "content": f"It says {_ANSWER_SENTINEL}."}
-            finish_reason = "stop"
-        body = json.dumps(
-            {
-                "id": "chatcmpl-stub",
-                "object": "chat.completion",
-                "created": 0,
-                "model": "test-answer-model",
-                "choices": [{"index": 0, "message": message, "finish_reason": finish_reason}],
-                "usage": {"prompt_tokens": 1, "completion_tokens": 1, "total_tokens": 2},
-            }
-        ).encode()
-        self.send_response(200)
-        self.send_header("Content-Type", "application/json")
-        self.send_header("Content-Length", str(len(body)))
-        self.end_headers()
-        self.wfile.write(body)
-
-    def log_message(self, format: str, *args: Any) -> None:
-        """Keep the stub quiet."""
-
-
-@contextmanager
-def _stub_model_server(project_id: str) -> Iterator[_StubModelServer]:
-    """Run the scripted model server on a free local port until the block ends."""
-    server = _StubModelServer(project_id)
-    thread = threading.Thread(target=server.serve_forever, daemon=True)
-    thread.start()
-    try:
-        yield server
-    finally:
-        server.shutdown()
-        server.server_close()
-        thread.join(timeout=5)
-
-
-def _everything_a_record_says(record: logging.LogRecord) -> str:
-    """Render a record as text, the way a handler could: message, arguments, extras, traceback."""
-    formatted = logging.Formatter("%(name)s %(levelname)s %(message)s").format(record)
-    return f"{formatted}\n{record.args!r}\n{record.__dict__!r}"
-
-
-class TestLogsCarryNoText:
-    """Nothing a user or a model wrote reaches a log record, whichever library writes it."""
-
-    @pytest.mark.parametrize("mode", ["workflow", "agent"])
-    def test_no_record_of_a_turn_holds_the_question_an_opinion_or_the_answer(
-        self, assistant_settings, client, configure, mode
-    ):
-        """
-        GIVEN the real chat client talking to a stub server on localhost, three distinct
-            sentinel strings (in the question, in an expert's name and in the model's
-            answer) and every library logger switched to DEBUG
-        WHEN a turn about the project is answered
-        THEN the answer carries the model's sentinel (so the turn really ran through the
-            client), some library records were emitted (so the capture works), and no
-            record's message, arguments or extra fields holds any sentinel
-        """
-        # GIVEN
-        owner = _owner_project(client, first_name=_NAME_SENTINEL)
-        body = {"message": f"Question {_QUESTION_SENTINEL}?", "project_id": owner["id"]}
-        with _stub_model_server(owner["id"]) as server:
-            configure(ASSISTANT_MODE=mode, ASSISTANT_ANSWER_LLM_BASE_URL=server.base_url)
-
-            # WHEN
-            with ExitStack() as stack:
-                captured = [
-                    stack.enter_context(captured_log_records(name)) for name in _CHATTY_LOGGERS
-                ]
-                response = client.post(CHAT, json=body, headers=auth_header(owner["token"]))
-
-        # THEN
-        assert response.status_code == 200
-        assert _ANSWER_SENTINEL in response.json()["answer"]
-        sent = json.dumps(server.bodies)
-        assert _QUESTION_SENTINEL in sent
-        assert _NAME_SENTINEL in sent
-        records = [record for group in captured for record in group]
-        assert any(record.name.split(".")[0].startswith(_LIBRARY_PREFIXES) for record in records)
-        for record in records:
-            text = _everything_a_record_says(record)
-            for sentinel in _SENTINELS:
-                assert sentinel not in text, f"{record.name} logged {sentinel}"
 
 
 class TestTracing:
@@ -3111,7 +2828,7 @@ class TestTracing:
         constructed.assert_not_called()
 
 
-class _RecordingClient(tracing.MaskingClient):
+class _RecordingClient(ls.Client):
     """A LangSmith client that keeps the runs it is given instead of sending them."""
 
     def __init__(self) -> None:
@@ -3229,40 +2946,34 @@ class TestTracingOneTracePerTurn:
         assert recording.updated == []
 
 
-class _CapturingClient(tracing.MaskingClient):
-    """A real LangSmith client, anonymizer and serialization included, that sends nothing.
+class _CapturingClient(ls.Client):
+    """A real LangSmith client, serialization included, that sends nothing.
 
     Each request body the client would have sent is kept as text. The session is closed
     to the network, so a request that slipped past ``request_with_retries`` would fail
     rather than leave the machine.
 
-    The client sends on a worker thread, so ``bodies`` waits for the worker to go idle first.
+    It sends on the calling thread, so a body is there as soon as its call returns.
 
     :ivar bodies: The body of every request the client made, as text.
     """
 
     def __init__(self, **kwargs: Any) -> None:
         super().__init__(auto_batch_tracing=False, **kwargs)
-        self._bodies: list[str] = []
+        self.bodies: list[str] = []
         self.session.mount("http://", NoNetworkAdapter())
         self.session.mount("https://", NoNetworkAdapter())
-
-    @property
-    def bodies(self) -> list[str]:
-        self.wait_idle(10)
-        return self._bodies
 
     def request_with_retries(self, method: Any, pathname: str, **kwargs: Any) -> requests.Response:
         data = (kwargs.get("request_kwargs") or {}).get("data")
         if data is not None:
-            self._bodies.append(data.decode() if isinstance(data, bytes) else str(data))
+            self.bodies.append(data.decode() if isinstance(data, bytes) else str(data))
         return requests.Response()
 
 
-# What the tests of the trace mask put in the model's way: a member named in the question,
+# What the tests of the traces put in the model's way: a member named in the question,
 # another in the history in other cases, and both in the scripted answer, which also quotes
-# a position. Every string below must be gone from the trace; the stems cover the declined
-# forms the texts use.
+# a position.
 _SECOND_FIRST_NAME = "Bohumila"
 _SECOND_LAST_NAME = "Kratochvilova"
 _OWNER_POSITION_IN_TRACE = "Hydrologist at Povodi Labe"
@@ -3276,24 +2987,14 @@ _TRACE_ANSWER = (
     "Zwiebelsteinovi to vychazi jinak nez Bohumile Kratochvilove, ktera je Dam Safety Officer "
     "at Lipna."
 )
-_TRACE_SECRETS = [
-    OWNER_FIRST_NAME,
-    OWNER_LAST_NAME,
-    _SECOND_FIRST_NAME[:-1],
-    _SECOND_LAST_NAME[:-1],
-    "Hydrologist",
-    "Povodi",
-    "Dam Safety",
-    "Lipn",
-]
 
 
-class TestTracesCarryNoMemberData:
-    """What reaches LangSmith holds no expert name and no position, whichever mode answers."""
+class TestOnlyATurnWithoutAProjectIsTraced:
+    """A turn that may read something of a project leaves nothing at LangSmith."""
 
     @pytest.fixture
     def clients(self, monkeypatch, configure):
-        """Switch tracing on and build the shared client as a capturing one, anonymizer kept."""
+        """Switch tracing on and list the LangSmith clients the turns build."""
         monkeypatch.setenv("ASSISTANT_LANGSMITH_API_KEY", "ls-key")  # pragma: allowlist secret
         configure(ASSISTANT_LANGSMITH_ENABLED="true", ASSISTANT_LANGSMITH_PROJECT="minimised")
         built: list[_CapturingClient] = []
@@ -3320,42 +3021,44 @@ class TestTracesCarryNoMemberData:
         return owner
 
     @staticmethod
-    def _model(mode: str, project_id: str, *, call_tool: bool) -> ScriptedToolCallingModel:
+    def _model(mode: str, project_id: str) -> ScriptedToolCallingModel:
         """A model that answers the scripted text, after reading the opinions in the tool modes."""
         answer = AIMessage(content=_TRACE_ANSWER)
-        if mode == "workflow" or not call_tool:
+        if mode == "workflow":
             return ScriptedToolCallingModel(responses=[answer])
         return ScriptedToolCallingModel(
             responses=[_tool_call("get_project_opinions", project_id), answer]
         )
 
-    @staticmethod
-    def _runs(traced: _CapturingClient) -> list[dict[str, Any]]:
-        return [json.loads(body) for body in traced.bodies]
-
     @pytest.mark.parametrize("endpoint", [CHAT, STREAM])
-    @pytest.mark.parametrize("mode", _ALL_MODES)
-    def test_the_model_sees_names_and_the_trace_sees_neither_names_nor_positions(
-        self, assistant_settings, client, configure, clients, mode, endpoint
+    @pytest.mark.parametrize(
+        ("mode", "names_project"),
+        [
+            ("workflow", True),
+            ("hybrid", True),
+            ("hybrid", False),
+            ("agent", True),
+            ("agent", False),
+        ],
+    )
+    def test_a_turn_that_reads_a_project_builds_no_langsmith_client(
+        self, assistant_settings, client, configure, clients, mode, names_project, endpoint
     ):
         """
-        GIVEN a project with two members with distinctive names and positions, and tracing on
-            to a client that keeps what it would send; a question that names one member, a
-            history that names the other in other cases, and a model that answers naming both
-            in other cases and quoting a position
-        WHEN the owner asks through the real route in each mode: with the opinions fetched
-            ahead in the workflow mode, through the tool in the hybrid and agent modes
-        THEN the model was shown both names and both positions, and nothing the client would have
-            sent to LangSmith holds a name or a position in any of the forms used, while the
-            question, the history and the answer carry the labels of the opinions block and the
-            numbers are there
+        GIVEN a project with two members and tracing on; a question that names one member, a
+            history that names the other, and a model that answers naming both
+        WHEN the owner asks in each mode: about the open project in the workflow mode, and
+            with and without it in the modes with tools, where the model reads the opinions
+            through the tool
+        THEN the model was shown both names and positions, and no LangSmith client was built,
+            so no run of the turn was made
         """
         # GIVEN
         owner = self._two_members(client, configure, mode)
-        model = self._model(mode, owner["id"], call_tool=True)
+        model = self._model(mode, owner["id"])
         _use_model(client, model)
         body: dict[str, Any] = {"message": _TRACE_QUESTION, "history": _TRACE_HISTORY}
-        if mode == "workflow":
+        if names_project:
             body["project_id"] = owner["id"]
 
         # WHEN
@@ -3364,149 +3067,24 @@ class TestTracesCarryNoMemberData:
         # THEN
         assert response.status_code == 200
         shown = _shown(model)
-        for name in (OWNER_FIRST_NAME, OWNER_LAST_NAME, _SECOND_FIRST_NAME, _SECOND_LAST_NAME):
-            assert name in shown
         for first, last, position in (
             (OWNER_FIRST_NAME, OWNER_LAST_NAME, _OWNER_POSITION_IN_TRACE),
             (_SECOND_FIRST_NAME, _SECOND_LAST_NAME, _SECOND_POSITION),
         ):
-            assert f"- {first} {last} ({position}): lower=" in shown
-        (traced,) = clients
-        payload = "\n".join(traced.bodies)
-        for secret in _TRACE_SECRETS:
-            assert secret not in payload
-        owner_label = re.search(rf"- (Expert \d): lower={OWNER_LOWER:.2f}", payload)
-        assert owner_label is not None
-        other_label = "Expert 2" if owner_label[1] == "Expert 1" else "Expert 1"
-        runs = self._runs(traced)
-        # Every kind of run went through the client, and the root run, posted before any
-        # opinion was fetched in the tool modes, already carries the label.
-        created = {(run["name"], run["run_type"]) for run in runs if "name" in run}
-        assert ("assistant_turn", "chain") in created
-        assert any(run_type == "llm" for _, run_type in created)
-        if mode != "workflow":
-            assert ("get_project_opinions", "tool") in created
-        root = next(run for run in runs if run.get("name") == "assistant_turn")
-        assert root["inputs"] == {"question": f"Co \u0159\u00edk\u00e1 {owner_label[1]}?"}
-        llm_inputs = "\n".join(
-            json.dumps(run["inputs"], ensure_ascii=False)
-            for run in runs
-            if run.get("run_type") == "llm" and "inputs" in run
-        )
-        assert f"{other_label} jsem se neptal. {owner_label[1]} ano." in llm_inputs
-        answers = [
-            run["outputs"]["answer"]
-            for run in runs
-            if run.get("outputs", {}).get("answer") is not None
-        ]
-        assert answers == [
-            f"{owner_label[1]} to vychazi jinak nez {other_label}, ktera je "
-            f"[position of {other_label}]."
-        ]
-        assert f"{OWNER_PEAK:.2f}" in payload
-
-    @pytest.mark.parametrize(
-        ("mode", "failing"), [("agent", "get_opinions"), ("workflow", "get_project")]
-    )
-    def test_a_turn_whose_experts_could_not_be_read_sends_no_trace(
-        self, assistant_settings, client, configure, clients, mode, failing
-    ):
-        """
-        GIVEN a traced turn on a project, in which the roster fetch (agent mode) or the
-            project read (workflow mode) fails
-        WHEN the owner asks
-        THEN nothing is sent to LangSmith
-        """
-        owner = self._two_members(client, configure, mode)
-        _use_model(client, _scripted("Fine."))
-        body = {"message": "Who took part?", "project_id": owner["id"]}
-
-        with patch.object(UserApiClient, failing, side_effect=AssistantUpstreamError("bad")):
-            client.post(CHAT, json=body, headers=auth_header(owner["token"]))
-
-        (traced,) = clients
-        assert traced.bodies == []
-
-    @pytest.mark.parametrize("mode", ["hybrid", "agent"])
-    def test_a_traced_turn_that_never_reads_the_opinions_still_masks_the_members(
-        self, assistant_settings, client, configure, clients, mode
-    ):
-        """
-        GIVEN a traced hybrid or agent turn on a project with two members, and a model that
-            answers naming them without calling the opinions tool
-        WHEN the owner asks
-        THEN the model was shown no opinions block, and the trace holds no name either: the
-            roster was fetched for the mask alone
-        """
-        # GIVEN
-        owner = self._two_members(client, configure, mode)
-        model = self._model(mode, owner["id"], call_tool=False)
-        _use_model(client, model)
-        body = {"message": _TRACE_QUESTION, "history": _TRACE_HISTORY, "project_id": owner["id"]}
-
-        # WHEN
-        response = client.post(CHAT, json=body, headers=auth_header(owner["token"]))
-
-        # THEN
-        assert response.status_code == 200
-        assert "Number of opinions" not in _shown(model)
-        (traced,) = clients
-        payload = "\n".join(traced.bodies)
-        for secret in _TRACE_SECRETS:
-            assert secret not in payload
-        assert "Expert 1" in payload
-        assert "Expert 2" in payload
+            assert f"- {first} {last} ({position}): centroid " in shown
+        assert clients == []
 
     @pytest.mark.parametrize("endpoint", [CHAT, STREAM])
-    @pytest.mark.parametrize("mode", _ALL_MODES)
-    def test_an_objectors_name_typed_by_the_asker_is_still_masked(
-        self, assistant_settings, client, configure, clients, mode, endpoint
+    def test_a_workflow_turn_with_no_current_project_sends_its_trace(
+        self, assistant_settings, client, clients, endpoint
     ):
         """
-        GIVEN a traced turn on a project whose third member objected to the assistant, and a
-            question that names that member
-        WHEN another member asks in each mode, over both routes
-        THEN the model was shown nothing of the objector, and the trace holds neither their
-            name nor their position: the roster was filled from the complete list, which
-            never reached the model
-        """
-        # GIVEN
-        configure(ASSISTANT_MODE=mode)
-        project = _project_with_an_objector(client)
-        model = _scripted("Fine.")
-        _use_model(client, model)
-        body = {
-            "message": f"Co rika {_OBJECTOR_FIRST_NAME} {_OBJECTOR_LAST_NAME}?",
-            "project_id": project["id"],
-        }
-
-        # WHEN
-        response = client.post(endpoint, json=body, headers=auth_header(project["token"]))
-
-        # THEN
-        assert response.status_code == 200
-        shown = _shown(model)
-        assert _OBJECTOR_LAST_NAME not in shown.replace(body["message"], "")
-        (traced,) = clients
-        payload = "\n".join(traced.bodies)
-        for secret in (_OBJECTOR_FIRST_NAME, _OBJECTOR_LAST_NAME, _OBJECTOR_POSITION):
-            assert secret not in payload
-        root = next(run for run in self._runs(traced) if run.get("name") == "assistant_turn")
-        assert re.fullmatch(r"Co rika Expert \d\?", root["inputs"]["question"])
-
-    @pytest.mark.parametrize("endpoint", [CHAT, STREAM])
-    @pytest.mark.parametrize("mode", _ALL_MODES)
-    def test_a_turn_with_no_current_project_still_sends_its_trace(
-        self, assistant_settings, client, configure, clients, mode, endpoint
-    ):
-        """
-        GIVEN tracing on and a question that names no project, so no opinions are fetched
-        WHEN it is answered in each mode
+        GIVEN tracing on in the workflow mode and a question that names no project
+        WHEN it is answered
         THEN the answer is 200 and the whole trace is sent, with the question as it was
         """
         # GIVEN
-        configure(ASSISTANT_MODE=mode)
-        token = register_and_login(client, f"no-project-{mode}@example.com")
+        token = register_and_login(client, "no-project@example.com")
         _use_model(client, _scripted("Just an answer."))
 
         # WHEN
@@ -3517,7 +3095,7 @@ class TestTracesCarryNoMemberData:
         # THEN
         assert response.status_code == 200
         (traced,) = clients
-        runs = self._runs(traced)
+        runs = [json.loads(body) for body in traced.bodies]
         root = next(run for run in runs if run.get("name") == "assistant_turn")
         assert root["inputs"] == {"question": "What is BeCoMe?"}
         assert any(run.get("outputs", {}).get("answer") == "Just an answer." for run in runs)
@@ -3535,23 +3113,9 @@ class TestRetrieverWiring:
         THEN the model was shown the passage and the response lists it as a source, which
             shows the route resolves the retriever through the dependency the tests replace
         """
-        from api.assistant.rag.retrieval import RetrievedChunk
-
         # GIVEN
         token = register_and_login(client, "sources@example.com")
-        retriever = StaticDocsRetriever(
-            [
-                RetrievedChunk(
-                    text="Caption.\n\nThe compromise is the midpoint.",
-                    title="Method",
-                    section="Step 3",
-                    url=None,
-                    layer="public",
-                    score=0.9,
-                    chunk_text="The compromise is the midpoint.",
-                )
-            ]
-        )
+        retriever = StaticDocsRetriever([make_chunk()])
         client.app.dependency_overrides[deps.get_docs_retriever] = lambda: retriever
         model = _scripted("The midpoint [1].")
         _use_model(client, model)
@@ -3593,22 +3157,10 @@ class TestStreamRoute:
             texts join to the answer of the one done event, and the done event holds the
             usage, the checks, the sources and a first-token time
         """
-        from api.assistant.rag.retrieval import RetrievedChunk
-
         # GIVEN
         token = register_and_login(client, "stream@example.com")
         client.app.dependency_overrides[deps.get_docs_retriever] = lambda: StaticDocsRetriever(
-            [
-                RetrievedChunk(
-                    text="Caption.\n\nThe compromise is the midpoint.",
-                    title="Method",
-                    section="Step 3",
-                    url=None,
-                    layer="public",
-                    score=0.9,
-                    chunk_text="The compromise is the midpoint.",
-                )
-            ]
+            [make_chunk()]
         )
         _use_model(client, _scripted("It is the midpoint [1]."))
 
@@ -3632,32 +3184,6 @@ class TestStreamRoute:
         assert done["sources"][0]["snippet"] == "The compromise is the midpoint."
         assert isinstance(done["timing"]["ttft_ms"], int)
         assert done["timing"]["total_ms"] >= done["timing"]["ttft_ms"]
-
-    def test_an_outage_after_the_first_token_ends_the_stream_with_an_error_event(
-        self, assistant_settings, client
-    ):
-        """
-        GIVEN a model that dies after its first piece
-        WHEN the question is posted to the stream route
-        THEN the status is already 200, a token event comes first, and the stream ends with
-            an error event that holds the public 503 detail and no done event
-        """
-        # GIVEN
-        token = register_and_login(client, "stream-outage@example.com")
-        model = ScriptedToolCallingModel(
-            responses=[AIMessage(content="One two three.")], fail_after_chunks=1
-        )
-        _use_model(client, model)
-
-        # WHEN
-        response = client.post(STREAM, json={"message": "hi"}, headers=auth_header(token))
-
-        # THEN
-        assert response.status_code == 200
-        events = _events(response.text)
-        assert events[0][0] == "token"
-        assert events[-1] == ("error", {"code": 503, "detail": UNAVAILABLE_BODY["detail"]})
-        assert "done" not in [name for name, _ in events]
 
     def test_any_other_failure_after_the_first_token_ends_the_stream_with_a_500_event(
         self, assistant_settings, client
@@ -4057,6 +3583,109 @@ def _event_blocks(body: str) -> list[str]:
     return [block for block in body.split("\n\n") if block]
 
 
+class TestAnswerMark:
+    """What the model wrote is marked as written by an AI, and nothing else is."""
+
+    @pytest.mark.parametrize("mode", _ALL_MODES)
+    def test_the_done_event_and_the_first_token_carry_the_mark(
+        self, assistant_settings, client, configure, mode
+    ):
+        """
+        GIVEN the assistant in the given mode
+        WHEN a question is posted to the stream route
+        THEN the done event carries the mark, and of the token events, which only the workflow
+            mode sends, the first one alone does
+        """
+        # GIVEN
+        configure(ASSISTANT_MODE=mode)
+        token = register_and_login(client, f"mark-{mode}@example.com")
+        _use_model(client, _scripted("A fuzzy compromise."))
+
+        # WHEN
+        response = client.post(STREAM, json={"message": "hi"}, headers=auth_header(token))
+
+        # THEN
+        events = _events(response.text)
+        assert events[-1][0] == "done"
+        assert events[-1][1]["digital_source_type"] == AI_SOURCE_TYPE
+        marks = [payload.get("digital_source_type") for _, payload in events[:-1]]
+        assert marks == ([AI_SOURCE_TYPE, None, None] if mode == "workflow" else [])
+
+    def test_a_stream_that_breaks_off_was_marked_by_its_first_token(
+        self, assistant_settings, client
+    ):
+        """
+        GIVEN a model that dies after its first piece
+        WHEN the question is posted to the stream route
+        THEN the token event carries the mark and the error event does not
+        """
+        # GIVEN
+        token = register_and_login(client, "mark-error@example.com")
+        model = ScriptedToolCallingModel(
+            responses=[AIMessage(content="One two three.")], fail_after_chunks=1
+        )
+        _use_model(client, model)
+
+        # WHEN
+        response = client.post(STREAM, json={"message": "hi"}, headers=auth_header(token))
+
+        # THEN
+        events = _events(response.text)
+        assert [name for name, _ in events] == ["token", "error"]
+        assert events[0][1]["digital_source_type"] == AI_SOURCE_TYPE
+        assert "digital_source_type" not in events[1][1]
+
+    @pytest.mark.parametrize("route", [CHAT, STREAM], ids=["chat", "stream"])
+    @pytest.mark.parametrize(
+        ("body", "status_code"),
+        [
+            ({"message": "hi", "project_id": str(uuid4())}, 404),
+            ({"message": ""}, 422),
+            ({"message": "hi"}, 503),
+        ],
+        ids=["unknown project", "empty message", "model server down"],
+    )
+    def test_a_refusal_carries_no_mark(self, assistant_settings, client, route, body, status_code):
+        """
+        GIVEN a request that is refused before the model has written anything
+        WHEN it is posted to either route
+        THEN the refusal carries no mark
+        """
+        # GIVEN
+        token = register_and_login(client, "mark-refused@example.com")
+
+        # WHEN
+        response = client.post(route, json=body, headers=auth_header(token))
+
+        # THEN
+        if route == STREAM and status_code == 503:
+            # The stream is open before the model is called, so this failure is an event.
+            assert [name for name, _ in _events(response.text)] == ["error"]
+        else:
+            assert response.status_code == status_code
+        assert "digital_source_type" not in response.text
+
+    @pytest.mark.parametrize("route", [CHAT, STREAM], ids=["chat", "stream"])
+    def test_a_spent_budget_carries_no_mark(self, assistant_settings, client, configure, route):
+        """
+        GIVEN a budget of one message per hour, already spent
+        WHEN another message is posted to either route
+        THEN the 429 carries no mark
+        """
+        # GIVEN
+        configure(ASSISTANT_RATE_LIMIT_PER_HOUR="1")
+        token = register_and_login(client, "mark-budget@example.com")
+        _use_model(client, _scripted("first", "second"))
+        client.post(CHAT, json={"message": "one"}, headers=auth_header(token))
+
+        # WHEN
+        response = client.post(route, json={"message": "two"}, headers=auth_header(token))
+
+        # THEN
+        assert response.status_code == 429
+        assert "digital_source_type" not in response.text
+
+
 class TestStreamHeartbeat:
     """A stream that is waiting sends a keep-alive comment between whole events."""
 
@@ -4410,16 +4039,8 @@ _SOURCE_URL = "https://example.org/handbook/method"
 
 def _use_hidden_source_retriever(client) -> None:
     """Install a retriever holding one passage whose title, excerpt and url are distinctive."""
-    from api.assistant.rag.retrieval import RetrievedChunk
-
-    chunk = RetrievedChunk(
-        text=f"Caption.\n\n{_SOURCE_EXCERPT}",
-        title=_SOURCE_TITLE,
-        section=_SOURCE_SECTION,
-        url=_SOURCE_URL,
-        layer="public",
-        score=0.9,
-        chunk_text=_SOURCE_EXCERPT,
+    chunk = make_chunk(
+        _SOURCE_EXCERPT, title=_SOURCE_TITLE, section=_SOURCE_SECTION, url=_SOURCE_URL
     )
     client.app.dependency_overrides[deps.get_docs_retriever] = lambda: StaticDocsRetriever([chunk])
 

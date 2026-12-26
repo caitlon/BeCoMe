@@ -1,5 +1,6 @@
 import type { AssistantChatResponse } from "@/types/api";
 import { NetworkError, StreamIncompleteError } from "@/lib/errors";
+import { cleanChecks, isRecord } from "./message-shape";
 
 export type AssistantSseEvent =
   | { readonly type: "token"; readonly text: string }
@@ -123,21 +124,13 @@ function requireData(data: string | null, name: string): string {
   return data;
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
 function isChatResponse(payload: Record<string, unknown>): payload is Record<string, unknown> &
   AssistantChatResponse {
-  const { checks } = payload;
   return (
     typeof payload.answer === "string" &&
     Array.isArray(payload.sources) &&
     Array.isArray(payload.tools_used) &&
-    isRecord(checks) &&
-    typeof checks.citations_valid === "boolean" &&
-    typeof checks.numbers_grounded === "boolean" &&
-    Array.isArray(checks.ungrounded_numbers) &&
+    cleanChecks(payload.checks) !== null &&
     (payload.usage == null || isRecord(payload.usage)) &&
     (payload.timing == null || isRecord(payload.timing))
   );

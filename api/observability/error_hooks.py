@@ -53,7 +53,7 @@ from pydantic_settings import SettingsError
 
 from api.config import Settings
 from api.db.error_text import format_exception_safely
-from api.logging_config import use_safe_last_resort
+from api.observability.logging_config import use_safe_last_resort
 
 logger = logging.getLogger("api.runtime")
 

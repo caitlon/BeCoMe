@@ -436,22 +436,22 @@ class Settings(BaseSettings):
     # variable on the dev service only. The assistant_turn log record lists the
     # sources a turn used either way.
     assistant_show_sources: bool = False
-    # The model for query transforms and index building: small and fast, so search stays
+    # The model that translates a question for the search: small and fast, so search stays
     # quick. The model that writes chat answers is the assistant_answer_llm_* pair below.
     assistant_llm_base_url: str = "http://127.0.0.1:8081/v1"
     assistant_llm_model: str = "Qwen/Qwen3-4B-Instruct-2507"
-    # The token cap of one reply of that model, which also writes the context sentences and
-    # summaries at index time. It bounds a runaway reply, not a normal one: a translation of
+    # The token cap of one reply of that model, a query translation.
+    # It bounds a runaway reply, not a normal one: a translation of
     # a 4000-character Czech message is about 1300 tokens, and a cut query would search for
     # the wrong thing. A model that thinks inline needs a higher value, because an unclosed
-    # <think> block is not stripped on the query and index-time paths. A hosted reasoning
+    # <think> block is not stripped on the query path. A hosted reasoning
     # model with reasoning on would spend the whole budget on thinking and return no text,
     # which is why the hosted chat models send assistant_api_reasoning_effort below. At most
     # 8192.
     assistant_query_max_tokens: int = Field(default=2048, gt=0, le=8192)
     # The model that writes the chat answers, on its own llama-server. The token cap bounds
     # one reply, up to 4096. The retrieval k is how many passages the chat endpoint's search
-    # returns, up to 20 (the retrieval evaluation keeps its own k, RetrievalConfig.k).
+    # returns, up to 20.
     assistant_answer_llm_base_url: str = "http://127.0.0.1:8084/v1"
     assistant_answer_llm_model: str = "Qwen/Qwen3.5-9B"
     assistant_answer_max_tokens: int = Field(default=800, gt=0, le=4096)
@@ -461,7 +461,7 @@ class Settings(BaseSettings):
     # Where each of the three model roles runs: "local" is the llama-server named by the
     # role's base URL above, "api" is a hosted OpenAI-compatible endpoint at that same base
     # URL, paid for with assistant_api_key_ovh (OVHcloud, an EU provider). The roles switch
-    # independently; the reranker has no hosted counterpart and always stays local.
+    # independently.
     # _validate_assistant_providers refuses an api role with no key, a non-https URL or a
     # loopback or unspecified host. On a deployed service
     # _validate_assistant_provider_pins also refuses a base URL host outside
@@ -475,8 +475,6 @@ class Settings(BaseSettings):
     # Qwen needs to answer at all; None sends nothing, for a provider that rejects the parameter.
     # An empty environment value means None.
     assistant_api_reasoning_effort: Literal["none", "low", "medium", "high"] | None = "none"
-    assistant_rerank_base_url: str = "http://127.0.0.1:8083/v1"
-    assistant_rerank_model: str = "BAAI/bge-reranker-v2-m3"
     # No default: a URL here would hard-code a password or reach a database that has none.
     assistant_vector_db_url: str = ""
     assistant_collection: str = "docs_markdown_headers_500_o10_captions_bge_m3"
@@ -538,15 +536,16 @@ class Settings(BaseSettings):
     # local layer build one in a temporary folder and set this explicitly.
     assistant_private_corpus_manifest: str | None = None
     # Path to a JSON object mapping a chunk's key (enrich.chunk_key, the sha256 of the
-    # chunk's own text) to a caption written for that chunk; only the "captions" context
-    # mode reads it. It lives in the private corpus repository next to the local manifest,
+    # chunk's own text) to a caption written for that chunk; only the ingest and captions
+    # scripts read it. It lives in the private corpus repository next to the local manifest,
     # so its version is part of corpus_version. A relative path resolves from the
-    # repository root. None means no captions file, and a "captions" build then fails.
+    # repository root. None means no captions file, and a collection build then fails.
     assistant_captions_file: str | None = None
     # LangSmith tracing of the assistant, switched on by assistant_langsmith_enabled alone. With
-    # it on, the full text of questions, tool replies and answers goes to the endpoint below,
-    # so it needs a key (_validate_assistant_langsmith). It defaults to the EU endpoint, and
-    # a deployed service may use only that one (_validate_assistant_deploy).
+    # it on, the text of a chat turn that names no project goes to the endpoint below (the rule
+    # is in api/assistant/agent/tracing.py), so it needs a key (_validate_assistant_langsmith).
+    # It defaults to the EU endpoint, and a deployed service may use only that one
+    # (_validate_assistant_deploy).
     assistant_langsmith_enabled: bool = False
     assistant_langsmith_api_key: SecretStr | None = None
     assistant_langsmith_endpoint: str = _LANGSMITH_EU_ENDPOINT
@@ -686,13 +685,11 @@ class Settings(BaseSettings):
         none of the per-user, the per-address and the global limit to zero, and the
         per-address limit must stay below the global one, since an address that could spend
         the whole ceiling would not be capped by it. Neither check applies to a laptop.
-        LangSmith tracing sends the text of questions, tool replies and answers, which is
-        project data read as the signed-in user, to a third-party endpoint, so a deployed
-        service may trace
-        only to the EU endpoint, into a named project other than the local default, and only
-        through assistant_langsmith_enabled: the library's own switches (``LANGSMITH_TRACING``
-        and its variants) and its ``RUNS_ENDPOINTS`` lists are refused there. The corpus
-        database must be its own: a non-empty
+        LangSmith tracing sends the text of questions and answers to a third-party endpoint,
+        so a deployed service may trace only to the EU endpoint, into a named project other
+        than the local default, and only through assistant_langsmith_enabled: the library's
+        own switches (``LANGSMITH_TRACING`` and its variants) and its ``RUNS_ENDPOINTS``
+        lists are refused there. The corpus database must be its own: a non-empty
         assistant_vector_db_url, a ``postgresql+psycopg`` URL that names one host and a
         database, carries no host, hostaddr, port, dbname or service query override,
         names neither database_url nor migration_database_url, and has a single sslmode

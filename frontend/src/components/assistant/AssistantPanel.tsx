@@ -229,7 +229,7 @@ export function AssistantPanel({ open, onOpenChange, projectId, userId, mode }: 
             pendingSeconds={chat.pendingSeconds}
             mode={mode}
             onRetry={chat.retry}
-            projectScoped={scoped}
+            onAskWithout={chat.takeDraftToGeneral}
             projectId={projectId}
           />
         )}

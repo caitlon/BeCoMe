@@ -1547,6 +1547,26 @@ describe('ApiClient', () => {
       api.setOnSessionExpired(null);
     });
 
+    it("reports the upload's own 401, not a bare one, when the refresh is refused", async () => {
+      mockFetch
+        .mockResolvedValueOnce({
+          ok: false,
+          status: 401,
+          json: () => Promise.resolve({ detail: 'Token revoked', code: 'token_revoked' }),
+        })
+        .mockResolvedValueOnce({
+          ok: false,
+          status: 401,
+          json: () => Promise.resolve({ detail: 'Refresh failed' }),
+        });
+
+      const file = new File(['test'], 'photo.jpg', { type: 'image/jpeg' });
+      const error = await api.uploadPhoto(file).catch((e) => e);
+
+      expect(error).toBeInstanceOf(UnauthorizedError);
+      expect(error).toMatchObject({ message: 'Token revoked', code: 'token_revoked' });
+    });
+
     it('classifies an uploadPhoto JSON parse failure as a ServerError', async () => {
       mockFetch.mockResolvedValueOnce({
         ok: false,

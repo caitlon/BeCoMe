@@ -6,10 +6,9 @@ backslash. This module says which references are decoded, and to what. markdown-
 blocks here, and the panel's parser read a few odd shapes differently, so the caller may ask for
 every reference as well, and check both readings.
 
-The entries are :func:`find_references`, :func:`as_shown`, which writes a whole text with its
-references decoded and without the characters that render as nothing, and
-:class:`InvisibleReferenceFilter` with :func:`remove_invisible_references`, which take out of an
-answer the references to those characters, piece by piece or in one go.
+The entries are :func:`find_references`, and :class:`InvisibleReferenceFilter` with
+:func:`remove_invisible_references`, which take out of an answer the references to the characters
+that render as nothing, piece by piece or in one go.
 """
 
 import re
@@ -19,7 +18,7 @@ from html.entities import html5
 from typing import NamedTuple
 
 from api.assistant.agent.inline_markup import read_paragraphs
-from api.assistant.agent.list_numbering import literal_ranges
+from api.assistant.agent.list_numbering import LITERAL_BLOCKS, block_ranges
 from api.assistant.agent.reference_characters import REFERENCE, REPLACEMENT, decode_reference
 from api.utils.invisible import strip_invisible
 
@@ -69,28 +68,6 @@ def find_references(text: str, *, every: bool = False) -> list[Reference]:
     for start, end in _literal_ranges(text):
         literal[start:end] = b"\x01" * (end - start)
     return [each for each in found if not literal[each.start]]
-
-
-def as_shown(text: str) -> str:
-    """Write a text as the panel shows its characters.
-
-    Every reference is decoded, one the panel shows as written too, and each only once, so
-    ``&amp;#90;`` becomes ``&#90;``.
-
-    :param text: Any text.
-    :return: The text with its references decoded and without invisible characters.
-    """
-    # An invisible character can stand inside a reference, and a reference can decode to one.
-    cleaned = strip_invisible(text)
-    if "&" not in cleaned:
-        return cleaned
-    pieces: list[str] = []
-    end = 0
-    for reference in find_references(cleaned, every=True):
-        pieces += (cleaned[end : reference.start], reference.shown)
-        end = reference.end
-    pieces.append(cleaned[end:])
-    return strip_invisible("".join(pieces))
 
 
 class InvisibleReferenceFilter:
@@ -204,13 +181,8 @@ def _literal_ranges(text: str) -> Iterator[tuple[int, int]]:
     :return: ``(start, end)`` ranges: the blocks of code and HTML, then for each paragraph and
         heading an escaped ``&``, the code spans, the tags and the autolinks.
     """
-    try:
-        blocks = literal_ranges(text)
-        paragraphs = read_paragraphs(text).markup
-    except ValueError:  # a lone surrogate
-        return
-    yield from blocks
-    for paragraph in paragraphs:
+    yield from block_ranges(text, LITERAL_BLOCKS)
+    for paragraph in read_paragraphs(text).markup:
         for piece in paragraph:
             if piece.kind in ("literal", "autolink"):
                 yield piece.start, piece.end

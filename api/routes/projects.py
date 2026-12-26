@@ -33,6 +33,7 @@ from api.exceptions import (
 )
 from api.openapi_responses import CSRF_REFUSED, RATE_LIMITED, UNREADABLE_BODY, Refusal, refusals
 from api.pagination import ListCursor, PaginationParams, list_cursor
+from api.routes.releasing_route import ReleasingRoute
 from api.schemas.project import (
     MemberResponse,
     ProjectCreate,
@@ -52,7 +53,12 @@ from api.services.project_service import ProjectService
 # and project_membership_service already emit those events.
 logger = logging.getLogger("api.route.projects")
 
-router = APIRouter(prefix="/api/v1/projects", tags=["projects"], responses=refusals(RATE_LIMITED))
+router = APIRouter(
+    prefix="/api/v1/projects",
+    tags=["projects"],
+    responses=refusals(RATE_LIMITED),
+    route_class=ReleasingRoute,
+)
 
 _MEMBERSHIP_NOT_FOUND = "Membership not found for this project."
 _SELF_TRANSFER = "You are already the project admin."
@@ -172,6 +178,7 @@ def get_project(
         CSRF_REFUSED,
         UNREADABLE_BODY,
         ProjectNotFoundError,
+        ProjectOwnershipChangedError,
         ScaleRangeError,
         ScaleExcludesOpinionsError,
     ),
@@ -180,6 +187,7 @@ def update_project(
     project_id: UUID,
     project: ProjectAdmin,
     request: ProjectUpdate,
+    current_user: CurrentUser,
     service: Annotated[ProjectService, Depends(get_project_service)],
 ) -> ProjectResponse:
     """Update project. Only admin can update.
@@ -189,10 +197,11 @@ def update_project(
 
     :param project: Project (verified admin)
     :param request: Fields to update
+    :param current_user: Authenticated admin
     :param service: Project service
     :return: Updated project
     """
-    updated = service.update_project(project.id, request)
+    updated = service.update_project(project.id, request, admin_id=current_user.id)
     return ProjectResponse.from_model(updated, service.get_member_count(project.id))
 
 
@@ -200,19 +209,23 @@ def update_project(
     "/{project_id}",
     status_code=status.HTTP_204_NO_CONTENT,
     summary="Delete project",
-    responses=refusals(*ADMIN_REFUSALS, CSRF_REFUSED, ProjectNotFoundError),
+    responses=refusals(
+        *ADMIN_REFUSALS, CSRF_REFUSED, ProjectNotFoundError, ProjectOwnershipChangedError
+    ),
 )
 def delete_project(
     project_id: UUID,
     project: ProjectAdmin,
+    current_user: CurrentUser,
     service: Annotated[ProjectService, Depends(get_project_service)],
 ) -> None:
     """Delete project and all related data. Only admin can delete.
 
     :param project: Project (verified admin)
+    :param current_user: Authenticated admin
     :param service: Project service
     """
-    service.delete_project(project.id)
+    service.delete_project(project.id, admin_id=current_user.id)
 
 
 @router.post(
@@ -261,7 +274,7 @@ def transfer_ownership(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=_SELF_TRANSFER,
         )
-    updated = service.transfer_ownership(project, request.new_admin_id)
+    updated = service.transfer_ownership(project.id, request.new_admin_id, admin_id=current_user.id)
     return ProjectResponse.from_model(updated, service.get_member_count(updated.id))
 
 
@@ -356,6 +369,7 @@ def leave_project(
         Refusal(400, _SELF_REMOVAL),
         ProjectNotFoundError,
         MemberNotFoundError,
+        ProjectOwnershipChangedError,
     ),
 )
 def remove_member(
@@ -396,7 +410,9 @@ def remove_member(
             detail=_SELF_REMOVAL,
         )
 
-    if not membership_service.remove_member(project.id, user_id, calculation_service):
+    if not membership_service.remove_member(
+        project.id, user_id, calculation_service, admin_id=current_user.id
+    ):
         # A 204 either way, so without this the no-op is indistinguishable from a
         # removal in the log. project_membership_service logs the removal itself.
         logger.debug(

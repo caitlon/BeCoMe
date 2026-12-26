@@ -69,7 +69,7 @@ def normalise_image(content: bytes, content_type: str) -> bytes:
     rewrite = _REWRITES.get(content_type)
     if rewrite is None:
         raise UnreadableImageError("No rewrite for this content type")
-    orientation = orientation_to_apply(content, content_type)
+    orientation = _orientation_to_apply(content, content_type)
     content = rewrite(content)
     # A block that goes can have been the one that named the size the caller checked.
     if not validate_image_dimensions(content):
@@ -79,7 +79,7 @@ def normalise_image(content: bytes, content_type: str) -> bytes:
     return content
 
 
-def orientation_to_apply(content: bytes, content_type: str) -> int:
+def _orientation_to_apply(content: bytes, content_type: str) -> int:
     """Say which EXIF orientation the pixels have to be turned by, from the header alone.
 
     :param content: Raw file bytes.

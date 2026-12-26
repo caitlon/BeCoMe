@@ -38,6 +38,9 @@ afterEach(async () => {
   const { setHydrating } = await import('@/lib/hydration');
   setHydrating(false);
   cleanup();
+  const { default: i18n } = await import('@/i18n');
+  await i18n.changeLanguage('en');
+  delete document.documentElement.dataset.pageLanguage;
   vi.doUnmock('@/pages/About');
   vi.doUnmock('@/components/assistant/AssistantRoot');
   vi.useRealTimers();
@@ -47,10 +50,11 @@ afterEach(async () => {
 });
 
 describe.each([false, true])('hydrating the prerendered pages, assistant %s', (assistant) => {
-  let pages: ServerPages = {};
+  let pages: ServerPages['en'] = {};
+  let czechPages: ServerPages['cs'] = {};
 
   beforeAll(async () => {
-    pages = await renderServerPages(assistant);
+    ({ en: pages, cs: czechPages } = await renderServerPages(assistant));
   }, 60_000);
 
   describe.each(variants)('%s', (_name, variant) => {
@@ -62,6 +66,15 @@ describe.each([false, true])('hydrating the prerendered pages, assistant %s', (a
       expect(run.consoleErrors).toEqual([]);
       expect(run.heading?.isConnected).toBe(true);
     });
+  });
+
+  it.each(publicRoutes)('keeps the Czech server HTML of %s', async (url) => {
+    const run = await hydrate({ url, html: czechPages[url], assistant, language: 'cs' });
+    await run.hydrated();
+
+    expect(run.errors).toEqual([]);
+    expect(run.consoleErrors).toEqual([]);
+    expect(run.heading?.isConnected).toBe(true);
   });
 
   it.each([
@@ -126,8 +139,8 @@ describe.each([false, true])('hydrating the prerendered pages, assistant %s', (a
   });
 
   if (assistant) {
-    // The panel reads the session outside the page's boundary, so its chunk is asked for only once
-    // that boundary has hydrated and somebody is signed in; whichever is first, the server HTML stays.
+    // The panel reads the session outside the page's boundary (App.tsx says what that takes). Its chunk
+    // is asked for once somebody is signed in; whichever is first, the server HTML stays.
     describe('when a signed-in session and the assistant arrive while the page hydrates', () => {
       it.each([
         ['session', 'page chunk', 'panel chunk'],

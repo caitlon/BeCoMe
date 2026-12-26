@@ -12,8 +12,8 @@ from api.assistant.rag.store import (
     open_store,
     staging_table,
 )
-from api.error_hooks import loop_exception_handler
-from tests import network_guard
+from api.observability.error_hooks import loop_exception_handler
+from tests.guards import network_guard
 
 
 def test_make_engine_refuses_an_empty_url():
@@ -191,7 +191,7 @@ class TestCreateCollectionValidatesTheName:
         """
         # WHEN/THEN
         with pytest.raises(ValueError, match="is not a plain identifier") as exc_info:
-            await create_collection(None, table=name, vector_size=8, hybrid=False)
+            await create_collection(None, table=name, vector_size=8)
         assert repr(name) in str(exc_info.value)
 
 

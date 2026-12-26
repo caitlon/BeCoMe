@@ -1,5 +1,5 @@
 """Unit tests for pipeline.py's captions handling: load_captions() (the captions-file
-reader the "captions" context mode needs) and build_collection()'s guard against a
+reader the build needs) and build_collection()'s guards against a missing captions file and a
 captions file that matches none of the corpus's chunks (fakes only, no network, no
 database)."""
 
@@ -9,21 +9,28 @@ import re
 import pytest
 
 from api.assistant.rag.chunkers import ChunkerConfig
+from api.assistant.rag.enrich import chunk_key
 from api.assistant.rag.pipeline import CollectionSpec, build_collection, load_captions
 from api.config import Settings
+from tests.shared.git_repo import track_files
+
+pytestmark = pytest.mark.usefixtures("no_dotenv")
 
 
-@pytest.fixture(autouse=True)
-def _isolated_from_dotenv(tmp_path, monkeypatch):
-    """Run each test where no .env exists, so Settings never sees a developer's real corpus."""
-    monkeypatch.chdir(tmp_path)
-    monkeypatch.delenv("ASSISTANT_PRIVATE_CORPUS_MANIFEST", raising=False)
-    monkeypatch.delenv("ASSISTANT_PRIVATE_CORPUS_DIRS", raising=False)
-    monkeypatch.delenv("ASSISTANT_CAPTIONS_FILE", raising=False)
+def _captions_settings(tmp_path, chunk_text: str) -> Settings:
+    """Write a captions file that captions one chunk and return settings that name it.
+
+    :param tmp_path: Where the file goes.
+    :param chunk_text: The own text of the captioned chunk.
+    :return: Settings with no database and no embedding server.
+    """
+    captions_file = tmp_path / "captions.json"
+    captions_file.write_text(json.dumps({chunk_key(chunk_text): "A caption."}), encoding="utf-8")
+    return Settings(secret_key="test-secret-key", assistant_captions_file=str(captions_file))
 
 
 class TestLoadCaptions:
-    """load_captions reads the chunk_key -> caption mapping the "captions" mode needs."""
+    """load_captions reads the chunk_key -> caption mapping a build needs."""
 
     def test_requires_the_captions_file_setting(self, tmp_path):
         """
@@ -121,7 +128,7 @@ class TestBuildCollectionRefusesAnUnmatchedCaptionsFile:
     async def test_raises_when_no_chunk_matches_a_caption(self, tmp_path):
         """
         GIVEN a one-chunk corpus and a captions file with no entry for that chunk
-        WHEN build_collection runs with context="captions"
+        WHEN build_collection runs
         THEN it raises ValueError naming both counts - reached before build_collection
              ever needs an embedding server or a database, so a markdown_headers build
              (no embeddings call in split()) fails here with no network at all
@@ -132,20 +139,44 @@ class TestBuildCollectionRefusesAnUnmatchedCaptionsFile:
             "# BeCoMe\n\nBeCoMe combines the arithmetic mean and the median.\n",
             encoding="utf-8",
         )
-        captions_file = tmp_path / "captions.json"
-        captions_file.write_text(json.dumps({"a" * 64: "Unrelated caption."}), encoding="utf-8")
-        settings = Settings(
-            secret_key="test-secret-key", assistant_captions_file=str(captions_file)
-        )
+        track_files(tmp_path)
+        settings = _captions_settings(tmp_path, "A chunk of another corpus.")
         spec = CollectionSpec(
             name="docs_test_captions_all_missing",
-            chunker=ChunkerConfig(strategy="markdown_headers", size=500, overlap_pct=10),
-            context="captions",
+            chunker=ChunkerConfig(size=500, overlap_pct=10),
             wave=1,
         )
 
         # WHEN / THEN
         with pytest.raises(ValueError, match="1 of 1 chunks"):
+            await build_collection(spec, settings, repo_root=tmp_path)
+
+
+class TestBuildCollectionNeedsACaptionsFile:
+    """A build without a captions file fails before any corpus work."""
+
+    @pytest.mark.asyncio
+    async def test_an_unset_captions_file_raises_before_load_corpus(self, tmp_path, monkeypatch):
+        """
+        GIVEN settings with no assistant_captions_file configured
+        WHEN build_collection runs
+        THEN it raises naming ASSISTANT_CAPTIONS_FILE before load_corpus is ever called
+        """
+
+        # GIVEN
+        def _fail_if_called(*args, **kwargs):
+            pytest.fail("load_corpus must not run without a captions file")
+
+        monkeypatch.setattr("api.assistant.rag.pipeline.load_corpus", _fail_if_called)
+        settings = Settings(secret_key="test-secret-key")
+        spec = CollectionSpec(
+            name="docs_test_no_captions",
+            chunker=ChunkerConfig(size=500, overlap_pct=10),
+            wave=1,
+        )
+
+        # WHEN / THEN
+        with pytest.raises(ValueError, match="ASSISTANT_CAPTIONS_FILE"):
             await build_collection(spec, settings, repo_root=tmp_path)
 
 
@@ -165,11 +196,10 @@ class TestBuildCollectionValidatesTheNameBeforeAnyWork:
             pytest.fail("load_corpus must not run once spec.name fails to stage")
 
         monkeypatch.setattr("api.assistant.rag.pipeline.load_corpus", _fail_if_called)
-        settings = Settings(secret_key="test-secret-key")
+        settings = _captions_settings(tmp_path, "Unused.")
         spec = CollectionSpec(
             name="a" * 56,
-            chunker=ChunkerConfig(strategy="markdown_headers", size=500, overlap_pct=10),
-            context="none",
+            chunker=ChunkerConfig(size=500, overlap_pct=10),
             wave=1,
         )
 

@@ -184,30 +184,6 @@ function applyFailure(
   return { ...m, status: "error", error: toError(error) };
 }
 
-function patchMessage(
-  messages: AssistantMessage[],
-  id: string,
-  patch: (m: AssistantMessage) => AssistantMessage
-): AssistantMessage[] {
-  return messages.map((m) => (m.id === id ? patch(m) : m));
-}
-
-function markFailed(m: AssistantMessage): AssistantMessage {
-  return { ...m, status: "error" };
-}
-
-// A retried turn is asked again, so its earlier copy of the question is marked failed, as
-// a refused one is. Only the last turn is looked at, since the panel offers a retry on the
-// last answer alone. Nothing reads the mark today: historyWindow already drops a question
-// whose answer is not done, so it only keeps the stored status of the two copies apart.
-function failRetriedQuestion(messages: AssistantMessage[], text: string): AssistantMessage[] {
-  const answer = messages[messages.length - 1];
-  const question = messages[messages.length - 2];
-  const failed = answer?.status === "error" || answer?.status === "cut";
-  if (!failed || question?.role !== "user" || question.content !== text) return messages;
-  return patchMessage(messages, question.id, markFailed);
-}
-
 // What the stream has produced so far; the caller reads it after a failure to tell
 // a refusal (nothing was said) from a cut answer.
 interface StreamProgress {
@@ -243,7 +219,7 @@ function patchThread(
   if (!thread.messages.some((m) => m.id === id)) return thread;
   return {
     ...thread,
-    messages: patchMessage(thread.messages, id, patch),
+    messages: thread.messages.map((m) => (m.id === id ? patch(m) : m)),
     writes: thread.writes + (settles ? 1 : 0),
   };
 }
@@ -263,7 +239,16 @@ export function useAssistantChat({
     generation: generationOf(storageKey),
     writes: 0,
   }));
-  const [draft, setDraft] = useState("");
+  // What is typed and not sent yet, by conversation. A question typed about a project never shows up in
+  // another conversation, where it would be sent as one of its own.
+  const [drafts, setDrafts] = useState<Readonly<Record<string, string>>>({});
+  const draft = drafts[storageKey] ?? "";
+  const updateDraft = useCallback(
+    (update: (draft: string) => string) =>
+      setDrafts((prev) => ({ ...prev, [storageKey]: update(prev[storageKey] ?? "") })),
+    [storageKey]
+  );
+  const setDraft = useCallback((text: string) => updateDraft(() => text), [updateDraft]);
   const [now, setNow] = useState(0);
   const abortRef = useRef<AbortController | null>(null);
   const savedRef = useRef({ key: storageKey, writes: 0 });
@@ -285,8 +270,9 @@ export function useAssistantChat({
 
   const pendingMessage = messages.find((m) => m.status === "pending");
   const isPending = pendingMessage !== undefined;
-  const startedAt = pendingMessage?.createdAt ?? null;
-  const pendingSeconds = startedAt === null ? 0 : Math.max(0, Math.floor((now - startedAt) / 1000));
+  const pendingSeconds = pendingMessage
+    ? Math.max(0, Math.floor((now - pendingMessage.createdAt) / 1000))
+    : 0;
 
   // Stored after a turn is appended (the answer still empty), settles or is cleared,
   // never on mount and never while tokens are arriving: a stream of any length
@@ -316,9 +302,9 @@ export function useAssistantChat({
 
   // Sends `text` as a new turn: the draft's text for a send, or the question of a
   // failed turn for a retry.
-  const send = useCallback(async (text: string, retried = false) => {
+  const send = useCallback(async (text: string) => {
     if (!text || abortRef.current) return;
-    const earlier = retried ? failRetriedQuestion(current.messages, text) : current.messages;
+    const earlier = current.messages;
 
     const startedAtMs = Date.now();
     const pendingId = crypto.randomUUID();
@@ -348,16 +334,8 @@ export function useAssistantChat({
       patchAnswer(patch, true);
 
     // Nothing was answered, so the question goes back into the box, unless the
-    // user has already started typing another one. The question is marked as failed too.
-    const restoreDraft = () => {
-      setDraft((d) => d || text);
-      // No write is asked for: this always runs in the same tick as the settle that
-      // does, so one render carries both changes into storage.
-      setThread((prev) => ({
-        ...prev,
-        messages: patchMessage(prev.messages, userMessage.id, markFailed),
-      }));
-    };
+    // user has already started typing another one.
+    const restoreDraft = () => updateDraft((d) => (d.trim() ? d : text));
     const progress: StreamProgress = { finished: false, hasContent: false };
 
     const controller = new AbortController();
@@ -369,7 +347,7 @@ export function useAssistantChat({
     });
     // A retried question was put back into the box by the failure; one the user has
     // replaced with something else stays.
-    setDraft((d) => (d.trim() === text ? "" : d));
+    updateDraft((d) => (d.trim() === text ? "" : d));
     setNow(startedAtMs);
 
     try {
@@ -391,11 +369,9 @@ export function useAssistantChat({
     } finally {
       if (abortRef.current === controller) abortRef.current = null;
     }
-  }, [current, projectId]);
+  }, [current, projectId, updateDraft]);
 
   const sendMessage = useCallback(() => send(draft.trim()), [send, draft]);
-  const retry = useCallback((text: string) => send(text, true), [send]);
-
   const cancel = useCallback(() => {
     abortRef.current?.abort();
   }, []);
@@ -406,6 +382,15 @@ export function useAssistantChat({
     setThread((prev) => ({ ...prev, messages: [], writes: prev.writes + 1 }));
   }, []);
 
+  // For a person who chooses to ask the same question without the project.
+  const takeDraftToGeneral = useCallback(() => {
+    const generalKey = storageKeyFor(userId, null);
+    setDrafts((prev) => {
+      const text = prev[storageKey]?.trim();
+      return text ? { ...prev, [storageKey]: "", [generalKey]: text } : prev;
+    });
+  }, [userId, storageKey]);
+
   const sentIndexes = historyWindow(messages);
   const historyWindowStart = sentIndexes.length > 0 ? sentIndexes[0] : -1;
 
@@ -413,13 +398,13 @@ export function useAssistantChat({
     messages,
     draft,
     setDraft,
+    takeDraftToGeneral,
     sendMessage,
-    retry,
+    retry: send,
     cancel,
     clear,
     isPending,
     pendingSeconds,
-    startedAt,
     historyWindowStart,
   };
 }

@@ -7,16 +7,20 @@ would eventually say about it. The answer evaluation adds the answer-quality hal
 (fact/citation grading, LangSmith experiments) on top of a running assistant.
 
     uv run python scripts/assistant/eval_retrieval.py \\
-        --collection docs_markdown_headers_500_o10_captions_bge_m3 \\
-        --mode hybrid --query-transform translate_en
+        --collection docs_markdown_headers_500_o10_captions_bge_m3
 
-The flags default to dense search with no transform, so the assistant's own default
-(hybrid search with the question translated to English, except a question that already
-looks English, which is searched as it is) has to be asked for, as above.
+This command measures the assistant's own search (``retrieval_config``). The flags
+--k, --candidates and --word-weight try another one; each replaces only what it names.
 
-Needs the "assistant" extra and a running embedding llama-server. --rerank also needs
-the reranker llama-server, and a query transform needs the chat llama-server.
-scripts/assistant/run-llama-servers.sh starts the model servers.
+The model gets the first k passages of a search. hit@5 and nDCG@5 look at the first five
+of the same merged list: each question is searched once, and each ranking gives the merge
+as many passages as in the measured search (candidates), so the first k are the ones the
+model gets. MRR is over the same list. The list can be shorter than five with --candidates
+below five.
+
+Needs the "assistant" extra, a running embedding llama-server and, for the query
+translation, the chat llama-server. scripts/assistant/run-llama-servers.sh starts the
+model servers.
 """
 
 from __future__ import annotations
@@ -25,20 +29,24 @@ import argparse
 import asyncio
 import json
 import math
+from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-import psycopg
-from psycopg.errors import UndefinedTable
-
 from api.assistant.errors import MissingFileError, SetupError
 from api.assistant.rag.corpus import build_manifest
-from api.assistant.rag.models import LlamaServerReranker, make_chat_model, make_embeddings
-from api.assistant.rag.retrieval import DocsRetriever, RetrievalConfig, RetrievedChunk
-from api.assistant.rag.store import make_engine, open_store
-from api.config import get_settings
-from api.error_hooks import install_process_hooks
+from api.assistant.rag.models import make_chat_model, make_embeddings
+from api.assistant.rag.retrieval import (
+    DocsRetriever,
+    RetrievalConfig,
+    RetrievedChunk,
+    retrieval_config,
+)
+from api.assistant.rag.store import collection_versions, make_engine, open_store
+from api.config import Settings, get_settings
+from api.observability.error_hooks import install_process_hooks
+from scripts.assistant.eval_rows import JsonLineError, read_jsonl
 
 
 def _title_to_path(repo_root: Path) -> dict[str, str]:
@@ -78,19 +86,13 @@ def _load_golden_set(path: Path) -> list[dict[str, Any]]:
         the number of the line only.
     """
     try:
-        lines = path.read_text(encoding="utf-8").splitlines()
+        return [entry for _, entry in read_jsonl(path)]
     except FileNotFoundError:
         raise MissingFileError(f"golden set not found: {path}") from None
     except IsADirectoryError:
         raise SetupError(f"golden set is a folder, not a file: {path}") from None
-    entries = []
-    for number, line in enumerate(lines, start=1):
-        if line.strip():
-            try:
-                entries.append(json.loads(line))
-            except json.JSONDecodeError:
-                raise SetupError(f"line {number} of {path} is not valid JSON") from None
-    return entries
+    except JsonLineError as exc:
+        raise SetupError(str(exc)) from None
 
 
 def _dcg(relevances: list[int]) -> float:
@@ -187,40 +189,12 @@ async def _evaluate(
     }
 
 
-async def _fetch_collection_row(
-    vector_db_url: str, name: str
-) -> tuple[str | None, str | None] | None:
-    """Read one collection's app/corpus version from the assistant_collections registry.
-
-    Uses its own connection, the same pattern pipeline.py's _publish_collection uses,
-    rather than the langchain PGEngine pool: assistant_collections is a plain table the
-    ingest pipeline manages directly, outside langchain-postgres.
-
-    :param vector_db_url: Settings.assistant_vector_db_url.
-    :param name: The collection's table name (assistant_collections.name).
-    :return: (app_version, corpus_version) for that collection, or None when there is
-        no registry row for it - either the table has never been created (nothing has
-        been ingested anywhere yet), or this particular collection was never recorded.
-    """
-    dsn = vector_db_url.replace("postgresql+psycopg://", "postgresql://")
-    async with await psycopg.AsyncConnection.connect(dsn) as conn:
-        try:
-            cursor = await conn.execute(
-                "SELECT app_version, corpus_version FROM assistant_collections WHERE name = %s",
-                (name,),
-            )
-        except UndefinedTable:
-            return None
-        row = await cursor.fetchone()
-    return (row[0], row[1]) if row is not None else None
-
-
 def _require_collection_versions(
     row: tuple[str | None, str | None] | None, name: str
 ) -> tuple[str | None, str | None]:
     """Fail loudly on a missing registry row, instead of writing an untraceable report.
 
-    :param row: _fetch_collection_row()'s result.
+    :param row: collection_versions()'s result.
     :param name: The collection name, for the error message.
     :return: row, unwrapped.
     :raises SetupError: If row is None - a report with no app_version or corpus_version
@@ -242,10 +216,11 @@ def _finalize_report(
     app_version: str | None,
     corpus_version: str | None,
     config: RetrievalConfig,
+    query_model: str,
 ) -> dict[str, Any]:
     """Attach the collection, its registry versions, and the retrieval settings used.
 
-    Kept pure and separate from _fetch_collection_row, so the report shape (what every
+    Kept pure and separate from the registry read, so the report shape (what every
     measured number must carry, per the plan's global constraint) is unit-testable
     without a database connection. Recording the retrieval settings next to the
     versions lets two reports of the same collection, measured under different
@@ -256,34 +231,54 @@ def _finalize_report(
     :param app_version: assistant_collections.app_version for this collection.
     :param corpus_version: assistant_collections.corpus_version for this collection.
     :param config: The retrieval settings this run measured.
-    :return: A new dict: metrics plus "collection", "app_version", "corpus_version",
-        "mode", "rerank", "query_transform", and "k".
+    :param query_model: The model that translates queries, recorded because it changes the
+        numbers.
+    :return: A new dict: metrics plus "collection", "app_version", "corpus_version", "k",
+        "candidates", "word_weight" and "query_model".
     """
     return {
         **metrics,
         "collection": collection,
         "app_version": app_version,
         "corpus_version": corpus_version,
-        "mode": config.mode,
-        "rerank": config.rerank,
-        "query_transform": config.query_transform,
         "k": config.k,
+        "candidates": config.candidates,
+        "word_weight": config.word_weight,
+        "query_model": query_model,
     }
 
 
-def _build_retrieval_config(args: argparse.Namespace) -> RetrievalConfig:
-    """Turn parsed CLI arguments into a RetrievalConfig.
+def _build_retrieval_config(args: argparse.Namespace, settings: Settings) -> RetrievalConfig:
+    """Start from the assistant's retrieval config and apply the flags that were given.
 
-    :param args: Parsed arguments (see _parse_args).
+    A given k takes the place of the setting, so the candidates follow it as they do in the
+    assistant's own search.
+
+    :param args: Parsed arguments (see _parse_args); None means the flag was not given.
+    :param settings: Application settings.
     :return: The retrieval config to evaluate.
     """
-    return RetrievalConfig(
-        mode=args.mode, k=args.k, rerank=args.rerank, query_transform=args.query_transform
-    )
+    named = ("k", "candidates", "word_weight")
+    flags = {name: getattr(args, name) for name in named if getattr(args, name) is not None}
+    if args.k is not None:
+        settings = settings.model_copy(update={"assistant_retrieval_k": args.k})
+    return replace(retrieval_config(settings), **flags)
+
+
+def _scoring_config(config: RetrievalConfig) -> RetrievalConfig:
+    """Return the config to search with, so one search gives both what is scored.
+
+    hit@5 and nDCG@5 need five passages. What the merge is given depends on candidates and
+    not on k, so the first config.k passages are the ones the assistant gets.
+
+    :param config: The measured config.
+    :return: config asking for at least five passages.
+    """
+    return replace(config, k=max(config.k, 5))
 
 
 def _positive_int(text: str) -> int:
-    """Parse a whole number of at least one, for --k.
+    """Parse a whole number of at least one, for --k and --candidates.
 
     k=0 would cut every result list to nothing and write a report in which each query
     reads as a miss, so the parser refuses it instead.
@@ -301,6 +296,22 @@ def _positive_int(text: str) -> int:
     return value
 
 
+def _positive_float(text: str) -> float:
+    """Parse a finite number above zero, for --word-weight.
+
+    :param text: The raw command-line value.
+    :return: The parsed number.
+    :raises argparse.ArgumentTypeError: If text is not a finite number above zero.
+    """
+    try:
+        value = float(text)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"{text!r} is not a number") from None
+    if not (math.isfinite(value) and value > 0):
+        raise argparse.ArgumentTypeError(f"{value} is not a finite number above 0")
+    return value
+
+
 def _parse_args() -> argparse.Namespace:
     """Parse CLI arguments for one retrieval eval run."""
     parser = argparse.ArgumentParser(description=__doc__)
@@ -311,23 +322,19 @@ def _parse_args() -> argparse.Namespace:
         help="Path to the golden set JSONL (default: scripts/assistant/golden_set.jsonl)",
     )
     parser.add_argument(
-        "--mode",
-        default="dense",
-        choices=["bm25", "dense", "hybrid"],
-        help="Retrieval mode to evaluate",
+        "--k",
+        type=_positive_int,
+        help="Number of chunks the model gets, at least 1 (default: the assistant's own)",
     )
     parser.add_argument(
-        "--rerank", action="store_true", help="Rerank candidates before truncating to k"
+        "--candidates",
+        type=_positive_int,
+        help="Passages each ranking gives to the merge, at least 1 (default: the assistant's own)",
     )
     parser.add_argument(
-        "--query-transform",
-        default="none",
-        choices=["none", "translate_en", "multi_query", "hyde"],
-        dest="query_transform",
-        help="Query transform to apply before retrieval",
-    )
-    parser.add_argument(
-        "--k", type=_positive_int, default=5, help="Number of chunks to return, at least 1"
+        "--word-weight",
+        type=_positive_float,
+        help="Weight of the word ranking against the meaning one (default: the assistant's own)",
     )
     return parser.parse_args()
 
@@ -347,37 +354,37 @@ async def _main() -> None:
     )
     entries = _load_golden_set(golden_set_path)
     title_to_path = _title_to_path(repo_root)
-    config = _build_retrieval_config(args)
-
     settings = get_settings()
+    config = _build_retrieval_config(args, settings)
     embeddings = make_embeddings(settings)
-    reranker = (
-        LlamaServerReranker(
-            base_url=settings.assistant_rerank_base_url,
-            model=settings.assistant_rerank_model,
-            timeout=settings.assistant_llm_timeout_seconds,
-        )
-        if config.rerank
-        else None
-    )
-    llm = make_chat_model(settings) if config.query_transform != "none" else None
+    llm = make_chat_model(settings)
     engine = make_engine(settings.assistant_vector_db_url)
     try:
         store = open_store(engine, table=args.collection, embeddings=embeddings)
-        row = await _fetch_collection_row(settings.assistant_vector_db_url, args.collection)
+        row = await asyncio.to_thread(
+            collection_versions, settings.assistant_vector_db_url, args.collection
+        )
         app_version, corpus_version = _require_collection_versions(row, args.collection)
-        retriever = DocsRetriever(store=store, config=config, reranker=reranker, llm=llm)
+        retriever = DocsRetriever(store=store, config=_scoring_config(config), llm=llm)
         metrics = await _evaluate(entries, retriever, title_to_path)
     finally:
         await engine.close()
 
-    report = _finalize_report(metrics, args.collection, app_version, corpus_version, config)
+    report = _finalize_report(
+        metrics,
+        args.collection,
+        app_version,
+        corpus_version,
+        config,
+        settings.assistant_llm_model,
+    )
     report["generated_at"] = datetime.now(UTC).isoformat()
     out_dir = repo_root / "supplementary" / "assistant-eval"
     out_dir.mkdir(parents=True, exist_ok=True)
     out_path = out_dir / f"{args.collection}-{report['generated_at'].replace(':', '-')}.json"
     out_path.write_text(json.dumps(report, indent=2), encoding="utf-8")
 
+    print(f"k={report['k']} candidates={report['candidates']} word_weight={report['word_weight']}")
     print(
         f"hit@1={report['hit_at_1']:.2f} hit@3={report['hit_at_3']:.2f} "
         f"hit@5={report['hit_at_5']:.2f} MRR={report['mrr']:.2f} nDCG@5={report['ndcg_at_5']:.2f}"

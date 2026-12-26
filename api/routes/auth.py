@@ -90,6 +90,7 @@ from api.openapi_responses import (
     Refusal,
     refusals,
 )
+from api.routes.releasing_route import ReleasingRoute
 from api.schemas.auth import (
     ForgotPasswordRequest,
     LoginResponse,
@@ -111,8 +112,14 @@ from api.services.example_project_service import ExampleProjectService
 from api.services.password_reset_service import PasswordResetService
 from api.services.registration_service import RegistrationService
 from api.services.user_service import UserService
+from api.store_threads import run_in_store_thread
 
-router = APIRouter(prefix="/api/v1/auth", tags=["auth"], responses=refusals(RATE_LIMITED))
+router = APIRouter(
+    prefix="/api/v1/auth",
+    tags=["auth"],
+    responses=refusals(RATE_LIMITED),
+    route_class=ReleasingRoute,
+)
 
 logger = logging.getLogger("api.route.auth")
 
@@ -301,7 +308,7 @@ async def register(
     # suppressed would then fall into the elif and be mailed a notice instead, which is
     # both the wrong message and a second charge against the same budget.
     if result.user is not None:
-        if _may_mail(throttle, data.email, created=result.created):
+        if await run_in_store_thread(_may_mail, throttle, data.email, created=result.created):
             verify_url = await _run_and_release(
                 verification,
                 verification.create_verification_url,
@@ -314,7 +321,7 @@ async def register(
                 ),
                 "verification_email_failed",
             )
-    elif throttle.allow(data.email):
+    elif await run_in_store_thread(throttle.allow, data.email):
         # A static reset link, never a minted token: an unauthenticated registration
         # attempt must not be able to mail anyone a working password-reset link.
         frontend = get_settings().frontend_base_url
@@ -624,7 +631,7 @@ async def resend_verification(
     # else's address here, and a spent budget silently suppresses the mail a genuine
     # signup depends on.
     pending = await _run_and_release(service, service.find_unverified_account, data.email)
-    if pending is not None and throttle.allow(data.email):
+    if pending is not None and await run_in_store_thread(throttle.allow, data.email):
         verify_url = await _run_and_release(
             service, service.create_resend_url, pending, hashed_password
         )
@@ -773,7 +780,7 @@ async def forgot_password(
     # Cap reset emails per address (a hashed key) so a known inbox cannot be flooded by
     # rotating IPs past the per-IP limiter. The response is unchanged whether or not a
     # send happens, preserving the anti-enumeration guarantee.
-    if throttle.allow(data.email):
+    if await run_in_store_thread(throttle.allow, data.email):
         # It can wait for another transaction of the account, so it runs off the event loop.
         reset_url = await _run_and_release(service, service.create_reset_token, data.email)
         if reset_url is not None:

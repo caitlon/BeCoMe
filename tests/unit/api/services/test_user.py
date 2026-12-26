@@ -8,13 +8,13 @@ import pytest
 from sqlalchemy.dialects import postgresql
 from sqlalchemy.exc import OperationalError
 
+from api.auth.password import hash_password, verify_password
 from api.db.models import User
 from api.exceptions import (
     CurrentPasswordIncorrectError,
     InvalidCredentialsError,
     UserExistsError,
 )
-from api.services.calculation_service import CalculationService
 from api.services.user_service import PhotoKeyUnconfirmedError, UserService
 
 
@@ -326,9 +326,10 @@ class TestUserServiceReplacePhotoKey:
         assert [c[0] for c in mock_session.method_calls if c[0] in writes] == writes
 
     @pytest.mark.parametrize(
-        ("expected_key", "replaced_key"), [("old.jpg", "old.jpg"), ("other.jpg", None)]
+        ("expected_keys", "replaced_key"),
+        [(["other.jpg", "old.jpg"], "old.jpg"), (["other.jpg"], None), ([], None)],
     )
-    def test_with_an_expected_key_replaces_that_photo_only(self, expected_key, replaced_key):
+    def test_with_expected_keys_replaces_those_photos_only(self, expected_keys, replaced_key):
         """A row that holds another key by now is left alone."""
         # GIVEN
         user = _account("old.jpg")
@@ -337,7 +338,7 @@ class TestUserServiceReplacePhotoKey:
 
         # WHEN
         replaced = UserService(mock_session).replace_photo_key(
-            user.id, "new.jpg", expected_key=expected_key
+            user.id, "new.jpg", expected_keys=expected_keys
         )
 
         # THEN
@@ -525,216 +526,52 @@ class TestUserServiceUpdateUser:
         assert result.assistant_objection is True
 
 
-class TestUserServiceChangePassword:
-    """Tests for UserService.change_password method."""
+class TestUserServiceVerifyCurrentPassword:
+    """Tests for UserService.verify_current_password method."""
 
-    def test_changes_password_successfully(self):
-        """Password is changed when current password is correct."""
+    def test_accepts_the_current_password_and_writes_nothing(self):
+        """The password of the stored hash passes without touching the session."""
         # GIVEN
-        user = User(
-            id=uuid4(),
-            email="password@example.com",
-            hashed_password="old_hash",
-            first_name="Test",
-        )
+        user = _account()
+        user.hashed_password = hash_password("OldPassword1!")
         mock_session = MagicMock()
-        service = UserService(mock_session)
 
         # WHEN
-        with (
-            patch("api.services.user_service.verify_password", return_value=True),
-            patch("api.services.user_service.hash_password", return_value="new_hash"),
-        ):
-            result = service.change_password(user, "current_pass", "new_pass")
+        UserService(mock_session).verify_current_password(user, "OldPassword1!")
 
         # THEN
-        assert result.hashed_password == "new_hash"
-        mock_session.add.assert_called_once_with(user)
-        mock_session.commit.assert_called_once()
-        mock_session.refresh.assert_called_once_with(user)
+        assert mock_session.mock_calls == []
 
-    def test_raises_error_on_wrong_current_password(self):
-        """CurrentPasswordIncorrectError is raised when the current password is wrong."""
+    def test_refuses_a_wrong_password_and_writes_nothing(self):
+        """CurrentPasswordIncorrectError is raised and the stored hash stays."""
         # GIVEN
-        user = User(
-            id=uuid4(),
-            email="password@example.com",
-            hashed_password="stored_hash",
-            first_name="Test",
-        )
+        user = _account()
+        user.hashed_password = stored = hash_password("OldPassword1!")
         mock_session = MagicMock()
-        service = UserService(mock_session)
-
-        # WHEN/THEN
-        with (
-            patch("api.services.user_service.verify_password", return_value=False),
-            pytest.raises(CurrentPasswordIncorrectError, match="Current password is incorrect"),
-        ):
-            service.change_password(user, "wrong_pass", "new_pass")
-
-    def test_new_password_is_hashed(self):
-        """New password is hashed before storing."""
-        # GIVEN
-        user = User(
-            id=uuid4(),
-            email="password@example.com",
-            hashed_password="old_hash",
-            first_name="Test",
-        )
-        mock_session = MagicMock()
-        service = UserService(mock_session)
-
-        # WHEN
-        with (
-            patch("api.services.user_service.verify_password", return_value=True),
-            patch("api.services.user_service.hash_password") as mock_hash,
-        ):
-            mock_hash.return_value = "new_hashed_value"
-            service.change_password(user, "current", "new_password")
-
-        # THEN
-        mock_hash.assert_called_once_with("new_password")
-
-
-class TestUserServiceDeleteUser:
-    """Tests for UserService.delete_user method."""
-
-    @pytest.mark.parametrize(
-        ("email", "first_name", "photo_url"),
-        [
-            ("delete@example.com", "Delete", None),
-            ("nophoto@example.com", "NoPhoto", None),
-            ("withphoto@example.com", "WithPhoto", "https://storage.example.com/photo.jpg"),
-        ],
-    )
-    def test_deletes_user_from_database(self, email, first_name, photo_url):
-        """User is deleted regardless of photo_url, and the locked row's key comes back."""
-        # GIVEN
-        user = User(
-            id=uuid4(),
-            email=email,
-            hashed_password="xxx",
-            first_name=first_name,
-            photo_url=photo_url,
-        )
-        mock_session = MagicMock()
-        mock_session.exec.return_value.first.return_value = user
-        service = UserService(mock_session)
-
-        # WHEN
-        photo_key = service.delete_user(user)
-
-        # THEN
-        assert photo_key == photo_url
-        assert _lock_of(mock_session) == "UPDATE"
-        mock_session.delete.assert_called_once_with(user)
-        mock_session.commit.assert_called_once()
-
-    def test_leaves_an_account_that_is_already_gone(self):
-        """A second deletion of one account writes nothing and raises nothing."""
-        # GIVEN
-        mock_session = MagicMock()
-        mock_session.exec.return_value.first.return_value = None
-
-        # WHEN
-        photo_key = UserService(mock_session).delete_user(_account())
-
-        # THEN
-        assert photo_key is None
-        mock_session.rollback.assert_called_once()
-        mock_session.delete.assert_not_called()
-        mock_session.commit.assert_not_called()
-
-    def test_recalculates_each_project_that_lost_an_opinion(self):
-        """Recalculates every project the user had an opinion in, in the same transaction."""
-        # GIVEN a user with opinions in three projects
-        user = User(id=uuid4(), email="gone@example.com", hashed_password="xxx", first_name="Gone")
-        project_ids = [uuid4(), uuid4(), uuid4()]
-        mock_session = MagicMock()
-        mock_session.exec.return_value.first.return_value = user
-        mock_session.exec.return_value.all.return_value = sorted(project_ids, reverse=True)
-        calculation_service = MagicMock(spec=CalculationService)
-        service = UserService(mock_session)
-
-        # WHEN
-        service.delete_user(user, calculation_service)
-
-        # THEN those projects are recalculated in id order (so concurrent deletions lock them
-        # in the same order) and one commit follows the deletion
-        assert [c.args[0] for c in calculation_service.stage_recalculation.call_args_list] == (
-            sorted(project_ids)
-        )
-        calculation_service.recalculate.assert_not_called()
-        mock_session.delete.assert_called_once_with(user)
-        mock_session.commit.assert_called_once()
-
-    def test_skips_a_project_deleted_before_it_could_be_locked(self):
-        """A vanished project is neither recalculated nor an obstacle to the account deletion."""
-        # GIVEN a user with opinions in two projects, one of which is gone at lock time
-        user = User(id=uuid4(), email="race@example.com", hashed_password="xxx", first_name="R")
-        kept, gone = sorted([uuid4(), uuid4()])
-        mock_session = MagicMock()
-        mock_session.exec.return_value.first.return_value = user
-        mock_session.exec.return_value.all.return_value = [kept, gone]
-        calculation_service = MagicMock(spec=CalculationService)
-        calculation_service.lock_project.side_effect = lambda project_id: project_id == kept
-        service = UserService(mock_session)
-
-        # WHEN
-        service.delete_user(user, calculation_service)
-
-        # THEN only the project that could be locked is recalculated, and the user is deleted
-        assert [c.args[0] for c in calculation_service.stage_recalculation.call_args_list] == [kept]
-        mock_session.delete.assert_called_once_with(user)
-        mock_session.commit.assert_called_once()
-
-    def test_recalculates_after_the_user_is_flushed_out(self):
-        """The cascade runs on flush, so recalculation must come after it and before commit."""
-        # GIVEN
-        user = User(id=uuid4(), email="order@example.com", hashed_password="xxx", first_name="O")
-        calls = MagicMock()
-        mock_session = calls.session
-        mock_session.exec.return_value.all.return_value = [uuid4()]
-        calculation_service = calls.calculation_service
-        service = UserService(mock_session)
-
-        # WHEN
-        service.delete_user(user, calculation_service)
-
-        # THEN
-        expected = [
-            "session.delete",
-            "session.flush",
-            "calculation_service.stage_recalculation",
-            "session.commit",
-        ]
-        assert [c[0] for c in calls.mock_calls if c[0] in expected] == expected
-
-    def test_failed_recalculation_commits_nothing(self):
-        """An error while recalculating propagates before the commit, so nothing persists."""
-        # GIVEN
-        user = User(id=uuid4(), email="fail@example.com", hashed_password="xxx", first_name="F")
-        mock_session = MagicMock()
-        mock_session.exec.return_value.all.return_value = [uuid4()]
-        calculation_service = MagicMock(spec=CalculationService)
-        calculation_service.stage_recalculation.side_effect = RuntimeError("boom")
         service = UserService(mock_session)
 
         # WHEN / THEN
-        with pytest.raises(RuntimeError, match="boom"):
-            service.delete_user(user, calculation_service)
-        mock_session.commit.assert_not_called()
+        with pytest.raises(CurrentPasswordIncorrectError, match="Current password is incorrect"):
+            service.verify_current_password(user, "WrongPassword1!")
+        assert user.hashed_password == stored
+        assert mock_session.mock_calls == []
 
-    def test_skips_the_opinion_lookup_without_a_calculation_service(self):
-        """Without a calculation service only the account's own row is queried."""
+
+class TestUserServiceSetPassword:
+    """Tests for UserService.set_password method."""
+
+    def test_stores_a_hash_of_the_new_password(self):
+        """The row gets a hash that verifies the new password, never the plain text."""
         # GIVEN
-        user = User(id=uuid4(), email="plain@example.com", hashed_password="xxx", first_name="P")
+        user = _account()
         mock_session = MagicMock()
-        service = UserService(mock_session)
 
         # WHEN
-        service.delete_user(user)
+        result = UserService(mock_session).set_password(user, "NewPassword1!")
 
         # THEN
-        mock_session.exec.assert_called_once()
+        assert result.hashed_password != "NewPassword1!"  # pragma: allowlist secret
+        assert verify_password("NewPassword1!", result.hashed_password)
+        mock_session.add.assert_called_once_with(user)
         mock_session.commit.assert_called_once()
+        mock_session.refresh.assert_called_once_with(user)

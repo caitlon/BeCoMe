@@ -14,7 +14,7 @@ import pytest
 import sentry_sdk
 from sqlalchemy import create_engine, text
 
-from api.sentry_filter import data_collection
+from api.observability.sentry_filter import data_collection
 from tests.shared.sentry_capture import KeepEnvelopes, app_sentry
 
 _PARAMETER = "parameter-sentinel-value"

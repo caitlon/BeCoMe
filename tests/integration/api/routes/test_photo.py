@@ -17,8 +17,11 @@ from sqlalchemy.exc import OperationalError
 from sqlalchemy.pool import QueuePool
 from sqlmodel import Session, select
 
+from api.auth.revocation_store import InMemoryRevocationStore
 from api.db.models import User
 from api.dependencies import get_storage_service
+from api.exceptions import AccountHasOwnedProjectsError
+from api.services.account_deletion_service import AccountDeletionService
 from api.services.storage import validation
 from api.services.storage.base import StorageService
 from api.services.storage.exceptions import (
@@ -32,6 +35,7 @@ from tests.integration.api.conftest import (
     app_session,
     auth_header,
     build_test_app,
+    create_project,
     delete_account,
     register_and_login,
 )
@@ -106,8 +110,14 @@ def _keep_in_memory(storage: MagicMock) -> dict[str, bytes]:
         body = objects.get(key)
         return None if body is None else StoredObject(BytesIO(body), "image/jpeg", len(body))
 
+    def clear(_user_id: UUID) -> list[str]:
+        keys = list(objects)
+        objects.clear()
+        return keys
+
     storage.upload.side_effect = upload
     storage.delete.side_effect = lambda key: objects.pop(key, None)
+    storage.delete_account.side_effect = clear
     storage.open.side_effect = read
     return objects
 
@@ -604,32 +614,16 @@ class TestPhotoUpload:
         client, mock_storage = client_on_file_database
         token = register_and_login(client, "gone-mid-upload@example.com")
         new_key = "profiles/test/deadbeef0002.jpg"
-        reached, released = threading.Event(), threading.Event()
-
-        def slow_upload(*_args: object) -> str:
-            reached.set()
-            assert released.wait(timeout=20), "the test never let the upload go on"
-            return new_key
-
-        mock_storage.upload.side_effect = slow_upload
+        mock_storage.upload.side_effect, reached, released = _paused_once(lambda *_: new_key)
 
         # WHEN the account is deleted before the bucket answers
-        with (
-            patch("api.routes.users.logger") as mock_logger,
-            ThreadPoolExecutor(max_workers=1) as pool,
-        ):
-            try:
-                upload = pool.submit(
-                    client.post,
-                    "/api/v1/users/me/photo",
-                    headers=auth_header(token),
-                    files={"file": ("photo.jpg", VALID_JPEG_BYTES, "image/jpeg")},
-                )
-                assert reached.wait(timeout=20), "the upload never reached storage"
-                deletion = delete_account(client, token)
-            finally:
-                released.set()
-            response = upload.result(timeout=20)
+        with patch("api.routes.users.logger") as mock_logger:
+            response, deletion = _while_held(
+                lambda: _upload(client, auth_header(token)),
+                reached,
+                released,
+                lambda: delete_account(client, token),
+            )
 
         # THEN
         assert deletion.status_code == 204
@@ -1149,16 +1143,16 @@ class TestAccountDeletionRemovesPhoto:
         self, client_on_file_database, had_photo
     ):
         """A photo that reaches the row while the account is being erased is erased too."""
-        # GIVEN a deletion that waits just before it removes the row
+        # GIVEN a deletion that waits between clearing the bucket and its database work
         client, mock_storage = client_on_file_database
         objects = _keep_in_memory(mock_storage)
         token = register_and_login(client, "upload-during-erasure@example.com")
         if had_photo:
             _upload(client, auth_header(token))
-        paused, reached, released = _paused_once(UserService.delete_user)
+        paused, reached, released = _paused_once(AccountDeletionService.delete)
 
         # WHEN an upload commits meanwhile
-        with patch.object(UserService, "delete_user", paused):
+        with patch.object(AccountDeletionService, "delete", paused):
             deletion, upload = _while_held(
                 lambda: delete_account(client, token),
                 reached,
@@ -1170,6 +1164,115 @@ class TestAccountDeletionRemovesPhoto:
         assert upload.status_code == 200
         assert deletion.status_code == 204
         assert objects == {}
+
+    def test_a_refused_deletion_leaves_the_photo_in_the_bucket(self, client_with_bucket):
+        """A request the check before the bucket refuses removes nothing from storage."""
+        # GIVEN an account with a photo and a project that needs a disposition
+        client, bucket = client_with_bucket
+        token = register_and_login(client, "refused-erasure@example.com")
+        url = _upload(client, auth_header(token)).json()["photo_url"]
+        create_project(client, token, "Owned")
+        objects = dict(bucket.objects)
+
+        # WHEN
+        response = delete_account(client, token)
+
+        # THEN
+        assert response.status_code == 409
+        assert bucket.objects == objects
+        assert client.get(urlsplit(url).path).status_code == 200
+
+    @pytest.mark.parametrize("uploads_meanwhile", [False, True])
+    def test_a_late_refusal_leaves_the_profile_without_the_removed_photo(
+        self, client_on_file_database, uploads_meanwhile
+    ):
+        """Only the removed photo leaves the account: one uploaded after the clean-up stays."""
+        # GIVEN an account whose profile, with a photo, is cached
+        client, mock_storage = client_on_file_database
+        objects = _keep_in_memory(mock_storage)
+        token = register_and_login(client, "late-refusal@example.com")
+        _upload(client, auth_header(token))
+        assert client.get("/api/v1/users/me", headers=auth_header(token)).json()["photo_url"]
+        paused, reached, released = _paused_once(AccountDeletionService.delete)
+
+        def meanwhile():
+            # A project the dispositions do not name: the transaction refuses.
+            create_project(client, token, "Late")
+            if uploads_meanwhile:
+                return _upload(client, auth_header(token), NEW_JPEG_BYTES)
+            return None
+
+        # WHEN the refusal comes after the bucket was cleared
+        with patch.object(AccountDeletionService, "delete", paused):
+            deletion, upload = _while_held(
+                lambda: delete_account(client, token), reached, released, meanwhile
+            )
+
+        # THEN
+        assert deletion.status_code == 409
+        profile = client.get("/api/v1/users/me", headers=auth_header(token)).json()
+        if upload is None:
+            assert (profile["photo_url"], objects) == (None, {})
+        else:
+            assert profile["photo_url"] == upload.json()["photo_url"]
+            assert list(objects.values()) != []
+            assert client.get(urlsplit(profile["photo_url"]).path).status_code == 200
+
+    @pytest.mark.parametrize("had_photo", [False, True])
+    def test_a_photo_uploaded_before_the_clean_up_leaves_a_refused_account_too(
+        self, client_on_file_database, had_photo
+    ):
+        """The bucket gives up a photo the request did not know of, and so does the account."""
+        # GIVEN a deletion that waits before its first check, and is refused in the end
+        client, mock_storage = client_on_file_database
+        objects = _keep_in_memory(mock_storage)
+        token = register_and_login(client, "early-upload@example.com")
+        if had_photo:
+            _upload(client, auth_header(token))
+        paused, reached, released = _paused_once(AccountDeletionService.check_dispositions)
+        refusal = AccountHasOwnedProjectsError("late")
+
+        # WHEN an upload commits while it waits
+        with (
+            patch.object(AccountDeletionService, "check_dispositions", paused),
+            patch.object(AccountDeletionService, "delete", side_effect=refusal),
+        ):
+            deletion, upload = _while_held(
+                lambda: delete_account(client, token),
+                reached,
+                released,
+                lambda: _upload(client, auth_header(token), NEW_JPEG_BYTES),
+            )
+
+        # THEN
+        assert (deletion.status_code, upload.status_code) == (409, 200)
+        profile = client.get("/api/v1/users/me", headers=auth_header(token)).json()
+        assert (profile["photo_url"], objects) == (None, {})
+
+    @pytest.mark.parametrize(("written", "status_code"), [(True, 204), (False, 500)])
+    def test_a_deletion_whose_commit_raises_is_settled_by_the_row(
+        self, client_with_mock_storage, written, status_code
+    ):
+        """An account that is gone has its tokens revoked, one that is there keeps them."""
+        # GIVEN an account, and a commit that loses the connection
+        client, mock_storage = client_with_mock_storage
+        _keep_in_memory(mock_storage)
+        email = "deletion-commit-raises@example.com"
+        token = register_and_login(client, email)
+
+        # WHEN
+        with (
+            patch.object(Session, "commit", _lost_commit(written)),
+            patch.object(InMemoryRevocationStore, "set_user_valid_after") as revoke,
+        ):
+            quiet = TestClient(client.app, raise_server_exceptions=False)
+            response = delete_account(quiet, token)
+
+        # THEN
+        assert response.status_code == status_code
+        assert revoke.called == written
+        profile = client.get("/api/v1/users/me", headers=auth_header(token))
+        assert profile.status_code == (401 if written else 200)
 
     def test_delete_account_without_photo_still_asks_storage(self, client_with_mock_storage):
         """A row without a photo does not say that storage holds nothing for the account."""

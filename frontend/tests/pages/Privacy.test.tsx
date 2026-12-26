@@ -62,12 +62,14 @@ describe('Privacy', () => {
     );
   });
 
-  it('states the three cookies by name, with the lifetimes the API sets', () => {
+  it('states the cookies by name, with the lifetimes the API and the app set', () => {
     render(<Privacy />);
 
     expect(screen.getByText(/__Host-access_token .* It lasts 15 minutes\./)).toBeInTheDocument();
     expect(screen.getByText(/__Secure-refresh_token .* It lasts 7 days/)).toBeInTheDocument();
     expect(screen.getByText(/__Host-csrf_token protects forms/)).toBeInTheDocument();
+    // src/i18n/index.ts sets no Max-Age.
+    expect(screen.getByText(/become_language holds that language.* It lasts until the browser session ends/)).toBeInTheDocument();
   });
 
   it('gives the one-time link lifetimes the config sets', () => {
@@ -179,6 +181,7 @@ describe.each([
     transfer: 'Chapter V',
     assistantModel: 'OVHcloud AI Endpoints', assistantTraces: 'LangSmith',
     assistantRetention: 'deleted after 14 days',
+    projectTurns: 'While the panel is set to a project, nothing is recorded in LangSmith',
     historyCap: 'last 20 messages',
     langsmith: 'by LangSmith for 14 days',
   }],
@@ -190,6 +193,7 @@ describe.each([
     transfer: 'kapitoly V',
     assistantModel: 'OVHcloud AI Endpoints', assistantTraces: 'LangSmith',
     assistantRetention: 'po 14 dnech se mažou',
+    projectTurns: 'Když je panel nastaven na projekt, do LangSmith se nezaznamená nic',
     historyCap: '20 posledních zpráv',
     langsmith: 'uchovává LangSmith 14 dní',
   }],
@@ -213,8 +217,8 @@ describe.each([
     expect(JSON.stringify(bundle.assistant.items)).toContain(quoted);
   });
 
-  it('names the three cookies', () => {
-    for (const cookie of ['__Host-access_token', '__Secure-refresh_token', '__Host-csrf_token']) {
+  it('names the four cookies', () => {
+    for (const cookie of ['__Host-access_token', '__Secure-refresh_token', '__Host-csrf_token', 'become_language']) {
       expect(prose).toContain(cookie);
     }
   });

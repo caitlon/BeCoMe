@@ -854,6 +854,33 @@ class TestGetResult:
         # THEN the level comes from the server, not from whoever renders it
         assert response.json()["agreement_level"] == "high"
 
+    def test_the_readings_follow_the_stored_numbers(self, client):
+        """The level is read from Δmax and the verdict from the compromise.
+
+        Opinions of 10, 10 and 100 put the mean at 40, the median at 10 and the compromise
+        at 25, with a Δmax of 15. Each of the three would be read as another verdict.
+        """
+        # GIVEN three opinions, one of them far from the other two
+        admin_token = register_and_login(client, "admin@example.com")
+        project = create_project(client, admin_token)
+        expert1_token, _ = join_project(client, admin_token, project["id"], "expert1@example.com")
+        expert2_token, _ = join_project(client, admin_token, project["id"], "expert2@example.com")
+        submit_opinion(client, admin_token, project["id"], 10.0, 10.0, 10.0)
+        submit_opinion(client, expert1_token, project["id"], 10.0, 10.0, 10.0)
+        submit_opinion(client, expert2_token, project["id"], 100.0, 100.0, 100.0)
+
+        # WHEN the result is read
+        response = client.get(
+            f"/api/v1/projects/{project['id']}/result",
+            headers=auth_header(admin_token),
+        )
+
+        # THEN both readings belong to these numbers
+        data = response.json()
+        assert data["max_error"] == pytest.approx(15.0)
+        assert data["agreement_level"] == "low"
+        assert data["likert_value"] == 25
+
     def test_skips_likert_for_custom_scale(self, client):
         """Skips Likert for non 0-100 scale."""
         # GIVEN

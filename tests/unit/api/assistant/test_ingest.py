@@ -18,19 +18,18 @@ class TestBuildSpec:
 
     def test_builds_a_collection_spec_from_parsed_arguments(self):
         """
-        GIVEN parsed arguments for a dense, markdown_headers collection
+        GIVEN parsed arguments for a dense collection
         WHEN _build_spec converts them
         THEN the resulting CollectionSpec carries every field correctly
         """
         # GIVEN
         args = argparse.Namespace(
             name="docs_default",
-            strategy="markdown_headers",
             size=500,
             overlap_pct=10,
-            context="none",
             wave=1,
             accept_flagged=["a" * 64],
+            allow_shrink=False,
         )
 
         # WHEN
@@ -39,42 +38,14 @@ class TestBuildSpec:
         # THEN
         assert spec == CollectionSpec(
             name="docs_default",
-            chunker=ChunkerConfig(strategy="markdown_headers", size=500, overlap_pct=10),
-            context="none",
+            chunker=ChunkerConfig(size=500, overlap_pct=10),
             wave=1,
             accepted_flagged=frozenset({"a" * 64}),
         )
 
 
 class TestParseArgs:
-    """_parse_args accepts every documented --context mode, "captions" included."""
-
-    def test_context_captions_is_parsed_and_reaches_the_collection_spec(self, monkeypatch):
-        """
-        GIVEN CLI arguments naming --context captions
-        WHEN _parse_args parses them and _build_spec converts the result
-        THEN the resulting CollectionSpec carries context="captions"
-        """
-        # GIVEN
-        monkeypatch.setattr(
-            sys,
-            "argv",
-            [
-                "ingest.py",
-                "--name",
-                "docs_default",
-                "--strategy",
-                "markdown_headers",
-                "--context",
-                "captions",
-            ],
-        )
-
-        # WHEN
-        spec = ingest._build_spec(ingest._parse_args())
-
-        # THEN
-        assert spec.context == "captions"
+    """_parse_args turns the command line into the fields of a collection spec."""
 
     def test_accept_flagged_is_repeatable_and_reaches_the_collection_spec(self, monkeypatch):
         """
@@ -83,7 +54,7 @@ class TestParseArgs:
         THEN the spec carries each key once, and none by default
         """
         # GIVEN
-        base = ["ingest.py", "--name", "docs_default", "--strategy", "fixed"]
+        base = ["ingest.py", "--name", "docs_default"]
         monkeypatch.setattr(
             sys, "argv", [*base, "--accept-flagged", "k1", "--accept-flagged", "k2"]
         )
@@ -111,8 +82,6 @@ class TestParseArgs:
                 "ingest.py",
                 "--name",
                 "docs_x",
-                "--strategy",
-                "fixed",
                 "--accept-flagged",
                 " AB12Cd ",
             ],
@@ -123,6 +92,25 @@ class TestParseArgs:
 
         # THEN
         assert accepted == frozenset({"ab12cd"})
+
+    def test_allow_shrink_reaches_the_collection_spec_and_is_off_by_default(self, monkeypatch):
+        """
+        GIVEN CLI arguments with and without --allow-shrink
+        WHEN _parse_args parses them and _build_spec converts the result
+        THEN the spec allows a shrink only when the flag was given
+        """
+        # GIVEN
+        base = ["ingest.py", "--name", "docs_default"]
+        monkeypatch.setattr(sys, "argv", [*base, "--allow-shrink"])
+
+        # WHEN
+        allowed = ingest._build_spec(ingest._parse_args()).allow_shrink
+        monkeypatch.setattr(sys, "argv", base)
+        by_default = ingest._build_spec(ingest._parse_args()).allow_shrink
+
+        # THEN
+        assert allowed is True
+        assert by_default is False
 
 
 class TestMain:
@@ -148,7 +136,7 @@ class TestMain:
             return report
 
         monkeypatch.setattr(ingest, "build_collection", _fake_build)
-        monkeypatch.setattr(sys, "argv", ["ingest.py", "--name", "docs_x", "--strategy", "fixed"])
+        monkeypatch.setattr(sys, "argv", ["ingest.py", "--name", "docs_x"])
 
         # WHEN
         returned = await ingest._main()
@@ -180,7 +168,7 @@ class TestMain:
             return report
 
         monkeypatch.setattr(ingest, "build_collection", _fake_build)
-        monkeypatch.setattr(sys, "argv", ["ingest.py", "--name", "docs_x", "--strategy", "fixed"])
+        monkeypatch.setattr(sys, "argv", ["ingest.py", "--name", "docs_x"])
 
         # WHEN
         await ingest._main()
@@ -202,7 +190,7 @@ class TestMain:
             return BuildReport(chunk_count=3, flagged=[])
 
         monkeypatch.setattr(ingest, "build_collection", _fake_build)
-        monkeypatch.setattr(sys, "argv", ["ingest.py", "--name", "docs_x", "--strategy", "fixed"])
+        monkeypatch.setattr(sys, "argv", ["ingest.py", "--name", "docs_x"])
 
         # WHEN
         await ingest._main()
@@ -228,7 +216,7 @@ class TestMain:
             raise FlaggedChunksError([public, private], [private])
 
         monkeypatch.setattr(ingest, "build_collection", _fake_build)
-        monkeypatch.setattr(sys, "argv", ["ingest.py", "--name", "docs_x", "--strategy", "fixed"])
+        monkeypatch.setattr(sys, "argv", ["ingest.py", "--name", "docs_x"])
 
         # WHEN
         with pytest.raises(SystemExit) as caught:
@@ -274,8 +262,6 @@ class TestMain:
                 "ingest.py",
                 "--name",
                 "docs_x",
-                "--strategy",
-                "fixed",
                 "--accept-flagged",
                 "k2",
                 "--accept-flagged",
@@ -314,7 +300,7 @@ class TestMain:
         monkeypatch.setattr(
             sys,
             "argv",
-            ["ingest.py", "--name", "docs_x", "--strategy", "fixed", "--accept-flagged", "gone"],
+            ["ingest.py", "--name", "docs_x", "--accept-flagged", "gone"],
         )
 
         # WHEN

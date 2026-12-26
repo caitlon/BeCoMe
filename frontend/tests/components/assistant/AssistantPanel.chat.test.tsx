@@ -7,7 +7,7 @@ import { AssistantPanel } from '@/components/assistant/AssistantPanel';
 import { STORAGE_PREFIX } from '@/components/assistant/history-storage';
 import { AssistantUIProvider, useAssistantUI } from '@/contexts/AssistantUIContext';
 import { HttpError } from '@/lib/errors';
-import type { AssistantChatResponse } from '@/types/api';
+import { createAssistantResponse } from '@tests/factories/assistant';
 import '@/components/assistant/i18n';
 
 // The panel with the real hook behind it: only the network and the stream reader are replaced.
@@ -23,14 +23,7 @@ vi.mock('@/components/assistant/sse', () => ({
   readAssistantSseStream: (...args: unknown[]) => mockRead(...args),
 }));
 
-const RESPONSE: AssistantChatResponse = {
-  answer: 'The best compromise is the midpoint.',
-  sources: [],
-  tools_used: [],
-  checks: { citations_valid: true, numbers_grounded: true, ungrounded_numbers: [] },
-  usage: { input_tokens: 1, output_tokens: 1, total_tokens: 2, llm_calls: 1, complete: true },
-  timing: { ttft_ms: 1, total_ms: 2 },
-};
+const RESPONSE = createAssistantResponse();
 
 function renderPanel(onOpenChange = vi.fn(), projectId: string | null = null) {
   render(
@@ -65,6 +58,19 @@ describe('AssistantPanel with the chat hook', () => {
     expect(screen.getByRole('log')).toHaveTextContent('What is it?');
     expect(box()).toHaveValue('');
     expect(mockStream.mock.calls[0][0]).toMatchObject({ message: 'What is it?', project_id: null });
+  });
+
+  it('marks the answer of a conversation restored from the tab storage as written by an AI', () => {
+    window.sessionStorage.setItem(
+      `${STORAGE_PREFIX}:u1:general`,
+      JSON.stringify([{ id: 'a1', role: 'assistant', content: 'An answer from before.', status: 'done', createdAt: 1 }])
+    );
+
+    renderPanel();
+
+    const text = screen.getByText('An answer from before.').closest('[itemprop="text"]');
+    expect(text).toBeInTheDocument();
+    expect(text?.parentElement?.querySelector('link[itemprop="digitalSourceType"]')).toBeInTheDocument();
   });
 
   it('puts a refused question back in the box and re-sends that very question on Try again', async () => {

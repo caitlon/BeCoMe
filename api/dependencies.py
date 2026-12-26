@@ -18,6 +18,7 @@ from api.current_user import SIGNED_IN, CurrentUser
 from api.db.models import Project
 from api.db.session import DbSession
 from api.openapi_responses import Refusal
+from api.services.account_deletion_service import AccountDeletionService
 from api.services.calculation_service import CalculationService
 from api.services.data_export_service import DataExportService
 from api.services.email.base import EmailLanguage, EmailSender
@@ -84,6 +85,14 @@ def get_user_service(
 ) -> UserService:
     """Create UserService instance."""
     return UserService(session, cache)
+
+
+def get_account_deletion_service(
+    session: DbSession,
+    cache: Annotated[UserCacheStore, Depends(get_user_cache)],
+) -> AccountDeletionService:
+    """Create AccountDeletionService instance."""
+    return AccountDeletionService(session, cache)
 
 
 def get_project_service(session: DbSession) -> ProjectService:
@@ -347,6 +356,12 @@ class RequireProjectAccess:
         member who merely lacks the required level gets a 403, since being a
         member already tells them the project exists.
 
+        The connection goes back to the pool before the route runs, so that a wait in
+        between, such as the rate limiter's for Redis, holds none. The project therefore
+        comes back detached, with its columns loaded and no relationship to read. A write
+        that depends on what was checked here reads it again under the project's row lock,
+        as ``lock_project_for`` does.
+
         :param project_id: Project UUID from path
         :param current_user: Authenticated user
         :param project_service: Project service for fetching project
@@ -355,40 +370,43 @@ class RequireProjectAccess:
         :raises HTTPException: 404 if the project is missing or the caller is not
             a member, 403 if the caller is a member without the required level
         """
-        project = project_service.get_project(project_id)
-        if not project:
-            # Not access_denied, which the prod alert counts: a stale link to a deleted
-            # project is ordinary traffic.
-            logger.info(
-                "Project not found",
-                extra={
-                    "event": "project_not_found",
-                    "project_id": str(project_id),
-                    "user_id": str(current_user.id),
-                    "required_level": self._access_level.value,
-                },
-            )
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail=_PROJECT_NOT_FOUND_DETAIL,
-            )
+        try:
+            project = project_service.get_project(project_id)
+            if not project:
+                # Not access_denied, which the prod alert counts: a stale link to a deleted
+                # project is ordinary traffic.
+                logger.info(
+                    "Project not found",
+                    extra={
+                        "event": "project_not_found",
+                        "project_id": str(project_id),
+                        "user_id": str(current_user.id),
+                        "required_level": self._access_level.value,
+                    },
+                )
+                raise HTTPException(
+                    status_code=status.HTTP_404_NOT_FOUND,
+                    detail=_PROJECT_NOT_FOUND_DETAIL,
+                )
 
-        if not membership_service.is_member(project_id, current_user.id):
-            self._log_denied(project_id, current_user.id, "not_member")
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail=_PROJECT_NOT_FOUND_DETAIL,
-            )
+            if not membership_service.is_member(project_id, current_user.id):
+                self._log_denied(project_id, current_user.id, "not_member")
+                raise HTTPException(
+                    status_code=status.HTTP_404_NOT_FOUND,
+                    detail=_PROJECT_NOT_FOUND_DETAIL,
+                )
 
-        if self._access_level == AccessLevel.ADMIN and not membership_service.is_admin(
-            project_id, current_user.id
-        ):
-            self._log_denied(project_id, current_user.id, "insufficient_level")
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail=_ADMIN_ONLY_DETAIL,
-            )
-        return project
+            if self._access_level == AccessLevel.ADMIN and not membership_service.is_admin(
+                project_id, current_user.id
+            ):
+                self._log_denied(project_id, current_user.id, "insufficient_level")
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail=_ADMIN_ONLY_DETAIL,
+                )
+            return project
+        finally:
+            project_service.release_connection()
 
     def _log_denied(self, project_id: UUID, user_id: UUID, reason: str) -> None:
         """Log a project access denial with structured context.

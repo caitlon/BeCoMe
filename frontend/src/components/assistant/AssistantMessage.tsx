@@ -157,28 +157,11 @@ function ChecksLines({ checks }: { readonly checks: AnswerChecks }) {
     );
   }
 
-  const projectNameNumbers = checks.project_name_numbers ?? [];
-  const expertNameNumbers = checks.expert_name_numbers ?? [];
-  const scaleUnitNumbers = checks.scale_unit_numbers ?? [];
-  const notes: { key: string; text: string }[] = [];
-  if (projectNameNumbers.length > 0) {
-    notes.push({
-      key: "project-name-numbers",
-      text: t("message.numbersFromProjectName", { numbers: projectNameNumbers.join(", ") }),
-    });
-  }
-  if (expertNameNumbers.length > 0) {
-    notes.push({
-      key: "expert-name-numbers",
-      text: t("message.numbersFromExpertName", { numbers: expertNameNumbers.join(", ") }),
-    });
-  }
-  if (scaleUnitNumbers.length > 0) {
-    notes.push({
-      key: "scale-unit-numbers",
-      text: t("message.numbersFromScaleUnit", { numbers: scaleUnitNumbers.join(", ") }),
-    });
-  }
+  const notes = [
+    ["message.numbersFromProjectName", checks.project_name_numbers],
+    ["message.numbersFromExpertName", checks.expert_name_numbers],
+    ["message.numbersFromScaleUnit", checks.scale_unit_numbers],
+  ] as const;
 
   return (
     <>
@@ -188,12 +171,14 @@ function ChecksLines({ checks }: { readonly checks: AnswerChecks }) {
           <span className="min-w-0 break-words">{line}</span>
         </p>
       ))}
-      {notes.map((note) => (
-        <p key={note.key} className="mt-2 flex items-start gap-2 text-[12.5px] text-foreground">
-          <Info className="mt-0.5 icon-sm shrink-0" aria-hidden="true" />
-          <span>{note.text}</span>
-        </p>
-      ))}
+      {notes.map(([textKey, numbers]) =>
+        numbers?.length ? (
+          <p key={textKey} className="mt-2 flex items-start gap-2 text-[12.5px] text-foreground">
+            <Info className="mt-0.5 icon-sm shrink-0" aria-hidden="true" />
+            <span>{t(textKey, { numbers: numbers.join(", ") })}</span>
+          </p>
+        ) : null
+      )}
     </>
   );
 }
@@ -252,19 +237,25 @@ function AssistantAnswer({ message, onRetry, notFound, projectScoped, announce, 
   return (
     <div className="text-sm">
       {hasText && (
-        <div
-          className={cn(
-            "[&_code]:whitespace-pre-wrap [&_li]:my-0.5 [&_ol]:mb-2 [&_ol]:list-decimal [&_ol]:pl-[18px] [&_p]:mb-2 [&_ul]:mb-2 [&_ul]:list-disc [&_ul]:pl-[18px]",
-            partial && "border-l-2 border-dashed pl-2.5 opacity-75",
-            status === "pending" && STREAMING_CURSOR,
-          )}
-        >
-          <AssistantMarkdown
-            content={message.content}
-            messageId={message.id}
-            sourceNumbers={status === "done" ? sourceNumbers : undefined}
-            onCite={handleCite}
-          />
+        // schema.org microdata that tells software an AI wrote the text. The link stays outside the
+        // text's element, whose last child draws the streaming cursor.
+        <div itemScope itemType="https://schema.org/CreativeWork">
+          <link itemProp="digitalSourceType" href="https://schema.org/TrainedAlgorithmicMediaDigitalSource" />
+          <div
+            itemProp="text"
+            className={cn(
+              "[&_code]:whitespace-pre-wrap [&_li]:my-0.5 [&_ol]:mb-2 [&_ol]:list-decimal [&_ol]:pl-[18px] [&_p]:mb-2 [&_ul]:mb-2 [&_ul]:list-disc [&_ul]:pl-[18px]",
+              partial && "border-l-2 border-dashed pl-2.5 opacity-75",
+              status === "pending" && STREAMING_CURSOR,
+            )}
+          >
+            <AssistantMarkdown
+              content={message.content}
+              messageId={message.id}
+              sourceNumbers={status === "done" ? sourceNumbers : undefined}
+              onCite={handleCite}
+            />
+          </div>
         </div>
       )}
       {status === "cancelled" && (
@@ -300,29 +291,13 @@ function AssistantAnswer({ message, onRetry, notFound, projectScoped, announce, 
  * react-markdown reparses an answer on every render, and during a stream the feed
  * renders on every token, so a settled message must not follow it.
  */
-export const AssistantMessage = memo(function AssistantMessage({
-  message,
-  onRetry,
-  notFound,
-  projectScoped,
-  announce,
-  waitOver,
-}: AssistantMessageProps) {
-  if (message.role === "user") {
+export const AssistantMessage = memo(function AssistantMessage(props: AssistantMessageProps) {
+  if (props.message.role === "user") {
     return (
       <div className="ml-auto max-w-[80%] whitespace-pre-wrap rounded-xl rounded-br-sm bg-primary px-3 py-2 text-sm text-primary-foreground">
-        {message.content}
+        {props.message.content}
       </div>
     );
   }
-  return (
-    <AssistantAnswer
-      message={message}
-      onRetry={onRetry}
-      notFound={notFound}
-      projectScoped={projectScoped}
-      announce={announce}
-      waitOver={waitOver}
-    />
-  );
+  return <AssistantAnswer {...props} />;
 });

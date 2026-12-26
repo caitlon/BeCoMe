@@ -305,7 +305,7 @@ class TestRefusalOnTheWire:
         """
         GIVEN a body over the cap, declared or streamed
         WHEN the middleware refuses it
-        THEN the status, the header names, order and values and the body are these
+        THEN the status, the header names and values and the body are these
         """
 
         async def app(scope: Scope, receive: Receive, send: Send) -> None:
@@ -316,14 +316,16 @@ class TestRefusalOnTheWire:
 
         await middleware({**_SCOPE, "headers": headers}, _chunked_receive(b"x" * 11), send)
 
-        assert sent == [
-            {
-                "type": "http.response.start",
-                "status": 413,
-                "headers": [(b"content-type", b"application/json"), (b"content-length", b"35")],
-            },
-            {"type": "http.response.body", "body": b'{"detail":"Request body too large"}'},
-        ]
+        start, body = sent
+        assert {**start, "headers": sorted(start["headers"])} == {
+            "type": "http.response.start",
+            "status": 413,
+            "headers": [(b"content-length", b"35"), (b"content-type", b"application/json")],
+        }
+        assert body == {
+            "type": "http.response.body",
+            "body": b'{"detail":"Request body too large"}',
+        }
 
 
 class TestBodySizeWiring:

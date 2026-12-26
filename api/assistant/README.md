@@ -50,27 +50,30 @@ How the pipeline is built and why, from the corpus to the streamed answer, is ex
 2. In `.env`: `ASSISTANT_VECTOR_DB_URL=postgresql+psycopg://assistant@127.0.0.1:5433/assistant`.
    The URL has no default, and both the indexer and the backend read it; every other
    `ASSISTANT_*` variable is listed in `env/.env.example`.
-3. Model servers: `./scripts/assistant/run-llama-servers.sh` starts four: the small chat model
-   for query transforms and index building (:8081, `ASSISTANT_LLM_*`), embeddings (:8082),
-   rerank (:8083) and the answer model that writes chat answers (:8084,
-   `ASSISTANT_ANSWER_LLM_*`, Qwen3.5-9B Q8_0). The answer model adds about 10 GB of memory and
-   downloads on first start. `ASSISTANT_ANSWER_MAX_TOKENS` caps one answer (at most 4096),
-   `ASSISTANT_QUERY_MAX_TOKENS` (default 2048, at most 8192) caps one reply of the small model,
-   which writes query transforms and also the context sentences and summaries at index time; it
-   bounds a runaway reply, and a model that thinks inline needs a higher value.
-   `ASSISTANT_RETRIEVAL_K` is how many passages the chat endpoint's search returns (at most 20).
+3. Model servers: `./scripts/assistant/run-llama-servers.sh` starts three: the small chat model
+   for query translation (:8081, `ASSISTANT_LLM_*`), embeddings (:8082)
+   and the answer model that writes chat answers (:8084, `ASSISTANT_ANSWER_LLM_*`,
+   Qwen3.5-9B Q8_0). The answer model adds about 10 GB of memory and downloads on first start.
+   `ASSISTANT_ANSWER_MAX_TOKENS` caps one answer (at most 4096), `ASSISTANT_QUERY_MAX_TOKENS`
+   (default 2048, at most 8192) caps one reply of the small model, which writes query translations
+   and nothing else; it bounds a runaway reply, and a model
+   that thinks inline needs a higher value. `ASSISTANT_RETRIEVAL_K` is how many passages the chat
+   endpoint's search returns (at most 20).
 4. Index the documentation: `uv run python scripts/assistant/ingest.py --name
-   docs_markdown_headers_500_o10_captions_bge_m3 --strategy markdown_headers --size 500
-   --overlap-pct 10 --context captions` builds the collection the backend reads by default;
-   `--help` lists the chunker, context and wave options. Rerunning it with the same `--name`
+   docs_markdown_headers_500_o10_captions_bge_m3 --size 500 --overlap-pct 10`
+   builds the collection the backend reads by default; `--help` lists the
+   size, overlap and wave options. The build needs `ASSISTANT_CAPTIONS_FILE`
+   ([Chunk captions](#chunk-captions)). Rerunning it with the same `--name`
    replaces that collection: the build writes into a staging table and swaps it in only once
    every chunk is stored, so a build that fails leaves the previous collection in place.
+   Before it embeds anything, the build also refuses to go on with no passages, or with fewer than
+   nine tenths of the live collection's `chunk_count`. For a wanted shrink, add `--allow-shrink`.
    The ingest also lists chunks that look like planted instructions or carry the assistant's
    own markup, one line each that carries the layer, the source, the section, the reason and
    the chunk's key, and prints them after the chunk count. A flagged chunk of the public layer
    is stored like any other: the list is for the owner to read, and a change to those pages goes
    through pull request review. A flagged chunk outside the public layer stops the build before
-   enrichment, any chat-model call, the staging table and any database write: the ingest prints
+   enrichment, the staging table and any database write: the ingest prints
    every flagged line and a stop line, writes nothing, leaves the live collection as it was
    and exits with status 1. Read each flagged chunk, then edit or remove its source, or rerun
    with `--accept-flagged <key>` for each chunk you judged harmless (the option repeats). The
@@ -79,18 +82,29 @@ How the pipeline is built and why, from the corpus to the streamed answer, is ex
    changes it. A key that matches no flagged chunk is
    reported as a note and does not stop the build. The check is a short list of phrases, not a
    filter: it misses paraphrases and flags honest text that quotes such phrases.
-5. Evaluate retrieval quality: `uv run python scripts/assistant/eval_retrieval.py --collection
-   docs_markdown_headers_500_o10_captions_bge_m3 --mode hybrid --query-transform translate_en`
-   scores hit@1/3/5, MRR and nDCG@5 for that collection against the golden set
+5. Evaluate retrieval quality:
+   `uv run python scripts/assistant/eval_retrieval.py --collection docs_markdown_headers_500_o10_captions_bge_m3`
+   measures the assistant's own search: the question translated to English, a ranking by
+   meaning and a ranking by words merged, and `ASSISTANT_RETRIEVAL_K` passages. It scores
+   hit@1/3/5, MRR and nDCG@5 for that collection against the golden set
    (`scripts/assistant/golden_set.jsonl` by default; point `--golden-set` at another file to use
-   a different one). Every report also records the collection's `app_version` and
-   `corpus_version` from the `assistant_collections` registry, and is written to
-   `supplementary/assistant-eval/<collection>-<timestamp>.json`. Under
-   `--query-transform translate_en`, English questions that the check recognises are searched as written and only
-   non-English ones are translated, so reports for English questions are not directly
-   comparable with reports made before this change. nDCG@5 credits each gold source once and
-   takes its ideal from the number of gold sources, so its values are not comparable with
-   reports made before 2026-11-23 either.
+   a different one). The flags `--k`, `--candidates` and `--word-weight` try another search, and
+   each replaces only what it names. By default each ranking gives the merge 12 passages, or
+   `ASSISTANT_RETRIEVAL_K` when that is larger, and the word ranking weighs 1.25 against 1. The
+   model gets the first k passages. hit@5 and nDCG@5 look at the first five of the same merged
+   list, built from the same number of passages per ranking (`candidates`), and MRR is over that
+   list too. It can be shorter than five with `--candidates` below five.
+   The search translates the question, so the run needs the chat server as well. Every report
+   records `k`, `candidates`, `word_weight`, `query_model` (the translating model) and the
+   collection's `app_version` and `corpus_version` from the `assistant_collections` registry, and
+   is written to `supplementary/assistant-eval/<collection>-<timestamp>.json`. A question the
+   check recognises as English is searched as written and only the others are translated, so
+   reports for English questions are not directly comparable with reports made while English
+   questions were translated too. nDCG@5 credits each gold source once and takes its ideal from
+   the number of gold sources, so its values are not comparable with reports made before
+   2026-11-23 either.
+   Until 2026-12-25 the command asked for five passages from each ranking, so its reports are not
+   comparable with those of the command above.
 6. Seed the data for questions about "my project": `uv run python
    scripts/assistant/seed_eval_fixtures.py --output supplementary/assistant-eval/fixtures.json`
    creates in the configured local database one activated user, `eval-owner@example.test`,
@@ -139,13 +153,12 @@ How the pipeline is built and why, from the corpus to the streamed answer, is ex
    rig where the limiter is off. The hourly caps are not paced: a long run still needs
    `ASSISTANT_RATE_LIMIT_PER_HOUR=0` and, since the pacing sends about 1140 questions an hour
    from one address, `ASSISTANT_ADDRESS_TURNS_PER_HOUR=0` and `ASSISTANT_GLOBAL_TURNS_PER_HOUR=0`
-   as well. Tracing is off unless `--trace` is given and
-   `ASSISTANT_LANGSMITH_ENABLED` is on; it sends the question and answer text to LangSmith, with
-   the names and positions of the project's experts replaced first (see [Tracing](#tracing)).
-   In the running service, with the setting on, one chat turn is one trace: an `assistant_turn`
-   run holding the query translation, the document search and the answer calls. In the agent
-   mode the search shows as the tool call instead. The trace reaches LangSmith only when the
-   turn ends.
+   as well. Tracing is off unless `--trace` is given and `ASSISTANT_LANGSMITH_ENABLED` is on. Even
+   then only a `workflow` turn that names no project is recorded (see
+   [Tracing](#tracing)): a question about a project, and every question in the `hybrid` and `agent`
+   modes, leaves no trace. In the running service a recorded turn is one trace: an `assistant_turn`
+   run holding the query translation, the document search and the answer call. Its runs are sent
+   while the turn runs.
 
    `--stream` asks `POST /api/v1/assistant/chat/stream` instead of `/chat` and reads its events,
    so the rows carry a first-token time, except in the agent and hybrid modes, which yield the
@@ -156,8 +169,9 @@ How the pipeline is built and why, from the corpus to the streamed answer, is ex
    turn like any other, so three in a row still stop the run.
    The transport (`stream` or `chat`) is a row's `transport` field and a provenance field, so
    a file already holding rows of an arm over one transport refuses the other under that arm;
-   rows written before the field existed count as `chat`. The runner prints
-   `transport: stream` or `transport: chat` on stderr at the start, next to the pacing line.
+   a row that lacks a provenance field differs in it, so a run over its arm is refused. The
+   runner prints `transport: stream` or `transport: chat` on stderr at the start, next to the
+   pacing line.
    The pacing, the retry rules and the stop rules are the same for both.
 
    ```bash
@@ -176,9 +190,9 @@ How the pipeline is built and why, from the corpus to the streamed answer, is ex
    does an output path that is the answers file, the questions file or the other output, and a
    question record with a field of the wrong type. No model runs and the grader reads no
    setting: the grades are checks on the text and on the row's own fields, so a rerun repeats
-   them. It reads the rows through the runner's `latest_rows`, so it needs the environment the
-   runner needs to import. A row whose turn failed is graded `completed: false` with null
-   checks. The checks are:
+   them. It reads the rows with the runner's own `latest_rows`, from
+   `scripts/assistant/eval_rows.py`. A row whose turn failed is graded `completed: false` with
+   null checks. The checks are:
 
    - the answer's language against the question's (null when the answer is too short or has no
      function word to decide, which the summary counts as `lang_unknown`);
@@ -255,20 +269,18 @@ documentation. In `agent` and `hybrid` modes the model also receives the project
 data its tools read as the signed-in user, and that data goes to the provider too. In
 `workflow` mode the answer role receives the project's details, result and opinions
 (`AssistantService._fetch`). Building the index with an `api` embedding role sends the corpus
-text to the provider. With a hosted query-model role, the context modes `llm_context` and
-`doc_summary` of the index build (`pipeline.py`, `enrich`) also send corpus text to the
-chat provider. The owner accepted this on the grounds that the provider is EU-resident and
-bound by a data processing agreement (DPA). A role left `local` sends nothing off the machine.
+text to the provider. The owner accepted this on the grounds that the provider is EU-resident
+and bound by a data processing agreement (DPA). A role left `local` sends nothing off the
+machine.
 
 The key is read from the environment only, held as a secret, and never logged, returned by
 `GET /api/v1/assistant/config` or written to the evaluation rows. In `api` mode the two chat
 models also send `reasoning_effort`, set by `ASSISTANT_API_REASONING_EFFORT` (`none` by
 default; an empty value sends nothing): measured on OVHcloud, Qwen3.5-9B otherwise spends
-every token on reasoning and returns no text. The reranker has no hosted counterpart and
-always stays local. The config endpoint, which answers `401` without a session, reports
-`answer_provider`, `query_provider` and `embedding_provider`, and the answer-evaluation runner
-records the same three in each row, so rows made on different providers are never mixed in one
-output file.
+every token on reasoning and returns no text. The config endpoint, which answers `401` without a
+session, reports `answer_provider`, `query_provider` and `embedding_provider`, and the
+answer-evaluation runner records the same three in each row, so rows made on different providers are
+never mixed in one output file.
 
 ## The chat endpoint
 
@@ -276,13 +288,17 @@ output file.
 session as every other route: the access cookie with the `X-CSRF-Token` header, or a bearer
 token. The body is an `AssistantChatRequest` (`api/schemas/assistant.py`): `message`, an
 optional `history` of earlier `user` and `assistant` turns, an optional `project_id` for the
-project the user is looking at, and `locale` (`en` or `cs`). The answer carries the text, the
-documentation `sources` it may cite as `[n]`, the `tools_used`, the grounding `checks` and the
-token `usage` of the turn. Each source carries a `snippet`, the first words of the passage in
-plain text, at most 240 characters. When `checks.citations_valid` is false,
-`checks.unknown_citations` lists the citations that name a number with no source, each as written in
-the answer, once: `[9]`, `[1, 9]` or `[Source 9]`. The client needs the spelling, because the panel
-draws a marker only for a plain `[n]`.
+project the user is looking at, and `locale` (`en` or `cs`), which the server accepts and does not
+use. The answer carries the text, the documentation `sources` it may cite as `[n]`, the
+`tools_used`, the grounding `checks` and the token `usage` of the turn. Each source carries a
+`snippet`, the first words of the passage in plain text, at most 240 characters. When
+`checks.citations_valid` is false, `checks.unknown_citations` lists the citations that name a number
+with no source, each as written in the answer, once: `[9]`, `[1, 9]` or `[Source 9]`. The client
+needs the spelling, because the panel draws a marker only for a plain `[n]`.
+
+Every answer also carries `digital_source_type`, the machine-readable mark that an AI wrote it.
+Its one value is `http://cv.iptc.org/newscodes/digitalsourcetype/trainedAlgorithmicMedia`, a term
+of the IPTC Digital Source Type vocabulary. A refusal does not carry it.
 
 `ASSISTANT_SHOW_SOURCES` (off by default; meant to be enabled on dev through an
 environment variable) decides whether the client is sent the sources. While it is off, `sources` is
@@ -369,23 +385,22 @@ a fixed message, and so does a throttle store that cannot be reached. On any req
 retriever has been built once, that covers a vector database that is down, a URL that is not set,
 and a collection that is missing or that the role cannot read. Requests that arrive together on a
 cold process each open an engine and fail or succeed on their own, so a database that is down does
-not queue them; one retriever is kept and the other engines are closed. A model, embedding or rerank
-server that answers `200` with a body that is no reply (an HTML page from a proxy, an `error`
-object, no `choices` or `results`, an item of `data` without a vector or of `results` without its
-`index` and `relevance_score`, a body that is empty or cut off, a stream chunk that is not valid
-JSON, is cut inside a character, or is a JSON object of the wrong shape) is a failing server too. A
-stream chunk that is valid JSON but not an object is not caught and ends in a `500`. The warning for
-such a `503` (`assistant_dependency_unavailable`, and `assistant_tool_unavailable` for a tool)
-carries the class of the error as `reason` and the server that failed as `role`: `answer` or `query`
-for the two chat models, `embedding`, `rerank`, `vector_db` for the document index, `app_api` for
-the application, or `unknown` when nothing tagged the failure. The code that talks to a server
-writes the role on the exception (`roles.py`); the text of an error is never read for it. A spent
-message budget answers `429`.
+not queue them; one retriever is kept and the other engines are closed. A model or embedding server
+that answers `200` with a body that is no reply (an HTML page from a proxy, an `error` object, no
+`choices`, an item of `data` without a vector, a body that is empty or cut off, a stream chunk that
+is not valid JSON, is cut inside a character, or is a JSON object of the wrong shape) is a failing
+server too. A stream chunk that is valid JSON but not an object is not caught and ends in a `500`.
+The warning for such a `503` (`assistant_dependency_unavailable`, and `assistant_tool_unavailable`
+for a tool) carries the class of the error as `reason` and the server that failed as `role`:
+`answer` or `query` for the two chat models, `embedding`, `vector_db` for the document index,
+`app_api` for the application, or `unknown` when nothing tagged the failure. The code that talks to
+a server writes the role on the exception (`roles.py`); the text of an error is never read for it. A
+spent message budget answers `429`.
 
 The backends are also checked once when the process starts, in a background task, so the app
 serves at once and a failed check never stops the start or changes `/health`. Each of the answer
-model, the embedding server and the document index gets one small real request, the query model
-and the reranker only when the retrieval config uses them. A failing one is logged at `ERROR` as
+model, the query model, the embedding server and the document index gets one small real request.
+A failing one is logged at `ERROR` as
 `assistant_backend_check_failed` with the same `role` as above and the class of the error as
 `reason`, never its text; a probe that exceeds `ASSISTANT_LLM_TIMEOUT_SECONDS` has reason
 `TimeoutError`. The document-index probe builds the retriever and keeps it, so the corpus
@@ -415,8 +430,7 @@ Whatever the mode, the model reads the opinions through `GET .../opinions?for_as
 `users.assistant_objection`) except the caller. The result block still counts them and includes
 their values in the aggregates, so with a single objector their values follow from the aggregates
 and the visible rows; the system prompt forbids the model to compute them and says the list can be
-shorter than the number of experts. Only the trace mask reads the complete list
-(`get_opinions(..., full=True)`).
+shorter than the number of experts.
 
 In every mode the system prompt is the same constant. The code ends the turn's user message
 with `Answer in Czech.` or `Answer in English.` only when the question is recognisably Czech
@@ -462,10 +476,10 @@ line of JSON and a blank line:
 
 ```
 event: token
-data: {"text":"It is the midpoint "}
+data: {"text":"It is the midpoint ","digital_source_type":"http://cv.iptc.org/newscodes/digitalsourcetype/trainedAlgorithmicMedia"}
 
 event: done
-data: {"answer":"It is the midpoint [1].","sources":[{...}],"tools_used":[],"checks":{...},"usage":{...},"timing":{"ttft_ms":412,"total_ms":2310}}
+data: {"answer":"It is the midpoint [1].","sources":[{...}],"tools_used":[],"checks":{...},"usage":{...},"timing":{"ttft_ms":412,"total_ms":2310},"digital_source_type":"http://cv.iptc.org/newscodes/digitalsourcetype/trainedAlgorithmicMedia"}
 
 event: error
 data: {"code":503,"detail":"The assistant is temporarily unavailable"}
@@ -474,6 +488,8 @@ data: {"code":503,"detail":"The assistant is temporarily unavailable"}
 `token` carries a piece of the answer and the pieces join to the answer in `done`, whose body is
 what `/chat` returns. `error` ends the stream in place of `done`. The events above are those of
 `ASSISTANT_SHOW_SOURCES` on; with it off the answer has no `[1]` and `sources` is `[]`.
+The first `token` event and `done` carry `digital_source_type`, so a client has the mark for the text
+of a stream that broke off too. Later `token` events and `error` events do not carry it.
 
 Everything before the model is called is a plain HTTP error, as on `/chat`: retrieval runs before
 the response opens, so a project the caller cannot see is `404`, an outage of the vector database or
@@ -511,9 +527,9 @@ receives. Once a stream is open the server cancels it when the client disconnect
 the disconnect. This relies on the server reporting ASGI spec 2.3 (uvicorn 0.54 does, so Starlette's `StreamingResponse` listens for
 the disconnect); on a server reporting 2.4 the vanished client is noticed at the next write, a
 keep-alive at the latest. A stream whose body is never read, because the client left before the
-first write, still ends its turn's trace, as a disconnect mid-stream does. If the watch for the
-disconnect itself fails, the turn runs on without it and `assistant_disconnect_watch_failed` is
-logged at WARNING with the exception's class in `reason`.
+first write, still ends the trace of a recorded turn, as a disconnect mid-stream does. If the watch
+for the disconnect itself fails, the turn runs on without it and `assistant_disconnect_watch_failed`
+is logged at WARNING with the exception's class in `reason`.
 
 ### Limits
 
@@ -582,8 +598,7 @@ logged at WARNING with the exception's class in `reason`.
   the corpus engine, the two chat models' clients and the throttles' Redis clients. Nothing is
   built only to be closed. A close that fails is recorded as `assistant_shutdown_close_failed`,
   with the resource and the error class, and the others still run. The embeddings client is not
-  closed, because `OpenAIEmbeddings` gives no public way to close its underlying client. The
-  reranker is not either: it opens a short-lived HTTP client for each call and holds none.
+  closed, because `OpenAIEmbeddings` gives no public way to close its underlying client.
 - **Message length.** `ASSISTANT_MAX_MESSAGE_CHARS` (default 4000, which is also the ceiling of
   the request schema) can only lower the length of a message. A longer one is answered `422`
   like any other invalid request, before the retriever is built, before the API client is built
@@ -627,82 +642,33 @@ logged at WARNING with the exception's class in `reason`.
 
 ### Tracing
 
-With `ASSISTANT_LANGSMITH_ENABLED` on, one chat turn is one LangSmith trace. The trace holds the
-question, the history, the documents found, the opinions block, every model call, the tool
-replies, the answer, the errors and the run metadata, with the turn's participants hidden.
+A chat turn is recorded in LangSmith only when it certainly reads nothing of a project. All of
+these have to hold, and they are checked before anything is recorded:
 
-The participants are the experts of every opinions list the turn fetched: the list `workflow`
-mode reads ahead, the one the opinions tool returns, and, in every mode when the request names a
-project, the project's complete opinions fetched for this purpose alone, before the model is
-called. The complete list includes members who objected to the assistant, so a name the asker
-types is masked too; the model never sees it. That fetch is cut off after five seconds, and a
-failure or timeout does not change the turn but drops its trace (see below). Each expert gets
-a label, `Expert 1`, `Expert 2` and so on, in order of first appearance. In the trace, a row of
-the opinions block reads `- Expert 1: lower=...`, the label standing where the model read the
-name and the position. In every other string of the trace:
+- `ASSISTANT_LANGSMITH_ENABLED` is on;
+- the mode is `workflow`, which has no tools, so nothing can be read later in the turn;
+- neither the request nor the turn's context names a project.
 
-- a name is replaced by the expert's label, as the whole name and as each of its words, in the
-  Czech cases a word takes (Nováková, Novákové, Novákovou) and without diacritics (Novak). The
-  whole name and any word of five letters or more match in any case of the first letter; a
-  shorter word keeps the case it was written in. A word is replaced only as a whole word, so
-  `Eva` is replaced and `evaluation`, `Evropa` and the verb `will` for an expert named `Will`
-  are not;
-- a position is replaced as a whole phrase, never word by word, by `[position of Expert 1]`, or
-  by `[position]` when several experts hold it.
+In every other case no run of the turn is made, whether it is streamed or not, answers, fails,
+times out or is cancelled. That covers the query translation and the document search inside the
+turn. The modes `hybrid` and `agent` record nothing: a tool may read a project at any moment,
+so the code cannot know when the turn starts. The `assistant_turn` log record of an
+answered turn does not depend on the rule.
 
-The chat panel shows a character reference decoded and draws nothing for an invisible character, so
-each string is also read as the panel shows it: references decoded, `&#90;` as `Z`, and invisible
-characters removed. A reference in code is decoded too, although the panel shows it as written. When
-that reading holds something to hide, the trace holds the decoded text with the labels in it.
-Otherwise the string stays as it was written. Several readings of the string are searched and what
-any of them finds is hidden, so a name that a sign or a reference glues to the letters beside it
-(`Zdenka&trade;`) is still found.
+The rule leans on the chat panel, which keeps one conversation per project and one for the
+general window, so the history of a turn without a project holds none of a project's turns. A
+request built by hand sends whatever its author put into it.
 
-The runs of a turn are kept in memory and sent when the turn ends, because in `agent` mode the
-question and the first model call start before any opinions are fetched. A worker thread of the
-tracing client masks and sends them, so the work does not hold up other requests. A trace
-appears in LangSmith only after the answer, a process that dies mid-turn loses that trace, and
-so does shutdown for a turn still running; shutdown first finishes the traces already handed to
-the worker. A call that belongs to no known turn is dropped and logged with
-`reason=unknown_trace` (a call with no trace id is also logged once at WARNING); a call that
-cannot be masked is dropped and logged with the exception class only. Neither is ever sent as
-it is. A second layer masks any opinions block by its shape, whoever its rows name.
+A recorded turn is one trace. It holds the question, the history, the documents found, the model
+calls, the answer, the errors and the run metadata. A name, or
+anything else about a project, that somebody types into such a question is recorded.
 
-If the turn is about a project and its experts could not be read into the roster (the fetch
-failed or timed out, in `workflow` mode the project read failed, or in `hybrid` mode any fetch
-ahead failed, the document search included), the trace could miss a name, so it is dropped
-whole, with one INFO record (`event=assistant_trace_dropped`, `reason=roster_incomplete`), and late
-calls of the turn are dropped too, logged at DEBUG. A turn that names no project is not dropped
-for this reason.
-
-A turn that has participants is also dropped whole when anything its trace would carry holds a
-letter of a script other than Latin. That covers the question, the history, the documents, the
-answer and the participants' names, each read as written and as the panel shows it, so a letter
-written as a character reference counts too. The mask looks for a name as it is stored and does not find
-it in another alphabet. The INFO record is the same one with `reason=other_script`, and late calls
-of the turn are dropped, logged at DEBUG. A late call that brings such a letter to a turn already
-sent is not sent either, and its INFO record says `reason=other_script_late`; the calls after it
-are dropped at DEBUG. A run of up to four Greek letters without an acute accent, a single letter
-included, is a symbol such as `Δmax` or `ΓΩMean` and does not count; in a participant's name every
-letter counts. A call the check cannot read counts as one that holds another script. A turn without
-participants is sent in any language, so a question in Russian about the method is traced and one
-about a project with opinions is not.
-
-What the mask misses: typos, diminutives, and forms that change the stem (Kupka, Kupce); a name
-respelled in Latin letters (`Benesh`); a Greek run of up to four letters without an acute accent;
-a position the model translates or paraphrases; a few words of a long position quoted alone (a
-position is found only as a whole phrase); of a stranger's name that a block shows cut, a last
-word of fewer than four letters and whatever the cut hid (the rest of a word, or the words after
-it); a name split between two strings of a run; a name behind a reference that is encoded twice
-(`&amp;#90;`); a name or a position typed as one word with other letters, digits or an underscore
-(`Novakx`, `jan_novak`); a name inside an e-mail
-address, where a lower-case word of fewer than five letters stays (a name stored as `Jana` is
-matched only with its capital, so `jana.novakova@example.com` becomes
-`jana.Expert 1@example.com`); a name in the history that belongs to a project the turn did not
-fetch, unless it sits in an opinions block; and, in a project of more than 100 experts, the names
-of the rest outside an opinions block (their rows are still masked). A run that ends after its
-turn, for example when the client disconnects, is masked with the roster the turn had and sent
-behind that turn's runs; past the last 256 turns it is dropped.
+The runs go to LangSmith through the library's own client, built from the key and the endpoint
+in the settings. It queues each run and sends it from a background thread, so a trace starts to
+appear while the turn is still running, and a slow or failing LangSmith neither holds up a turn
+nor fails it. A process that dies mid-turn leaves only what was already sent. Shutdown waits up to
+10 seconds for the queued runs. The library leaves the text of streamed tokens out of the runs'
+events.
 
 ## Private corpus layer
 
@@ -761,7 +727,7 @@ Ingest embeds the corpus through the embedding settings, which default to the lo
 llama-server on `127.0.0.1:8082`. Point them at the provider for this run, so the corpus is
 embedded by the same hosted model that embeds the questions. The registry row records the
 embedding model id. `ASSISTANT_API_KEY_OVH` has to be set as well, in `.env` or the shell, and
-so does `ASSISTANT_CAPTIONS_FILE`, because `--context captions` stops without it.
+so does `ASSISTANT_CAPTIONS_FILE`, because the ingest stops without it.
 
 ```bash
 ASSISTANT_EMBEDDING_PROVIDER=api \
@@ -770,7 +736,7 @@ ASSISTANT_EMBEDDING_MODEL=bge-m3 \
   scripts/db/tunnel.sh dev dev-vector -- sh -c \
   'ASSISTANT_VECTOR_DB_URL="postgresql+psycopg://<owner>@localhost:$DB_TUNNEL_PORT/<database>?sslmode=verify-full&sslrootcert=$DB_TUNNEL_ROOT_CERT" \
    uv run python scripts/assistant/ingest.py --name docs_markdown_headers_500_o10_captions_bge_m3 \
-   --strategy markdown_headers --size 500 --overlap-pct 10 --context captions'
+   --size 500 --overlap-pct 10'
 ```
 
 Use `prod prod-vector` for the production corpus. The inner `sh -c` is what expands
@@ -804,6 +770,8 @@ When: after a change to any source the corpus is built from reaches the environm
 - the `docs.json` and `faq.json` locale files under `frontend/src/i18n/locales/`;
 - the private corpus repository.
 
+Of the files in this repository, the ingest indexes only the ones that git tracks.
+
 Also refresh after a change to the chunker settings or to the corpus code itself: the lists in
 `corpus.py` (`PUBLIC_EXTRA_READMES`, `EXCLUDED_PUBLIC`), `loaders.py`, `chunkers.py`,
 `enrich.py` and `pipeline.py`, or to the embedding model.
@@ -826,9 +794,9 @@ there (`ASSISTANT_PRIVATE_CORPUS_DIRS` is a JSON list, `'["/abs/corpus"]'`).
    chunk's text, so captions written once serve every environment whose chunks have the same
    text.
 2. In the same checkout and the same shell environment as the ingest, run `uv run python
-   scripts/assistant/captions.py missing --strategy markdown_headers --size 500 --overlap-pct 10`.
-   It takes the chunking flags (`--strategy`, `--size`, `--overlap-pct`, `--wave`), not `--name`
-   or `--context`. Without `ASSISTANT_CAPTIONS_FILE` it stops with an error; without the
+   scripts/assistant/captions.py missing --size 500 --overlap-pct 10`.
+   It takes the chunking flags (`--size`, `--overlap-pct`, `--wave`), not `--name`.
+   Without `ASSISTANT_CAPTIONS_FILE` it stops with an error; without the
    private-layer variables it checks only the public layer and can report `0` while private
    chunks have no caption. It prints `<missing> of <total>
    chunks have no caption; <stale> captions match no chunk`. The first count must be `0`; ignore
@@ -836,7 +804,9 @@ there (`ASSISTANT_PRIVATE_CORPUS_DIRS` is a JSON list, `'["/abs/corpus"]'`).
    ingest builds them with only their title and prints "some chunks have no matching caption". If
    every chunk is missing, the ingest stops with an error and writes nothing.
 3. Reload the environment's corpus database with the ingest command above, as the owner, through
-   the SSH tunnel.
+   the SSH tunnel. If the ingest refuses a build with far fewer passages than the deployed
+   collection holds, check the private-layer variables first, and add `--allow-shrink` next to the
+   other ingest flags only for a wanted shrink.
 
    If a chunk outside the public layer is flagged, the ingest exits with status 1 and writes
    nothing, so the deployed corpus stays as it was; read the chunk, fix its source or add
@@ -855,32 +825,31 @@ there (`ASSISTANT_PRIVATE_CORPUS_DIRS` is a JSON list, `'["/abs/corpus"]'`).
    ends.
 4. Restart that environment's backend service. A restart is enough; no rebuild. The retriever is
    built once per process, and it builds its BM25 index from the collection's documents on the
-   first search that needs one (`hybrid`, the default mode, and `bm25`). The build and every BM25
-   scoring run in a worker thread, and concurrent first searches build one index. Ingest swaps the
-   table under the same name, so dense search in a running process sees the new corpus at once.
-   Only the BM25 index keeps the old chunks until the restart, and in `hybrid` mode the fused ranking
-   then mixes new vectors with the old BM25 index.
+   first search. The build and every BM25 scoring run in a worker thread, and concurrent first
+   searches build one index. Ingest swaps the table under the same name, so the ranking by meaning
+   in a running process sees the new corpus at once. Only the BM25 index keeps the old chunks
+   until the restart, and the merged ranking then mixes new vectors with the old BM25 index.
 5. Ask a question about the changed page and check that the answer comes from it.
 
 ## Chunk captions
 
-Prepending a short caption to a chunk's own text, before it is embedded, was the context
-enrichment mode that improved retrieval quality the most, of everything this project's search
-lab measured (`--context captions`, `api/assistant/rag/enrich.py`). A caption names the source
-document and says what that one fragment covers, giving a generic-looking sentence the context
-it would otherwise only have inside its full document.
+Each chunk is embedded with its document's title and a short caption in front of its own text
+(`api/assistant/rag/enrich.py`), because captions were the strongest single improvement of
+retrieval this project's search lab measured. A caption names the source document and says what
+that one fragment covers, giving a generic-looking sentence the context it would otherwise only
+have inside its full document.
 
 Captions live in a JSON file, `chunk_key` (a chunk's own sha256, `enrich.py`) mapped to its
 caption text, named by `ASSISTANT_CAPTIONS_FILE` and kept in the private corpus repository next
 to the local manifest, so its own `git describe` becomes part of `corpus_version` the same way
-the manifest's already does. Building a `captions` collection fails outright when none of its
+the manifest's already does. Building a collection fails outright when none of its
 chunks match an entry - a sign the file belongs to another corpus revision or chunker - and logs
 a warning, by count only, when just some chunks miss one.
 
 ### Refreshing captions after a corpus or chunker change
 
-1. `uv run python scripts/assistant/captions.py missing --strategy markdown_headers --size 500
-   --overlap-pct 10 --out batch.json` chunks the corpus exactly as a real ingest run would,
+1. `uv run python scripts/assistant/captions.py missing --size 500 --overlap-pct 10
+   --out batch.json` chunks the corpus exactly as a real ingest run would,
    reports how many of its chunks have no caption yet and how many captions match no chunk at
    all, and, with `--out`, writes the documents that do - full text and all - to a JSON file.
    It touches only the corpus and the captions file: no chat model, no embedding server, no
@@ -893,8 +862,8 @@ a warning, by count only, when just some chunks miss one.
    captions into `ASSISTANT_CAPTIONS_FILE`, creating it on the first run, and reports how many
    captions were added versus replaced.
 4. `captions.py prune`, with the same flags as `missing`, drops the captions whose fragment no
-   longer exists. Pass the flags of the collection you build: under a different chunker or
-   wave, captions that are still in use would count as stale. `missing` reports how many
+   longer exists. Pass the flags of the collection you build: under a different size, overlap
+   or wave, captions that are still in use would count as stale. `missing` reports how many
    captions `prune` would drop, so run it first; `prune` refuses outright when not a single
    caption matches a fragment.
 5. Commit the updated captions file in the corpus repository.
@@ -910,9 +879,9 @@ a warning, by count only, when just some chunks miss one.
 not the `assistant-db` container above. Without the `vector` extension next to that
 `postgresql@16`, these tests skip with a clear reason instead of running.
 
-Homebrew's own `pgvector` formula only builds against `postgresql@17`/`postgresql@18`, not
-the `@16` this project pins, so `brew install pgvector` will not help here. Build it from
-source against the right `pg_config` instead, following pgvector's own documented steps:
+Homebrew's own `pgvector` formula only builds against the newest PostgreSQL versions, not the
+`@16` this project pins, so `brew install pgvector` will not help here. Build it from source
+against the right `pg_config` instead, following pgvector's own documented steps:
 
 ```bash
 cd /tmp

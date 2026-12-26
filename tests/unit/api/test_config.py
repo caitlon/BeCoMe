@@ -2840,7 +2840,7 @@ class TestAssistantSettings:
         GIVEN Settings without an explicit override and no .env file in reach
         WHEN constructed
         THEN the answer model targets the local :8084 server, apart from the :8081
-             query-transform model, with an 800-token answer cap, a 2048-token query cap
+             query-translation model, with an 800-token answer cap, a 2048-token query cap
              and k=3 retrieval
         """
         # GIVEN

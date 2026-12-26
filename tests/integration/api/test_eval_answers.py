@@ -28,7 +28,7 @@ from langsmith import run_helpers
 from api.assistant import deps
 from api.assistant.agent import tracing
 from api.assistant.agent.prompt import SYSTEM_PROMPT
-from api.assistant.rag.retrieval import RetrievedChunk
+from api.assistant.rag.retrieval import retrieval_config
 from api.assistant.rate_limit import (
     get_assistant_address_throttle,
     get_assistant_global_throttle,
@@ -38,11 +38,13 @@ from api.auth.jwt import TokenError, decode_token
 from api.auth.revocation_store import get_revocation_store
 from api.config import get_settings
 from tests.integration.api.conftest import create_project, register_and_login, stored_accounts
+from tests.shared.assistant_builders import make_chunk
 from tests.shared.assistant_fakes import (
     DEFAULT_USAGE,
     ScriptedToolCallingModel,
     StaticDocsRetriever,
 )
+from tests.shared.assistant_fakes import scripted_answers as _scripted
 from tests.shared.scripts import load_script
 
 OWN_PROJECT = "Quince Harbour Tally"
@@ -51,10 +53,9 @@ ANSWER_URL = "http://runner:hunter2@127.0.0.1:9/v1"  # pragma: allowlist secret
 DB_URL = "postgresql+psycopg://u:p@127.0.0.1:9/db"  # pragma: allowlist secret
 # Spelled out, not read from the script, so that dropping a field there fails a test.
 PROVENANCE_FIELDS = (  # noqa: SIM905
-    "mode prompt_sha256 corpus_version app_version answer_model retrieval_mode "
-    "retrieval_query_transform retrieval_rerank retrieval_k answer_max_tokens query_model "
-    "max_tool_calls collection code_version answer_endpoint transport "
-    "answer_provider query_provider embedding_provider"
+    "mode prompt_sha256 corpus_version app_version answer_model retrieval_k retrieval_candidates "
+    "retrieval_word_weight answer_max_tokens query_model max_tool_calls collection code_version "
+    "answer_endpoint transport answer_provider query_provider embedding_provider"
 ).split()
 GOOD_ROW = json.dumps({"id": "q0", "arm": "cli", "status": "ok"})
 _ENV = {
@@ -108,24 +109,8 @@ def tracing_setting_on(monkeypatch):
     _enable_tracing_setting(monkeypatch)
 
 
-def _scripted(*answers: str) -> ScriptedToolCallingModel:
-    return ScriptedToolCallingModel(responses=[AIMessage(content=text) for text in answers])
-
-
 def _shown(model: ScriptedToolCallingModel) -> str:
     return "\n".join(message.text for call in model.seen for message in call)
-
-
-def _chunk(url: str | None, words: str) -> RetrievedChunk:
-    return RetrievedChunk(
-        text="x",
-        title="Guide",
-        section="Part",
-        url=url,
-        layer="public",
-        score=1.0,
-        chunk_text=words,
-    )
 
 
 def _setup(client, model, chunks=()):
@@ -185,7 +170,7 @@ class TestRunEval:
         THEN each gets a row with the listed fields, no credentials, and the product prompt hash
         """
         # GIVEN
-        chunks = [_chunk("https://example.test/g", "First."), _chunk(None, "Second.")]
+        chunks = [make_chunk("First.", url="https://example.test/g"), make_chunk("Second.")]
         fixtures = _setup(client, _scripted("It combines two.", "Zadne."), chunks)
         questions = [
             {"id": "q1", "question": "What does BeCoMe combine?", "lang": "en"},
@@ -223,6 +208,7 @@ class TestRunEval:
             "v1",
             "c2",
         )
+        assert (first["retrieval_candidates"], first["retrieval_word_weight"]) == (12, 1.25)
         assert first["timestamp"].endswith("+00:00")
         settings = get_settings()
         assert first["answer_max_tokens"] == settings.assistant_answer_max_tokens
@@ -1561,51 +1547,6 @@ class TestStream:
             _run(client, fixtures, question, output, stream=False)
         assert len(_rows(output)) == 1
 
-    def test_rows_from_before_the_stream_existed_count_as_chat(
-        self, assistant_settings, client, tmp_path
-    ):
-        """
-        GIVEN a row of the arm written before rows had a transport field
-        WHEN the arm is resumed over /chat, and then over the stream route
-        THEN the first run is accepted and the second is refused
-        """
-        # GIVEN
-        fixtures = _setup(client, _scripted("One.", "Two."))
-        output = tmp_path / "out.jsonl"
-        _run(client, fixtures, [{"id": "q1", "question": "One?"}], output)
-        legacy = {key: value for key, value in _rows(output)[0].items() if key != "transport"}
-        output.write_text(json.dumps(legacy) + "\n", encoding="utf-8")
-        second = [{"id": "q2", "question": "Two?"}]
-
-        # WHEN / THEN
-        with pytest.raises(ea.RunRefusedError, match="transport"):
-            _run(client, fixtures, second, output, stream=True)
-        assert _run(client, fixtures, second, output)["rows"] == 1
-
-    def test_rows_from_before_the_providers_existed_count_as_local(
-        self, assistant_settings, client, tmp_path
-    ):
-        """
-        GIVEN a row of the arm written before rows recorded a provider per role
-        WHEN the arm is resumed with every role local
-        THEN the run is accepted and appends its row
-        """
-        # GIVEN
-        fixtures = _setup(client, _scripted("One.", "Two."))
-        output = tmp_path / "out.jsonl"
-        _run(client, fixtures, [{"id": "q1", "question": "One?"}], output)
-        providers = {"answer_provider", "query_provider", "embedding_provider"}
-        legacy = {k: v for k, v in _rows(output)[0].items() if k not in providers}
-        output.write_text(json.dumps(legacy) + "\n", encoding="utf-8")
-
-        # WHEN
-        result = _run(client, fixtures, [{"id": "q2", "question": "Two?"}], output)
-
-        # THEN
-        assert result["rows"] == 1
-        for provider in sorted(providers):
-            assert {row[provider] for row in _rows(output)[1:]} == {"local"}
-
 
 class TestProvenance:
     """Rows of one arm must come from one configuration."""
@@ -1637,11 +1578,11 @@ class TestProvenance:
         assert len(_rows(output)) == 2
         assert other["rows"] == 1
         first = _rows(output)[0]
-        assert (first["retrieval_mode"], first["retrieval_query_transform"]) == (
-            "hybrid",
-            "translate_en",
-        )
-        assert first["retrieval_rerank"] is False
+        assert (
+            first["retrieval_k"],
+            first["retrieval_candidates"],
+            first["retrieval_word_weight"],
+        ) == (3, 12, 1.25)
 
     @pytest.mark.parametrize("field", PROVENANCE_FIELDS)
     def test_a_change_in_any_provenance_field_is_refused(
@@ -1665,6 +1606,27 @@ class TestProvenance:
             _run(client, fixtures, question, output)
         assert len(_rows(output)) == 1
 
+    @pytest.mark.parametrize("field", ["transport", "app_version"])
+    def test_a_row_without_a_provenance_field_is_refused(
+        self, field, assistant_settings, client, tmp_path
+    ):
+        """
+        GIVEN a row of this arm that lacks a provenance field, the current value set or null
+        WHEN the arm is run again
+        THEN the run is refused naming that field, and nothing is appended
+        """
+        # GIVEN
+        fixtures = _setup(client, _scripted("One.", "Two."))
+        output = tmp_path / "out.jsonl"
+        _run(client, fixtures, [{"id": "q1", "question": "One?"}], output)
+        row = {key: value for key, value in _rows(output)[0].items() if key != field}
+        output.write_text(json.dumps(row) + "\n", encoding="utf-8")
+
+        # WHEN / THEN
+        with pytest.raises(ea.RunRefusedError, match=field):
+            _run(client, fixtures, [{"id": "q2", "question": "Two?"}], output)
+        assert len(_rows(output)) == 1
+
     def test_the_recorded_retrieval_settings_are_what_deps_builds(self, monkeypatch):
         """
         GIVEN settings with a vector database URL and a changed retrieval k
@@ -1685,7 +1647,7 @@ class TestProvenance:
             retriever = deps.get_docs_retriever()
 
         # THEN
-        assert retriever._config == ea._retrieval_config(get_settings())
+        assert retriever._config == retrieval_config(get_settings())
         assert retriever._config.k == 7
 
     def test_main_exits_2_on_a_refused_run(self, assistant_settings, client, tmp_path, capsys):
@@ -1914,7 +1876,7 @@ class TestInputErrors:
 
         # THEN
         assert again["rows"] == 0
-        assert len(ea._read_rows(output)) == 1
+        assert len(ea.read_rows(output)) == 1
 
     def test_a_line_separator_inside_a_question_does_not_split_the_record(self, tmp_path):
         """

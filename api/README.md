@@ -63,6 +63,7 @@ api/
 │   ├── opinions.py         # /api/v1/projects/{id}/opinions
 │   ├── invitations.py      # /api/v1/invitations/*
 │   ├── calculate.py        # /api/v1/calculate
+│   ├── releasing_route.py  # Route class: gives the database connection back after a sync route
 │   ├── assistant.py        # /api/v1/assistant/* (registered when ASSISTANT_ENABLED)
 │   └── health.py           # /api/v1/health
 ├── schemas/            # Pydantic DTOs
@@ -75,6 +76,7 @@ api/
 ├── openapi_responses.py # The refusals the OpenAPI document declares
 ├── services/           # Business logic
 │   ├── user_service.py
+│   ├── account_deletion_service.py  # Erasure of an account in one transaction
 │   ├── project_service.py         # + membership / query services
 │   ├── opinion_service.py
 │   ├── invitation_service.py
@@ -93,23 +95,39 @@ api/
 │   ├── photo_links.py      # Photo proxy URL builder
 │   ├── stored_object.py    # Chunked read handle over a stored object
 │   └── streaming.py        # Streaming response that releases a stored object
+├── observability/      # Logging, and what log records and error reports may hold
+│   ├── logging_config.py    # Centralized logging + JSON formatter (test/prod)
+│   ├── logging_context.py   # Request-scoped correlation (request_id/user_id) via contextvars
+│   ├── foreign_records.py   # Reduces a library's log record to its message template
+│   ├── error_hooks.py       # Loop, thread and unraisable-exception handlers that log the type, never the message
+│   ├── sentry_filter.py     # What reaches the error tracker: data_collection, request/breadcrumb/span allowlists, exception values
+│   └── redis_error_text.py  # Cuts a Redis pipeline error back to the server's reason, a second layer for the error event
 ├── config.py           # Settings (Pydantic Settings) + deploy invariants
 ├── pagination.py       # Shared limit/offset params (cap 100) and the list cursor
-├── logging_config.py   # Centralized logging + JSON formatter (test/prod)
-├── logging_context.py  # Request-scoped correlation (request_id/user_id) via contextvars
 ├── dependencies.py     # DI factories + authorization
 ├── current_user.py     # CurrentUser dependency (cookie or Bearer)
 ├── human_check.py      # Turnstile check of a route
 ├── exceptions.py       # API exception hierarchy
-├── sentry_filter.py    # What reaches the error tracker: data_collection, request/breadcrumb/span allowlists, exception values
-├── redis_error_text.py # Cuts a Redis pipeline error back to the server's reason, a second layer for the error event
 ├── redis_timeouts.py   # Connect and read timeouts every Redis client takes
-├── error_hooks.py      # Loop, thread and unraisable-exception handlers that log the type, never the message
+├── store_threads.py    # Threads of their own for calls to Redis from a coroutine
 └── main.py             # FastAPI application (+ setup_logging, Sentry init)
 ```
 
 The import rules between these layers are import-linter contracts in `pyproject.toml`, checked
 by `uv run lint-imports`.
+
+FastAPI runs each sync dependency, the sync route and the check of its answer as separate
+worker-thread calls on one session. The call that used the database therefore gives the connection
+back, or requests that wait for a connection take every thread its holder needs. `ReleasingRoute`
+does it after a sync route. An async route does it in each call it sends to a thread, as
+`_run_and_release` in `routes/auth.py`, and a dependency for itself.
+`tests/guards/connection_guard.py` fails a test whose call keeps one.
+
+The Redis clients a request reaches are synchronous, so a coroutine asks a store through
+`run_in_store_thread` (`store_threads.py`), and `tests/guards/store_guard.py` fails a test whose request
+asked a store on the event loop. Those calls wait in 40 threads of their own, further ones queuing
+behind them, while sync routes and dependencies that ask Redis (sign-in, refresh, logout) and the
+assistant's limits wait in ordinary worker threads.
 
 ## API endpoints
 
@@ -256,9 +274,17 @@ to `3/minute`, the same value as the password change.
 
 An owned project left without a disposition returns `409` with code `account_has_owned_projects`,
 and a transfer to a non-member (a demo account counts as one) returns `422` with code
-`invalid_project_disposition`. Erasure also removes everything stored under the account's prefix in
-object storage. The user's opinions in other projects go with the account, and each of those projects
-gets its result recalculated in the same transaction, or removed when no opinion is left.
+`invalid_project_disposition`. The database work of a deletion is one transaction, so a refusal
+leaves the projects and the account as they were. The user's opinions in other projects go with the
+account, and each of those projects gets its result recalculated in the same transaction, or
+removed when no opinion is left.
+
+Everything stored under the account's prefix in object storage is removed before that
+transaction, so that no photo outlives its account. The dispositions are checked first, and a
+request refused there removes nothing. If a project changes between that check and the
+transaction, the deletion is refused with the projects and the account as they were, without the
+photo. A storage failure does not stop the deletion, and `scripts/remove_unused_photos.py` removes
+what stayed.
 
 ### Projects
 
@@ -272,12 +298,14 @@ gets its result recalculated in the same transaction, or removed when no opinion
 | GET | `/api/v1/projects/{id}/members` | List members |
 | DELETE | `/api/v1/projects/{id}/members/me` | Leave the project as the caller (`204`; discards their opinion and recalculates). The admin is refused with `409` and code `admin_cannot_leave` and must transfer ownership first; a non-member gets `404` |
 | DELETE | `/api/v1/projects/{id}/members/{user_id}` | Remove member (discards their opinion and recalculates) |
-| POST | `/api/v1/projects/{id}/transfer-ownership` | Transfer ownership to another member; a 409 when another transfer changed the owner while this one waited (reload and retry) |
+| POST | `/api/v1/projects/{id}/transfer-ownership` | Transfer ownership to another member; a 409 when another transfer changed the owner while this one was on its way (reload and retry) |
 | POST | `/api/v1/projects/{id}/invite` | Invite user; refusals carry a code: 404 `invitee_not_found`, 409 `already_invited`, `already_member` or `example_project_not_invitable` |
 | GET | `/api/v1/projects/{id}/invitations` | List the project's pending invitations (project admin only) |
 | DELETE | `/api/v1/projects/{id}/invitations/{invitation_id}` | Revoke a pending invitation (project admin only); 404 `invitation_not_found` (missing and another project's look the same) |
 
 The members list (`email`) and the opinions list (`user_email`) return an address only to the project admin and on the caller's own row; every other row has `null` in that field.
+
+An admin's write (update, delete, member removal, transfer, invite, revoke) checks the caller again before it writes. It is a `409` when ownership moved while the request was on its way, and a `404` when the project or the caller's membership is gone. A submitted opinion is checked again in the same way, against the caller's membership and the project's scale: a `404` when the project or the membership is gone, and the `422` below against the scale of that moment.
 
 ### Opinions
 
@@ -411,8 +439,8 @@ JSON on every deployed service, the Railway `dev` service included, since it is 
 a laptop. A drain can then index `event`, `request_id`, `status_code`, and `duration_ms`.
 
 Seven third-party loggers share those handlers at pinned levels (`_EXTERNAL_LOG_LEVELS` in
-`api/logging_config.py`). A library's record is written as its message template without the values,
-apart from `uvicorn.error` and `sqlalchemy.engine` (`api/foreign_records.py`). `uvicorn.error` sits at INFO, so a boot that never finished is visible
+`api/observability/logging_config.py`). A library's record is written as its message template without the values,
+apart from `uvicorn.error` and `sqlalchemy.engine` (`api/observability/foreign_records.py`). `uvicorn.error` sits at INFO, so a boot that never finished is visible
 in the drain. `httpx` and `botocore` sit at WARNING, since `email_sent` and `s3_upload` already
 cover their successful calls. `httpx2` and `urllib3`, the transports under the model, trace and
 storage clients, sit at WARNING too, because their INFO records carry a request's full URL with its

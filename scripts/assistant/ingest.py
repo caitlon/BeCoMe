@@ -1,13 +1,12 @@
 #!/usr/bin/env python3
 """Build one named document collection for the local assistant.
 
-Reads Settings for the vector database URL, embedding model, and local corpus
-locations, then builds exactly one collection per invocation - run it once per
-chunker/context/wave variant the retrieval experiments want to compare.
+Reads Settings for the vector database URL, embedding model, captions file, and local
+corpus locations, then builds one collection per invocation.
 
     uv run python scripts/assistant/ingest.py \\
-        --name docs_markdown_headers_500_o10_captions_bge_m3 --strategy markdown_headers \\
-        --size 500 --overlap-pct 10 --context captions
+        --name docs_markdown_headers_500_o10_captions_bge_m3 \\
+        --size 500 --overlap-pct 10
 
 Needs the "assistant" extra (uv sync --extra assistant) and the embedding endpoint the
 settings point at: a local llama-server or the hosted API (api/assistant/README.md).
@@ -28,7 +27,7 @@ from api.assistant.rag.pipeline import (
 )
 from api.assistant.rag.screening import FlaggedChunk
 from api.config import get_settings
-from api.error_hooks import install_process_hooks
+from api.observability.error_hooks import install_process_hooks
 from api.utils.invisible import strip_invisible
 
 
@@ -39,21 +38,9 @@ def _parse_args() -> argparse.Namespace:
     """
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--name", required=True, help="Collection table name, e.g. docs_default")
-    parser.add_argument(
-        "--strategy",
-        required=True,
-        choices=["fixed", "recursive", "markdown_headers", "sentences", "semantic", "parent_child"],
-        help="Chunking strategy",
-    )
     parser.add_argument("--size", type=int, default=500, help="Target chunk size in characters")
     parser.add_argument(
         "--overlap-pct", type=int, default=10, help="Chunk overlap, as a percentage of size"
-    )
-    parser.add_argument(
-        "--context",
-        default="none",
-        choices=["none", "heading_path", "llm_context", "doc_summary", "captions"],
-        help="Per-chunk context mode",
     )
     parser.add_argument("--wave", type=int, default=1, help="Highest corpus wave to include")
     parser.add_argument(
@@ -68,6 +55,15 @@ def _parse_args() -> argparse.Namespace:
             "editing any of them or changing the chunker flags changes it."
         ),
     )
+    parser.add_argument(
+        "--allow-shrink",
+        action="store_true",
+        help=(
+            "Replace the live collection even when this build has fewer than nine tenths of its "
+            "chunks. Without the flag such a build stops and writes nothing. A build with no "
+            "chunks stops either way."
+        ),
+    )
     return parser.parse_args()
 
 
@@ -79,10 +75,10 @@ def _build_spec(args: argparse.Namespace) -> CollectionSpec:
     """
     return CollectionSpec(
         name=args.name,
-        chunker=ChunkerConfig(strategy=args.strategy, size=args.size, overlap_pct=args.overlap_pct),
-        context=args.context,
+        chunker=ChunkerConfig(size=args.size, overlap_pct=args.overlap_pct),
         wave=args.wave,
         accepted_flagged=frozenset(key.strip().lower() for key in args.accept_flagged),
+        allow_shrink=args.allow_shrink,
     )
 
 

@@ -271,7 +271,7 @@ pytest_add_cli_args_test_selection = [
 # mutmut drives pytest in-process from a copy of the project in mutants/, so the
 # global addopts must not apply there: xdist workers would hide the stats mutmut
 # collects, and coverage would only slow every mutant run down.
-pytest_add_cli_args = ["-o", "addopts=", "-p", "tests.mutmut_support"]
+pytest_add_cli_args = ["-o", "addopts=", "-p", "tests.shared.mutmut_support"]
 
 # Layer boundaries of the backend, checked by `uv run lint-imports` in CI. No import is
 # exempt: import-linter leaves an ignored import out of its graph, so a cycle that closes

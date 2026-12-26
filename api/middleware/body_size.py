@@ -205,10 +205,5 @@ class BodySizeLimitMiddleware:
         :param receive: The ASGI receive callable.
         :param send: The ASGI send callable.
         """
-        # A content type named here goes on the wire ahead of the content length.
-        response = JSONResponse(
-            {"detail": BODY_TOO_LARGE_DETAIL},
-            status_code=413,
-            headers={"content-type": "application/json"},
-        )
+        response = JSONResponse({"detail": BODY_TOO_LARGE_DETAIL}, status_code=413)
         await response(scope, receive, send)

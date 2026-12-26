@@ -155,12 +155,11 @@ class TestPagination:
         assert asked == [(MAX_PAGE_SIZE, 0), (MAX_PAGE_SIZE, MAX_PAGE_SIZE)]
 
     @pytest.mark.asyncio
-    @pytest.mark.parametrize(("kwargs", "expected"), [({}, True), ({"full": True}, False)])
-    async def test_get_opinions_asks_for_the_assistant_view_unless_full(self, kwargs, expected):
+    async def test_get_opinions_asks_for_the_assistant_view(self):
         """
         GIVEN a stand-in opinions endpoint that records the for_assistant parameter
-        WHEN get_opinions is called by default, and again with full=True
-        THEN the default asks for the assistant view on every page and full=True does not
+        WHEN get_opinions is called
+        THEN it asks for the assistant view on every page
         """
         # GIVEN
         rows = [_opinion_row(n) for n in range(MAX_PAGE_SIZE + 1)]
@@ -177,11 +176,11 @@ class TestPagination:
         api_client = UserApiClient(app=app, access_token="t", client_ip="127.0.0.1")
 
         # WHEN
-        await api_client.get_opinions(str(uuid4()), **kwargs)
+        await api_client.get_opinions(str(uuid4()))
         await api_client.aclose()
 
         # THEN
-        assert asked == [expected, expected]
+        assert asked == [True, True]
 
     @pytest.mark.asyncio
     async def test_list_projects_stops_at_an_empty_page(self):

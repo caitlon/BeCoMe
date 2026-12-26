@@ -42,7 +42,7 @@ checked, is in [`data-location.md`](data-location.md).
 | Input validation | Implemented | `api/schemas/` |
 | Configuration invariants per profile | Implemented | `api/config.py` |
 | Network and edge: Cloudflare, Access on dev, CORS, headers | Implemented | `api/main.py`, `api/middleware/origin_lock.py`, Cloudflare |
-| Logging, observability, and PII scrubbing | Implemented | `api/logging_config.py`, `api/logging_context.py` |
+| Logging, observability, and PII scrubbing | Implemented | `api/observability/logging_config.py`, `api/observability/logging_context.py` |
 | Secrets management and rotation | Implemented | Railway variables, [below](#secrets) |
 | Dependencies and code scanning | Implemented | `.github/dependabot.yml`, `.github/workflows/`, [below](#dependencies-and-code-scanning) |
 | GDPR export and erasure | Implemented | `api/routes/users.py` |
@@ -420,6 +420,11 @@ A member who lacks the required role (an expert attempting an admin action) gets
 since they already know the project is there. For audit, the API logs a denial as
 `access_denied` and a missing project as `project_not_found`, both with the project and user id.
 
+Another request can commit between the access check and the route's own work. Every write of an
+admin therefore reads the caller's membership and role again, in the transaction that writes and
+under the project's row lock (`api/services/project_lock.py`), and every submission of an opinion
+the membership and the scale. A caller who has lost what the write needs changes nothing.
+
 Row-level security is deliberately off (migration `c83186b79ad7`): the tables arrived from
 Supabase with RLS enabled and forced but no policies, which is a no-op for a superuser and a
 total lockout for the least-privilege `become_app` role. Authorization therefore has no
@@ -512,11 +517,16 @@ cannot be counted there either passes. During an outage every route counts `LIMI
 `60/minute` per client address and path in each process, in place of its shared limits. When Redis
 refuses a write and answers the PING that slowapi sends at most once a second, the usual limits are
 counted in memory instead. A route with its own limit also keeps counting the two default limits, in
-the same process. The limiter's Redis client times out after 2 seconds on connect and on read, and
-`enforce_default_limits` is a plain function that FastAPI runs in a worker thread, so a slow store
-never holds the event loop. slowapi reports its own failures to a logger that writes nowhere, so a
-filter on that logger (`LimiterLog`) writes them on `api.ratelimit`:
-`rate_limit_store_down`, a warning, when the counting moves into the process;
+the same process. The limiter's Redis client times out after 2 seconds on connect and on read. A
+slow store does not hold the event loop: the default limits (`enforce_default_limits`), the limit
+of an async route's own, the token check, the profile cache, the mail limits of registration,
+resend-verification and forgot-password, and the cached verdict of an email domain are all asked
+through `run_in_store_thread` (`api/store_threads.py`). These calls made from coroutines wait in up
+to 40 threads of their own and further ones queue, while sync routes and dependencies that ask
+Redis, such as sign-in, refresh and logout, and the assistant's limits wait in ordinary worker
+threads. `/health` waits for no thread. slowapi reports its own failures to a logger that writes
+nowhere, so a filter on that logger (`LimiterLog`) writes them on
+`api.ratelimit`: `rate_limit_store_down`, a warning, when the counting moves into the process;
 `rate_limit_store_recovered`, at INFO, once a request is counted in Redis again; and
 `rate_limiter_record`, at slowapi's level, for anything else it reports at WARNING or above.
 `FallbackLimiter` adds
@@ -667,19 +677,17 @@ expert's name and position in the opinions block, except for members who objecte
 everyone but themselves. The result block still includes their values in the aggregates (mean,
 median, best compromise, number of experts), so with a single objector their values follow from the
 aggregates and the visible rows; the prompt forbids the model to compute them. The missing row also
-shows other members who objected. Tracing sends the text of questions, history, tool replies and
-answers to LangSmith, but the names and positions of the turn's participants are replaced before
-anything leaves the process, and a trace is dropped rather than sent unmasked when the roster of the
-turn's project cannot be read. A turn that has participants and holds writing in a script other than
-Latin is not sent either. The mask does not find a stored name in another alphabet. It also reads
-text with its character references decoded, as the chat panel shows it. The mask misses
-typos, diminutives, forms that change a word's stem, a position the model translates or paraphrases
-and names inside e-mail addresses, and the drop for an unread roster does not cover a project of more
-than 100 experts, nor a turn with no current project whose text names
-another project's experts. The full list is in
-[`api/assistant/README.md`](../api/assistant/README.md#tracing). With `assistant_langsmith_enabled`
-on, a deployed service must use the EU endpoint and a named project other than the local default,
-and the LangSmith library's own switches (`LANGSMITH_TRACING` and its `LANGCHAIN_` variants) and its
+shows other members who objected. Tracing records a chat turn only when it certainly reads nothing
+of a project: the mode is `workflow`, and neither the request nor the turn's context names a
+project. For such a turn LangSmith gets the question, the history, the documents found, the model
+calls and the answer, a name typed into the question included. For every other turn no run is made,
+so nothing the turn reads from a project reaches LangSmith. The rule leans on the chat panel, which
+keeps one conversation per project and one for the general window. A request built by hand sends
+whatever its author put into it. The tracing section of
+[`api/assistant/README.md`](../api/assistant/README.md#tracing) has the detail. With
+`assistant_langsmith_enabled` on, a deployed service must use the EU endpoint and a named project
+other than the local default, and the LangSmith library's own switches (`LANGSMITH_TRACING` and its
+`LANGCHAIN_` variants) and its
 `RUNS_ENDPOINTS` lists are refused there: `assistant_langsmith_enabled` is the only way to turn
 tracing on. The key, https and loopback checks stay in `_validate_assistant_providers`. On a
 deployed service with the assistant on the validator also pins each hosted role: the base URL host must be in
@@ -834,8 +842,9 @@ the browser drops the request before it reaches the origin and nothing appears i
 Its `script-src` also allows exactly one inline script, by its sha256 hash and never with
 `'unsafe-inline'`: the pre-paint script in `frontend/index.html`, which sets the theme class
 and a language flag on `<html>` before first paint. It reads two `localStorage` keys
-(`become-theme`, `become-language`) and the browser's language list, and takes no input from
-the URL. Changing one byte of it changes the hash, and the same test fails until `nginx.conf`
+(`become-theme`, `become-language`), the language that the build wrote on the page and the browser's
+language list, and takes no input from the URL. It also keeps the last click on a button that comes before the app, in memory only, and the app
+then makes that click again. Changing one byte of it changes the hash, and the same test fails until `nginx.conf`
 carries the new one.
 
 The build prerenders the public pages, and nginx sends their HTML with `expires -1`, which gives
@@ -847,6 +856,14 @@ from locations with no `add_header`, and every unknown path answers a real 404.
 CSP header on each. The prerender fails the build on a `<script>` in the rendered HTML, and
 `check-prerender.sh` also checks that every inline script of every built page has its hash in the
 policy.
+
+A public page exists in English and in Czech, and nginx picks the file by the cookie `become_language`, then
+by `Accept-Language`. Both inputs only choose between two file names written in `nginx.conf`, so no
+value of theirs reaches a path or an answer. `Vary` names them. It comes from a variable at the server
+level for the reason above. The cookie holds `en` or `cs` and nothing about the person. A script writes it, so it
+is not `HttpOnly`. It has `SameSite=Lax`, `Secure` on HTTPS and no `Domain`, and it ends with the browser session. Cloudflare does not
+cache the HTML (`cf-cache-status: DYNAMIC`). A cache rule that did would have to switch `Vary` on as
+well, because Cloudflare leaves it out of the cache key otherwise.
 
 Both tiers send `X-XSS-Protection: 0` on purpose: the legacy auditor it enables is
 unreliable, browsers have dropped it, and its blocking mode has itself leaked cross-origin
@@ -861,7 +878,7 @@ otherwise (`api/middleware/request_logging.py`).
 
 The deployed profiles emit structured JSON. Each request carries an `X-Request-ID`, and a
 context filter binds that request id and the acting user id onto every `api.*` log record
-through contextvars (`api/logging_context.py`), so a service or security log line traces
+through contextvars (`api/observability/logging_context.py`), so a service or security log line traces
 back to a request without threading identifiers by hand. Personal data stays out of the
 logs: what goes into the record is a truncated keyed digest (`email_hash`), never the
 address itself. The key matters, because anyone holding the logs can reproduce a plain
@@ -892,7 +909,7 @@ CSRF and rate-limit events carry it too.
 The value comes from `get_client_ip`, so a request without the origin secret logs the
 `unverified-origin` constant instead of an address. The privacy notice discloses this.
 Sentry events hold no client address. The backend leaves it out, including the `ip` field of
-the log records the SDK turns into breadcrumbs and event extras (`api/sentry_filter.py`,
+the log records the SDK turns into breadcrumbs and event extras (`api/observability/sentry_filter.py`,
 below). The browser SDK runs with `userInfo` off (`reportingOptions` in
 `frontend/src/lib/sentry.ts`), which tells Sentry not to infer the address of the sender.
 Sentry would still look up the city of that address, so the browser's events carry an empty
@@ -917,12 +934,12 @@ exactly the oracle the key in `hash_email` prevents, so no record in those modul
 account. That covers the traceback too: redis-py writes the text of a failed pipeline command, key
 included, into the error's message. A log traceback prints only the class of the error, and the
 error tracker's event holds no message of a Redis error, so for both the cut is a second layer.
-`api/redis_error_text.py` still cuts the error back to the server's reason before the three
+`api/observability/redis_error_text.py` still cuts the error back to the server's reason before the three
 throttles and the revocation store log it. The `RevocationStoreError` the store raises has a fixed
 message and keeps the Redis error as its cause. A connection error keeps the address of
 the store. The two in `api/auth/` name the flow (`key_prefix`, `op`), and the assistant's names
 only its event. The address-scoped event belongs at the call site in `api/routes/auth.py`, which
-has the keyed tag. Second, `api/logging_config.py` pins `sqlalchemy.engine` at WARNING, and that
+has the keyed tag. Second, `api/observability/logging_config.py` pins `sqlalchemy.engine` at WARNING, and that
 logger must stay above DEBUG on any deployed service: its DEBUG level prints bound query
 parameters, which on this schema means bcrypt hashes, addresses, names, and reset-token hashes
 shipped to the log drain in the clear. That pin matters because the dev deploy now runs at
@@ -1036,7 +1053,7 @@ receive, so that trigger stays unwatched until it is decided where metrics live.
 What Sentry receives of a request, and the frame locals of a traceback, are limited by separate
 settings, and the product needs both. Two layers keep request data out, and each is tested without
 the other (`tests/unit/api/test_sentry_collection.py`). The first is the SDK's own `data_collection`
-option (sentry-sdk 3.1.0), which `data_collection()` in `api/sentry_filter.py` builds and
+option (sentry-sdk 3.1.0), which `data_collection()` in `api/observability/sentry_filter.py` builds and
 `api/main.py` passes to `sentry_sdk.init`. The SDK's defaults for it collect widely: the user, the
 query string, request bodies, model and GraphQL data, the parameters of a query and frame locals. So
 every key is set on purpose. `user_info` is off, which leaves the client address off events and
@@ -1058,7 +1075,7 @@ this, because it matches local *names* against a denylist and the leaking local 
 hook looks into frame variables, so frame locals are the one kind of request data that only the SDK
 setting keeps out. As a second line of defence, the credential fields in `api/schemas/auth.py` carry
 `repr=False`, so those values stay out of any `repr()` regardless of who calls it. The second layer
-is three hooks in `api/sentry_filter.py`: one for events, one for spans and one for the breadcrumbs
+is three hooks in `api/observability/sentry_filter.py`: one for events, one for spans and one for the breadcrumbs
 of library log records. `before_send` is `filter_event`. It drops the repeats of a
 failed start or stop, described below, and runs `scrub_request_data` on every other event, which
 includes the events of the logging integration and of the SDK's unraisable-exception hook. That
@@ -1094,7 +1111,7 @@ so all three are listed. A failure of the assistant reaches Sentry through its l
 names the exception type only. The app passes `LoggingIntegration(level=None, event_level=ERROR,
 breadcrumb_level=INFO)`. An ERROR record becomes an issue and an INFO record becomes a breadcrumb.
 The request lines of the HTTP clients stay out of those breadcrumbs: `httpx`, `httpx2`, `urllib3`
-and `botocore` are pinned at WARNING in `api/logging_config.py`, because `httpx2` logs every request
+and `botocore` are pinned at WARNING in `api/observability/logging_config.py`, because `httpx2` logs every request
 at INFO with its full URL and `urllib3` a redirect with its target and the new location. The
 WARNING records of `urllib3.connectionpool` and `urllib3.connection` carry a request target too,
 and the SDK's logging integration ignores both loggers by default. A test notices if it stops.
@@ -1163,7 +1180,7 @@ Four hooks of the interpreter and the event loop print the message on their own,
 formatters, to stderr, which Railway keeps: the loop's default handler, which puts the `repr()` of
 its context into a log message (for a task nobody awaited, that `repr()` holds
 `exception=<Type('message')>`), `threading.excepthook`, `sys.unraisablehook` and `sys.excepthook`.
-`api/error_hooks.py` takes their place. `api/main.py` calls `install_process_hooks` once, before it
+`api/observability/error_hooks.py` takes their place. `api/main.py` calls `install_process_hooks` once, before it
 imports the modules that read the settings and open the rate limiter's storage, so the three hooks
 of the interpreter cover every thread and every unraisable exception from the import to the exit of
 the process. The lifespan sets the handler of the server's event loop at startup and puts the
@@ -1184,8 +1201,8 @@ have shut down, so a finaliser that raises that late gets a hook of its own, `ex
 which prints one line with the exception type, the file and the line. Sentry does not receive it.
 
 The vector store's shared loop keeps its handler for the life of the process: the lifespan
-restores only the server loop. Four operator scripts in `scripts/assistant/`,
-`ingest.py`, `eval_retrieval.py`, `captions.py` and `seed_eval_fixtures.py`, do not call
+restores only the server loop. Five operator scripts in `scripts/assistant/`,
+`ingest.py`, `eval_retrieval.py`, `captions.py`, `grade_answers.py` and `seed_eval_fixtures.py`, do not call
 `setup_logging`, which would ship an operator's run to the drain. They call `install_process_hooks`
 alone, once their imports are done. A record then goes through the last-resort handler with its reducing formatter and filter, and an
 exception that ends the script, a thread or a finaliser of it is printed as a record too. The
@@ -1198,7 +1215,7 @@ does not change.
 
 A library's own log call follows none of the rules for `api.*`. It can format the exception it caught,
 a request target or the `repr()` of a task into the message, and then no formatter finds an
-exception to reduce. So `reduce_foreign_record` (`api/foreign_records.py`) rewrites the record of
+exception to reduce. So `reduce_foreign_record` (`api/observability/foreign_records.py`) rewrites the record of
 every logger outside `api`. The level, the logger, the traceback of `exc_info` and the first line of
 the message template stay, followed by the module and line that logged it, as in
 `error connecting in %r: %s [pool:680] (OperationalError)`. The type of an exception among the
@@ -1431,7 +1448,7 @@ to the client alert. The server error alert is still counted.
 
 A new refusal is declared on its route with `refusals(...)` from `api/openapi_responses.py`.
 The API integration tests compare the answers of the app's routes with the OpenAPI document
-(`tests/api_answer_guard.py`). They fail on an undeclared status or content type and, for a
+(`tests/guards/api_answer_guard.py`). They fail on an undeclared status or content type and, for a
 refusal, on an undeclared body shape or `code`. The `detail` texts are not compared.
 
 A finding that is already known and tracked can be let through by its fingerprint, which
@@ -1452,15 +1469,30 @@ password, which is checked before anything else, with the same rate limit value 
 change and the same per-account counter of wrong passwords. It also carries a disposition for
 every project the user still admins, either transferring it to another member or deleting it,
 and the account is removed only once every owned project has one. That keeps one person's
-erasure from silently taking a whole panel's opinions with it. The same operation removes
-everything stored under the account's prefix in object storage, so erasure covers stored media
-too, a photo uploaded while the deletion runs included. A storage failure is logged and does not
-stop the deletion; `scripts/remove_unused_photos.py`, run by an operator, then finds and removes
-what stayed.
+erasure from silently taking a whole panel's opinions with it.
 
-The user's opinions in projects they do not own go with the account through the foreign-key
-cascade, and each of those projects gets its result recalculated in the same transaction, or
-removed when no opinion is left (`api/services/user_service.py`).
+All database work of an erasure is one transaction (`api/services/account_deletion_service.py`).
+It locks every project the account touches and then the account's row, and checks the
+dispositions under those locks, so a refusal there changes nothing in the database, whatever other
+requests did meanwhile. The user's opinions in projects they do not own go with the account through
+the foreign-key cascade, and each of those projects gets its result recalculated, or removed when
+no opinion is left. The transfers, the project deletions, the account and those results are
+committed together.
+
+Stored files go before the account, so that a process that stops between the two leaves no photo
+of a person who no longer exists. The dispositions are first checked without locks, and a request
+refused there touches nothing. Then everything stored under the account's prefix in object storage
+is removed, then the database transaction runs, then the photo whose key the account held is
+removed, which covers an upload that committed meanwhile, and last the account's tokens are
+revoked. A deletion refused by the transaction, for a project that changed after the first check,
+leaves the projects and the account as they were, without the photo. When the commit raises, because
+the connection dropped before the database answered, the account's row is read back. If it is gone,
+the deletion went through and the request goes on as usual. If it is there, the caller gets a `500`,
+and the projects and the account stay as after a refusal. If the database cannot answer that either,
+the caller gets a `500`, `account_deletion_unconfirmed` is logged and the cached account is dropped,
+so that the access tokens of an account that is gone are refused. A storage failure is logged and
+does not stop the deletion. `scripts/remove_unused_photos.py`, run by an operator, then finds and
+removes what stayed.
 
 When an admin removes a member from a project, `remove_member`
 (`api/services/project_membership_service.py`) deletes the membership and that member's

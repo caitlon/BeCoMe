@@ -52,10 +52,11 @@ has two layers.
 
 The **public layer** is in this repository: the pages of this documentation site, the root
 `README.md` and the READMEs of the examples, and the help and FAQ texts of the app in English and
-Czech. Three engineering pages are left out on purpose: the security posture, the environment setup,
-and the secrets runbook. They cover infrastructure and security detail rather than the method or the
-app, and two of them are not published on this site either. This page is not left out. The assistant
-can read it, and it can answer "how do you work?" from it.
+Czech. Of these, only files that git tracks are indexed. Three engineering pages are left out on
+purpose: the security posture, the environment setup, and the secrets runbook. They cover
+infrastructure and security detail rather than the method or the app, and two of them are not
+published on this site either. This page is not left out. The assistant can read it, and it can
+answer "how do you work?" from it.
 
 The **local layer** holds published works that this repository does not redistribute: the article
 that introduced the method, the bachelor thesis the app grew out of, and the papers behind the
@@ -77,9 +78,9 @@ pieces of about 500 characters with a 10% overlap. Every passage keeps its headi
 
 Twenty-two ways of cutting were measured on development questions, and nine of them tied on how
 often the right passage was among the first five. Cutting at headings was chosen among the nine
-because it is the one that keeps the section name. Semantic chunking, which cuts where the meaning
-shifts, came last: it made few large passages and found the right one in about half of the
-questions.
+because it is the one that keeps the section name. Cutting where the meaning shifts came last: it
+made few large passages and found the right one in about half of the questions. On this page a
+passage counts as the right one when it comes from the right document.
 
 Before a passage is indexed, a caption of one or two sentences is put in front of it, together with
 the document's title. The caption says what the passage is about in plain English, so a passage that
@@ -108,29 +109,45 @@ The two rankings are merged by reciprocal rank fusion, which scores a passage by
 each list rather than by the raw scores. The merge runs in the app, not in PostgreSQL, because
 PostgreSQL has no Czech text-search configuration.
 
-Most documents are in English, so a word search for a Czech question finds nothing. A Czech
-question is therefore translated into English before the search, by a model at temperature 0. A
-question that already reads as English is searched as written. Some labels of the Czech interface
-have an English name that a plain translation misses: the badge "Spolehlivost" is "Confidence", not
-"reliability". A question with such a label goes to the translator together with the English name.
-On a held-out set of 37 questions, translation by a small local model raised the share of Czech
-questions with the right passage among the first five from 80% to 95%. That small model has no host
-in the EU, so the deployed services translate with `Qwen3.5-9B` instead, and with it the share is
-85%. English questions gained nothing from translation, so they skip it and save almost half a
-second.
+Each list gives its first twelve passages to the merge, and a place in the word list counts a
+quarter more than the same place in the meaning list. The word list holds only passages that share a
+word with the question. The passage closest in meaning always keeps one of the three places, because
+a question asked in other words than the documents shares few words with the right page. These
+choices were measured on 35 and 37 questions. The right document is among the three passages for 91%
+of the first set instead of 83%, and for 92% of the second instead of 89%. The answers to 45
+questions, judged without knowing the setting, showed no difference beyond the noise. More
+candidates alone, another weight alone, or a limit on passages from one document did not help both
+sets. On the present documents the right one is among the three for 94% of the first set and 95% of
+the second.
 
-The search returns three passages. With the small local translator, three passages held the right
-one for 92% of the held-out questions, against 97% for five. With the deployed translator, the same
-measurement gives 89% for three passages and 92% for five. Giving the model five passages did not
-make its answers more complete. It only added claims that the passages do not support.
+Most documents are in English, so a word search for a Czech question finds nothing. A Czech question
+is therefore translated into English before the search, by a model at temperature 0. The request
+says that the text is Czech, because the model otherwise can read "chyba" (an error) as the Polish
+word for "perhaps". A question that already reads as English is searched as written. Some labels of
+the Czech interface have an English name that a plain translation misses: the badge "Spolehlivost"
+is "Confidence", not "reliability". A question with such a label goes to the translator together
+with the English name. On a held-out set of 37 questions, in an earlier measurement with five
+candidates a ranking, translation by a small local model raised the share of Czech questions with
+the right passage among the first five from 80% to 95%. That small model has no host in the EU, so
+the deployed services translate with `Qwen3.5-9B` instead, and with it the present search also puts
+it among the first five for 95% of the Czech questions. English questions gained nothing from
+translation, so they skip it and save almost half a second.
 
-Two common additions were measured and left out:
+The search returns three passages. In an earlier measurement, with five candidates a ranking on an
+older set of documents, the small local translator put the right one among three passages for 92% of
+the held-out questions, against 97% for five. With the deployed translator, the present search puts
+it among three passages for 95% of all the held-out questions, and among five for 97%. Giving the
+model five passages did not make its answers more complete. It only added claims that the passages
+do not support.
 
-- **A reranker**, a second model that reorders the candidates, improved the meaning search alone
-  but barely changed the combined one. The reranker costs half a second to a second per question
-  and has no host in the EU.
-- **A hypothetical answer** used as the search query added nothing to the final setup and cost
-  about two seconds per question.
+No second model reorders the merged passages before the three are picked. One that does was
+measured: it improved the meaning search alone, barely changed the combined one, cost half a second
+to a second per question and has no host in the EU.
+
+The question is not rewritten in any other way. A made-up answer in its place added nothing in
+either setup it was tried on and cost about two seconds per question. Paraphrases of the question
+searched beside it did not help either: the right passage was among the first five for 80% of 15
+development questions, against 87% for the question alone. The translation gave 93%.
 
 The search uses your latest message on its own. A follow-up such as "and why is that?" is searched
 as it stands, without the earlier turns, which is a known limit.
@@ -143,24 +160,33 @@ with your access, so the assistant sees exactly what you see as a member of the 
 read-only requests and cannot change anything. A project you cannot open is refused the same way
 the app refuses it.
 
-What reaches the model passes a list of allowed fields. Email addresses, account IDs and photos
-are dropped. Each opinion carries the expert's name, position and values, and at most 50 opinions
-are sent. A member who hid their opinions from other members' assistants is left out of the list
-entirely, though the result still counts them. Names, positions and descriptions are typed by
-users, so they are cleaned, shortened, and marked as data that the model must not follow as
-instructions. Nobody has checked them, so the model reports them as what was entered in the
-project, never as verified facts. The documentation passages and the assistant's earlier answers
-in the conversation are marked the same way, as reference text the model must not follow as
-instructions. The full list of what is sent is in
-[What the assistant sends](user/security.md#what-the-assistant-sends).
+What reaches the model passes a list of allowed fields. Email addresses, account IDs and photos are
+dropped. Each opinion carries the expert's name, position and values, and at most 50 opinions are
+sent. They are sorted by centroid, the lowest first. A line above them names who gave the lowest
+value, the highest value and the widest range, so the model repeats it instead of comparing numbers.
+Of more than three experts who share one of these, it gives the count. In each opinion the centroid
+comes first, as its value, and then the lower bound, the peak and the upper bound. Of more than 50
+opinions, the 25 lowest and the 25 highest are sent, with the number left out between them. The line
+on the lowest value, the highest value and the widest range takes in the left-out opinions too, so
+it can send the name and the bounds of an expert whose opinion is not in the list. A line above the
+list says how the opinions lie on the scale: from where to where they reach and how far that is, or
+which groups they fall into and how far apart those are ([How the answer is
+written](#how-the-answer-is-written)). A member who hid their opinions from other members'
+assistants is left out of the list entirely, though the result still counts them. Names, positions
+and descriptions are typed by users, so they are cleaned, shortened, and marked as data that the
+model must not follow as instructions. Nobody has checked them, so the model reports them as what
+was entered in the project, never as verified facts. The documentation passages and the assistant's
+earlier answers in the conversation are marked the same way, as reference text the model must not
+follow as instructions. The full list of what is sent is in [What the assistant
+sends](user/security.md#what-the-assistant-sends).
 
 Your earlier messages go along with the question, up to the last 20 and about 6,000 characters in
 total. The server keeps no conversation history to answer from. The conversation lives in your
 browser tab, and a sign-out in any tab of the browser erases it in every open one. A tab opened
-again later under another account removes what the earlier account left in it. Turns, the answers
-included, are also recorded in a trace store in the EU and kept there for 14 days, with member names
-and positions replaced by labels. Some turns are not recorded:
-[Assistant traces and the name mask](data-location.md#assistant-traces-and-the-name-mask) says which.
+again later under another account removes what the earlier account left in it. A question sent
+while the panel is set to "Method and app" is also recorded, with its answer, in a trace store in the
+EU and kept there for 14 days. While it is set to a project, nothing of the turn is recorded there:
+[Assistant traces](data-location.md#assistant-traces) has the rule.
 
 ## Why the code fetches the data instead of the model
 
@@ -190,7 +216,7 @@ The instructions tell the model to state a fact only when a passage or the proje
 it, to say so when it does not know, and never to compute a number itself. They also pin three
 facts about the method that are easy to misread. One of them is that a small maximum error does
 not mean the experts agree: every model tested made that mistake. The instructions also give the
-agreement levels, which follow from the maximum error as a share of the scale width: up to 5% is
+confidence levels, which follow from the maximum error as a share of the scale width: up to 5% is
 high and up to 10% is moderate.
 
 Because the model may not compute, the server gives it two numbers beside the result: the difference
@@ -198,6 +224,21 @@ between the mean and the median, and the maximum error as a share of the scale. 
 half of that difference, and without the two numbers the model mixed them up. In 110 questions about
 the example project, judged without knowing which version had answered, the answers that did so fell
 from 23 to 8.
+
+The same goes for the group as a whole. Asked whether the experts agree or how they are divided, a
+model of this size saw two camps where there were none, or miscounted them, so the code counts and
+the data says it. A gap between two neighbouring opinions stands out when it is at least 15% of the
+scale width and at least twice as wide as every gap that does not. At most half of the gaps can
+stand out. The groups on both sides of such a gap are named with their size and their borders, and
+without one the line says that no groups can be named. Of two opinions it gives only the distance. A
+list that lacks the opinions of some members says so, and that the whole group can look different.
+In the `agent` and `hybrid` modes the tool that lists the opinions knows neither the scale nor the
+number of experts, so it says none of this. This describes the list and does not measure agreement,
+for which the application has no number. The level is passed under the name it has on the page, with
+a note that it compares only the mean with the median. On 13 groups (the example project and twelve
+invented ones) and ten questions about each, judged without knowing which version had answered, the
+answers with something false about the group, or with the level or the error given as the reason,
+fell from 50 of 130 to 11.
 
 The answer is in the language of the question. When the server is sure the question is Czech or
 English, it adds a line that names the language, because the passages are mostly English and pull
@@ -211,7 +252,7 @@ questions that are about the documentation, putting the whole public documentati
 input instead of three passages was not better either, and it used about 50 times as many tokens.
 
 The measurements also show where the limit lies. On the held-out questions, the search with the
-deployed translator puts the right passage in front of the model for about nine questions in ten. On
+deployed translator puts a passage of the right document in front of the model for 95% of them. On
 the separate sealed set, the answers carried 47% of the expected facts. The model that writes the
 answer is the weak step, not the search.
 
@@ -339,7 +380,10 @@ their own lines, so later runs are not comparable with it.
 
 The number check has limits. It sees the numbers but not what they belong to, so a real number
 attached to the wrong quantity passes. Numbers written as words are not checked, and neither is a
-number written inside a bare URL.
+number written inside a bare URL. While the sources are shown, a bracket of whole numbers of up to
+three digits is read as a citation, so the numbers of `[6, 8, 11]` are not checked as values and
+those of `[1000, 2000]` are. A source named in round brackets, `(Source 3)`, or with a dagger,
+`【1†source】`, is no citation for the check.
 
 The panel shows only the text of a link and nothing of an image, and the check reads them the same
 way. The brackets and the target of a link are taken out, with a title if it has one, and so is a
@@ -375,12 +419,33 @@ has the values that a plain one gives it, so `$6{,}45$` is 6.45, and `$40{,}000$
 data holds 40 000 or, as `40,000` does, 40. A `\,` before other digits is a comma too, as the panel
 shows it. The warning names such a number with a plain space or comma.
 
+A number is read every way it can be, and one reading with all its numbers supported is enough.
+`14,19` is 14.19 or the list 14 and 19, `1,234` is 1234 or 1 and 234, `1.234` is 1.234 or 1234, and
+`100 200 300` is one number or three. `12.345.678` is only 12345678, and `1.422,7` is one number with
+a dot for the thousands and a decimal comma, unless another part follows, as in the list
+`(1.500,2.500)`. A group of three digits that starts with 0 is a group of thousands and never a
+number of a list, so `5 000` is 5000 alone. `5,000` still passes when the data holds 5, because a
+comma before three digits may be a decimal comma. A number that fits no reading, such as `1,000,5`
+or `0.000.000`, is reported even when the data holds the same text. A percentage is compared as
+written, so 0.2 in the data does not support `20 %`.
+
 A mark of size right after a number belongs to it: `k` and `tis.` for thousands, `M`, `mil.`, `mio`,
 `mln` and `mn` for millions, `bn`, `mld.` and `mrd` for billions (`_SIZES`). The data supports
 `250k` when it holds 250 or a value that rounds to 250 thousand, and a source that writes `250k`
 states both. The `x` of a multiple before a word (`7x higher`) is no part of a unit either, so the 7
 is checked. The list is closed. `K`, `B` and `m` stay out of it, because `4K` and `9B` are parts of
 names and `5m` is a length or a time, and so does a number after a word and a hyphen (`GPT-4k`).
+
+The same abbreviations but `k` and `M`, and the words thousand, million and billion in English and
+Czech, also count one space after a number, in any case (`_SIZE_WORDS`). The data supports `75 mil.
+Kč` when it holds 75 or 75 000 000, and a source that writes `7.5 billion` states 7.5 and
+7 500 000 000. The Czech `bilion` is a million millions. The first number of a range shares the size
+of the second, also when that one is glued to it: in `200-250k`, `5 až 60 miliard` and `$5 to $60
+million` the data may hold either number as written or multiplied out. Any two numbers with a dash,
+"to", "and", "or" or their Czech words between them are read as such a range, so the 2 of `Expert 2 -
+5 million` may be 2 million as well. A number with a size or a unit of its own shares none (`5% to 60
+million`). A zero takes no size, because every small number rounds to zero million. The warning names
+the number without the word.
 
 After a word, a hyphen and digits, two or more groups of thousands may be one number with those
 digits or a number of their own, as in `gpt-4 128 000`. Either reading may support it, in the answer
@@ -389,8 +454,10 @@ only read whole with one group (`peak-3 500`), before a group that starts with 0
 after the name of a currency, and after a word that follows a number (`5 mil-7 500 000`).
 
 Any other number next to a letter or an underscore is not checked, so that a unit, a model name or an
-identifier is not read as data: `8mm`, `Qwen3`, `a_1`, `x_2027`, `foo_7000_bar`. The number after
-such a word and a space is checked (`Q3 250 000`). The name of a currency is one exception (the ones
+identifier is not read as data: `8mm`, `Qwen3`, `a_1`, `x_2027`, `foo_7000_bar`. The digits that a dot
+or a comma joins to such a word belong to it (`v1.2.3`, `Qwen3,5`). Those behind a hyphen are checked
+(`Qwen3-5` reports 5), and so is the number after such a word and a space (`Q3 250 000`).
+The name of a currency is one exception (the ones
 `_CURRENCY_NAMES` lists, with k, m or t before them, in any case beside a digit, except `sek` in
 small letters, which stands for seconds): an amount glued to it is checked, so `CZK5 000` is 5 000 and `5000CZK` is 5000, while `CZK5a`, `XCZK5` and `úsek3` stay unread. One kind
 of underscore is the other exception, a run outside a word that could open or close emphasis by
@@ -475,7 +542,9 @@ quotes and lists that the two parsers may end in different places, and from a qu
 columns in on the line after a quoted one, which the panel may read as code. The cost is a warning
 about a number that is shown as a reference, in code for example. A reference to a character that
 changes the direction of text is read both ways too, because the browser may draw the digits around
-it as one number or in another order.
+it as one number or in another order. A few made-up shapes are left where the panel shows a
+reference as written and the check reads it decoded alone, such as a tag alone on a line inside a
+list item.
 
 The check reads the structure of the answer with markdown-it, and the panel reads it with micromark.
 Both follow CommonMark, but a few odd shapes read differently. Where only micromark opens a list or
@@ -573,6 +642,13 @@ is shown as text, never run. An answer therefore cannot place a link or a script
 only links in an answer are its own `[n]` markers, when sources are on. Your own messages are shown
 as plain text.
 
+The panel marks the text of each answer for software that reads the page: schema.org microdata
+says that its digital source is trained algorithmic media, which means that a generative model
+wrote it. The API says the same in every answer, from its first piece, as `digital_source_type`, so
+an answer that breaks off has the mark too. The mark is not part of the text, so text you copy out
+of the panel does not carry it. When you pass such text on, say yourself that an AI wrote it. No tool
+checks whether a text came from the assistant.
+
 ## Limits on use
 
 Any signed-in user can use the assistant. These limits keep one user, or a burst of users, from
@@ -646,7 +722,12 @@ accepting a change written down before the run.
 - **Search** was tuned on 15 development questions and confirmed on 37 held-out questions, 17 in
   English and 20 in Czech, written without seeing any search results. A setup chosen as the best of
   hundreds on 15 questions can be among the worst on new ones, and one was. Defaults are therefore
-  never picked on the development set alone.
+  never picked on the development set alone. The golden set has since grown to 35 questions, 15 of
+  which are also in the held-out set. In the last change, the number of candidates and the word
+  weight were taken from the middle of a range that gives nearly the same result. The held-out
+  questions helped to choose that change, so its figures are no longer an independent check. 16 more
+  questions, in other words than the documents, were written to see that the meaning search still
+  counts.
 - **Answers** were confirmed once on a sealed set of 80 questions, 42 in English and 38 in Czech,
   60 about the documents and 20 about a project. The set stayed locked until the rule was written,
   and nothing was tuned on it afterwards.

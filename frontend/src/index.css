@@ -390,8 +390,8 @@
     outline: none;
   }
 
-  /* The pre-paint script in index.html sets lang-pending for Czech visitors, so they
-     do not see English markup before React renders Czech. RevealOnCommit (mounted in
+  /* The pre-paint script in index.html sets lang-pending when the page is not in the reader's
+     language, so they do not see the other one before React renders theirs. RevealOnCommit (mounted in
      main.tsx) removes the class after the first commit. The animation is the safety net: if the bundle never
      loads, the page shows itself after three seconds instead of staying blank. */
   html.lang-pending #root {

@@ -1,17 +1,15 @@
 #!/usr/bin/env python3
 """Report which of the assistant's corpus chunks still need a caption, export them for
-captioning, merge freshly written captions back into the captions file the "captions"
-context mode reads, and drop captions whose chunk no longer exists.
+captioning, merge freshly written captions back into the captions file the ingest reads,
+and drop captions whose chunk no longer exists.
 
-    uv run python scripts/assistant/captions.py missing --strategy markdown_headers \\
+    uv run python scripts/assistant/captions.py missing \\
         --size 500 --overlap-pct 10 --out batch.json
     uv run python scripts/assistant/captions.py merge batch-captions.json
-    uv run python scripts/assistant/captions.py prune --strategy markdown_headers \\
-        --size 500 --overlap-pct 10
+    uv run python scripts/assistant/captions.py prune --size 500 --overlap-pct 10
 
-Reads only the corpus and the captions file: no chat model, no embedding server (for
-every chunking strategy but "semantic"), and no database. See api/assistant/README.md
-for the full caption-writing workflow.
+Reads only the corpus and the captions file: no chat model, no embedding server, and no
+database. See api/assistant/README.md for the full caption-writing workflow.
 """
 
 from __future__ import annotations
@@ -22,15 +20,13 @@ from pathlib import Path
 from typing import Any
 
 from langchain_core.documents import Document
-from langchain_core.embeddings import Embeddings
 
 from api.assistant.errors import MissingFileError, SetupError
 from api.assistant.rag.chunkers import ChunkerConfig, split
 from api.assistant.rag.enrich import chunk_key
-from api.assistant.rag.models import make_embeddings
 from api.assistant.rag.pipeline import load_captions, load_corpus
 from api.config import Settings, get_settings
-from api.error_hooks import install_process_hooks
+from api.observability.error_hooks import install_process_hooks
 
 
 def _read_captions_or_empty(settings: Settings, repo_root: Path) -> dict[str, str]:
@@ -92,21 +88,17 @@ def _find_missing(
     documents: list[Document],
     config: ChunkerConfig,
     captions: dict[str, str],
-    embeddings: Embeddings | None,
 ) -> tuple[int, int, list[dict[str, Any]], set[str]]:
     """Chunk every document and collect those with at least one uncaptioned chunk.
 
     Splits one document at a time instead of the whole corpus in one split() call, so
-    each resulting chunk can be attributed back to the document it came from. Every
-    chunking strategy processes documents independently (chunkers.py), so this yields
-    exactly the chunks build_collection's own split(documents, ...) call would, in the
-    same order.
+    each resulting chunk can be attributed back to the document it came from. split()
+    processes documents independently (chunkers.py), so this yields exactly the chunks
+    build_collection's own split(documents, ...) call would, in the same order.
 
     :param documents: load_corpus()'s output.
-    :param config: The chunking strategy and size to check, matching a real ingest run.
+    :param config: The chunk size and overlap to check, matching a real ingest run.
     :param captions: chunk_key(chunk text) -> caption, as read from the captions file.
-    :param embeddings: Required for strategy="semantic"; ignored, and not needed, for
-        every other strategy.
     :return: (missing, total, batch, keys): the total chunk count, how many have no
         caption, one entry per document with at least one uncaptioned chunk in
         document order (see _batch_entry), and chunk_key of every chunk this corpus
@@ -118,7 +110,7 @@ def _find_missing(
     batch: list[dict[str, Any]] = []
     keys: set[str] = set()
     for document in documents:
-        chunks = split([document], config, embeddings=embeddings)
+        chunks = split([document], config)
         total += len(chunks)
         keys.update(chunk_key(chunk.page_content) for chunk in chunks)
         entry = _batch_entry(document, chunks, captions)
@@ -138,16 +130,8 @@ def _merge_captions(
     :return: (merged, added, replaced): the merged mapping, and how many keys in
         new_captions were new versus already present in existing.
     """
-    merged = dict(existing)
-    added = 0
-    replaced = 0
-    for key, caption in new_captions.items():
-        if key in merged:
-            replaced += 1
-        else:
-            added += 1
-        merged[key] = caption
-    return merged, added, replaced
+    replaced = len(new_captions.keys() & existing.keys())
+    return existing | new_captions, len(new_captions) - replaced, replaced
 
 
 def _write_captions(path: Path, captions: dict[str, str]) -> None:
@@ -198,12 +182,6 @@ def _parse_args() -> argparse.Namespace:
 
     corpus_parser = argparse.ArgumentParser(add_help=False)
     corpus_parser.add_argument(
-        "--strategy",
-        required=True,
-        choices=["fixed", "recursive", "markdown_headers", "sentences", "semantic", "parent_child"],
-        help="Chunking strategy",
-    )
-    corpus_parser.add_argument(
         "--size", type=int, default=500, help="Target chunk size in characters"
     )
     corpus_parser.add_argument(
@@ -239,17 +217,16 @@ def _parse_args() -> argparse.Namespace:
 def _run_missing(args: argparse.Namespace, settings: Settings, repo_root: Path) -> None:
     """Run the `missing` command: report, and optionally export, uncaptioned chunks.
 
-    :param args: Parsed CLI arguments (strategy, size, overlap_pct, wave, out).
+    :param args: Parsed CLI arguments (size, overlap_pct, wave, out).
     :param settings: Application settings.
     :param repo_root: Repository root.
     :raises MissingFileError: If the folder of args.out does not exist.
     :raises SetupError: If args.out is a folder.
     """
-    config = ChunkerConfig(strategy=args.strategy, size=args.size, overlap_pct=args.overlap_pct)
+    config = ChunkerConfig(size=args.size, overlap_pct=args.overlap_pct)
     documents = load_corpus(settings, repo_root, args.wave)
     captions = _read_captions_or_empty(settings, repo_root)
-    embeddings = make_embeddings(settings) if config.strategy == "semantic" else None
-    missing, total, batch, keys = _find_missing(documents, config, captions, embeddings)
+    missing, total, batch, keys = _find_missing(documents, config, captions)
     stale = len(captions.keys() - keys)
     print(f"{missing} of {total} chunks have no caption; {stale} captions match no chunk")
     if args.out:
@@ -280,23 +257,22 @@ def _run_merge(new_captions: dict[str, str], settings: Settings, repo_root: Path
 def _run_prune(args: argparse.Namespace, settings: Settings, repo_root: Path) -> None:
     """Run the `prune` command: drop captions whose chunk no longer exists.
 
-    :param args: Parsed CLI arguments (strategy, size, overlap_pct, wave).
+    :param args: Parsed CLI arguments (size, overlap_pct, wave).
     :param settings: Application settings.
     :param repo_root: Repository root.
     :raises SystemExit: If the captions file is non-empty and none of its entries matches
         a chunk under the given flags.
     """
-    config = ChunkerConfig(strategy=args.strategy, size=args.size, overlap_pct=args.overlap_pct)
+    config = ChunkerConfig(size=args.size, overlap_pct=args.overlap_pct)
     documents = load_corpus(settings, repo_root, args.wave)
     captions = _read_captions_or_empty(settings, repo_root)
-    embeddings = make_embeddings(settings) if config.strategy == "semantic" else None
-    _, _, _, keys = _find_missing(documents, config, captions, embeddings)
+    _, _, _, keys = _find_missing(documents, config, captions)
     kept = {key: caption for key, caption in captions.items() if key in keys}
     if captions and not kept:
         raise SystemExit(
             f"error: none of the {len(captions)} captions matches a chunk under these flags; "
-            "check --strategy, --size, --overlap-pct and --wave against the collection you "
-            "build. Nothing was removed."
+            "check --size, --overlap-pct and --wave against the collection you build. "
+            "Nothing was removed."
         )
     removed = len(captions) - len(kept)
     if removed:

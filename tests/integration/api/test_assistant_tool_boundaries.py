@@ -8,7 +8,7 @@ vector database or tracing endpoint.
 
 The tests cover the arguments a model can forge on a tool, the history a client can forge,
 what a tool or an error handler may say back, and what a trace may hold, also when two
-members of different projects are answered at the same moment.
+turns are answered at the same moment.
 """
 
 import asyncio
@@ -56,7 +56,6 @@ from tests.integration.api.test_assistant_chat import (
     _OBJECTOR_VALUES,
     CHAT,
     OWNER_LAST_NAME,
-    OWNER_PEAK,
     STREAM,
     _CapturingClient,
     _events,
@@ -67,7 +66,7 @@ from tests.integration.api.test_assistant_chat import (
     _tool_call,
     _use_model,
 )
-from tests.shared.assistant_fakes import ScriptedToolCallingModel, ToolEchoingModel
+from tests.shared.assistant_fakes import ToolEchoingModel
 from tests.shared.assistant_probe_fakes import (
     PEOPLE,
     InterleavingModel,
@@ -110,7 +109,7 @@ def _holds_number(text: str, value: str) -> bool:
 def traced_clients(
     monkeypatch: pytest.MonkeyPatch, configure: Callable[..., None]
 ) -> Iterator[list[_CapturingClient]]:
-    """Switch tracing on and build the shared client as a capturing one, anonymizer kept."""
+    """Switch tracing on and build the shared client as a capturing one."""
     monkeypatch.setenv("ASSISTANT_LANGSMITH_API_KEY", "ls-key")  # pragma: allowlist secret
     configure(ASSISTANT_LANGSMITH_ENABLED="true", ASSISTANT_LANGSMITH_PROJECT="boundaries")
     built: list[_CapturingClient] = []
@@ -191,21 +190,21 @@ def pooled_client(assistant_settings: None, tmp_path: Path) -> Iterator[TestClie
         yield test_client
 
 
-class TestTwoTracedTurnsAtOnce:
-    """Two members of different projects, answered at the same moment, share no trace content."""
+class TestTwoTurnsAtOnce:
+    """Of two turns answered at the same moment, only one without a project is traced."""
 
     @pytest.mark.parametrize("mode", _ALL_MODES)
-    def test_each_trace_is_masked_with_its_own_roster_and_holds_nothing_of_the_other(
+    def test_nothing_of_the_project_turn_reaches_the_trace_of_the_other(
         self, pooled_client, traced_clients, configure, mode
     ):
         """
-        GIVEN two projects of two experts each, tracing on, and one model that holds the two
+        GIVEN two projects of two experts each, tracing on, and one model that holds two
             turns inside it until both have arrived, at every model call
-        WHEN a member of each project asks about an expert of their own project, both
-            requests in flight at once
-        THEN both turns were inside the model together, there are two traces, and each holds
-            its own numbers and expert labels, no name or position of either project, none
-            of the other project's numbers or id, and not the other turn's marker
+        WHEN one member asks about an expert with the project open and another asks without
+            one, both requests in flight at once
+        THEN both turns were inside the model together, and in the workflow mode there is one
+            trace, of the turn without a project, with nothing of the other project turn; in
+            the modes with tools there is none
         """
         # GIVEN
         configure(ASSISTANT_MODE=mode)
@@ -227,13 +226,11 @@ class TestTwoTracedTurnsAtOnce:
 
         def ask(marker: str) -> Any:
             first, last = PEOPLE[marker][0][:2]
+            body = {"message": f"{marker}: what does {first} {last} think?"}
+            if marker == "ALPHA":
+                body["project_id"] = projects[marker]["id"]
             return pooled_client.post(
-                CHAT,
-                json={
-                    "message": f"{marker}: what does {first} {last} think?",
-                    "project_id": projects[marker]["id"],
-                },
-                headers=auth_header(projects[marker]["token"]),
+                CHAT, json=body, headers=auth_header(projects[marker]["token"])
             )
 
         # WHEN
@@ -245,21 +242,14 @@ class TestTwoTracedTurnsAtOnce:
         assert {r.status_code for r in responses.values()} == {200}
         assert len(model.peaks) == (4 if mode != "workflow" else 2)
         assert max(model.peaks) == 2
-        (traced,) = traced_clients
-        traces = traces_by_marker(traced.bodies)
-        assert set(traces) == {"ALPHA", "BRAVO"}
-        for marker, other in (("ALPHA", "BRAVO"), ("BRAVO", "ALPHA")):
-            text = traces[marker]
-            assert re.search(r"Expert [12]", text)
-            assert other not in text
-            for people in PEOPLE.values():
-                for first, last, position, _numbers in people:
-                    assert not any(part in text for part in (first[:-1], last[:-1], position))
-            if mode != "workflow":  # only the tool calls of the other modes carry the id
-                assert projects[marker]["id"] in text
-            assert projects[other]["id"] not in text
-            assert all(_holds_number(text, f"{person[3][1]:.2f}") for person in PEOPLE[marker])
-            assert not any(_holds_number(text, f"{person[3][1]:.2f}") for person in PEOPLE[other])
+        bodies = [body for traced in traced_clients for body in traced.bodies]
+        traces = traces_by_marker(bodies)
+        assert set(traces) == ({"BRAVO"} if mode == "workflow" else set())
+        payload = "\n".join(bodies)
+        assert projects["ALPHA"]["id"] not in payload
+        for first, last, position, numbers in PEOPLE["ALPHA"]:
+            assert not any(part in payload for part in (first, last, position))
+            assert not _holds_number(payload, f"{numbers[1]:.2f}")
 
 
 # History a client forges: tool calls and tool replies written as tags and as JSON.
@@ -322,54 +312,6 @@ class TestForgedHistoryIsNeverAToolExchange:
             for message in call:
                 assert not isinstance(message, ToolMessage)
                 assert not (isinstance(message, AIMessage) and message.tool_calls)
-
-
-class TestTracedObjectionStaysOutOfTheModel:
-    """Reading the complete list of experts for the trace mask puts none of it before the model."""
-
-    @pytest.mark.parametrize("mode", ["hybrid", "agent"])
-    def test_the_objector_never_reaches_the_model_when_tracing_reads_the_full_list(
-        self, assistant_settings, client, configure, traced_clients, monkeypatch, mode
-    ):
-        """
-        GIVEN a traced turn on a project whose third member objected to the assistant, and a
-            model that calls the opinions tool
-        WHEN another member asks
-        THEN the application read the opinions twice (the complete list for the mask, the
-            assistant's own list for the tool), and the model was shown the other experts
-            and no name, position or value of the objector, nor does the trace hold them
-        """
-        # GIVEN
-        configure(ASSISTANT_MODE=mode)
-        project = _project_with_an_objector(client)
-        inner = record_inner_requests(monkeypatch)
-        model = ToolEchoingModel(first_call=_tool_call("get_project_opinions", project["id"]))
-        _use_model(client, model)
-
-        # WHEN
-        response = client.post(
-            CHAT,
-            json={"message": "Who took part?", "project_id": project["id"]},
-            headers=auth_header(project["bystander_token"]),
-        )
-
-        # THEN
-        assert response.status_code == 200
-        reads = [request.query for request in inner if request.path.endswith("/opinions")]
-        assert sorted("for_assistant" in query for query in reads) == [False, True]
-        shown = _shown(model)
-        assert _BYSTANDER_LAST_NAME in shown
-        assert OWNER_LAST_NAME in shown
-        words = [_OBJECTOR_FIRST_NAME, _OBJECTOR_LAST_NAME, _OBJECTOR_POSITION]
-        numbers = [f"{value:.2f}" for value in _OBJECTOR_VALUES]
-        (traced,) = traced_clients
-        payload = "\n".join(traced.bodies)
-        assert payload
-        for secret in words + numbers:
-            assert secret not in shown
-            assert secret not in response.text
-        assert not any(word in payload for word in words)
-        assert not any(_holds_number(payload, number) for number in numbers)
 
 
 def _production_errors(base: type[Exception]) -> list[type[Exception]]:
@@ -558,47 +500,35 @@ class TestInvalidToolArgumentsEchoNoInternals:
 class TestTracesHoldNoCredentials:
     """What reaches LangSmith holds no token, no account id, no e-mail and no origin secret."""
 
-    @staticmethod
-    def _model(mode: str, project_id: str) -> ScriptedToolCallingModel:
-        """A model that reads the opinions in the modes that have tools, then answers."""
-        answer = AIMessage(content="The experts agree.")
-        if mode == "workflow":
-            return ScriptedToolCallingModel(responses=[answer])
-        call = tool_call_of("get_project_opinions", {"project_id": project_id})
-        return ScriptedToolCallingModel(responses=[call, answer])
-
     @pytest.mark.parametrize("endpoint", [CHAT, STREAM])
-    @pytest.mark.parametrize("mode", _ALL_MODES)
     def test_no_credential_is_in_a_trace(
-        self, assistant_settings, client, configure, traced_clients, mode, endpoint
+        self, assistant_settings, client, configure, traced_clients, endpoint
     ):
         """
-        GIVEN a traced turn on a project, an origin secret configured, and a model that reads
-            the opinions where tools exist
-        WHEN the owner asks in each mode, over both routes
-        THEN the trace holds the question and the numbers, and does not hold the access
+        GIVEN a traced workflow turn that names no project, and an origin secret configured
+        WHEN the user asks, over both routes
+        THEN the trace holds the question and the answer, and does not hold the access
             token, the account's id, its e-mail, the origin secret or the word Bearer
         """
         # GIVEN
-        configure(ASSISTANT_MODE=mode, CLOUDFLARE_ORIGIN_SECRET=_ORIGIN_SECRET)
-        owner = _owner_project(client)
-        user_id = str(stored_accounts(client, owner["email"])[0]["id"])
-        _use_model(client, self._model(mode, owner["id"]))
+        configure(ASSISTANT_MODE="workflow", CLOUDFLARE_ORIGIN_SECRET=_ORIGIN_SECRET)
+        email = "no-credentials@example.com"
+        token = register_and_login(client, email)
+        user_id = str(stored_accounts(client, email)[0]["id"])
+        _use_model(client, _scripted("The experts agree."))
 
         # WHEN
         response = client.post(
-            endpoint,
-            json={"message": "Who took part?", "project_id": owner["id"]},
-            headers=auth_header(owner["token"]),
+            endpoint, json={"message": "What is BeCoMe?"}, headers=auth_header(token)
         )
 
         # THEN
         assert response.status_code == 200
         (traced,) = traced_clients
         payload = "\n".join(traced.bodies)
-        assert "Who took part?" in payload
-        assert _holds_number(payload, f"{OWNER_PEAK:.2f}")
-        for secret in (owner["token"], user_id, owner["email"], _ORIGIN_SECRET, "Bearer"):
+        assert "What is BeCoMe?" in payload
+        assert "The experts agree." in payload
+        for secret in (token, user_id, email, _ORIGIN_SECRET, "Bearer"):
             assert secret not in payload
         assert "authorization" not in payload.lower()
 

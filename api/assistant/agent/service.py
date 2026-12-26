@@ -7,10 +7,11 @@ The three modes differ in what the model is given and what it may do:
 - ``hybrid``: the same, except the opinions, and the model may then call the tools.
 - ``agent``: nothing is fetched ahead; the model calls the tools.
 
-The system prompt is :data:`~api.assistant.agent.prompt.SYSTEM_PROMPT`, unchanged, in every
-mode. What is fetched goes into the user message, ahead of the question, and when the
-question is recognisably Czech or English the message ends with a line that states the answer
-language (see :func:`~api.assistant.agent.generation.user_message`).
+The system prompt is :data:`~api.assistant.agent.prompt.SYSTEM_PROMPT`, unchanged, in
+every mode. What is fetched goes into the user message, ahead of the question, which is
+where the prompt was measured, and when the question is recognisably Czech or English the
+message ends with a line that states the answer language (see
+:func:`~api.assistant.agent.generation.user_message`).
 """
 
 import asyncio
@@ -34,7 +35,6 @@ from api.assistant.agent.character_references import (
 from api.assistant.agent.checks import (
     CitationStreamFilter,
     NumberCheck,
-    check_citations,
     cited_numbers,
     find_ungrounded_numbers,
     numbers_in,
@@ -59,17 +59,13 @@ from api.assistant.agent.prompt import (
     FORMULA_NUMBERS,
     PINNED_NUMBERS,
     remove_angle_brackets,
-    render_context_block,
-    result_values,
+    render_excerpts,
 )
 from api.assistant.agent.tools import (
-    opinion_copies,
-    opinion_values,
-    project_copies,
-    project_values,
-    render_opinions,
-    render_project,
-    scale_unit_copies,
+    keep_opinions,
+    keep_project,
+    keep_result,
+    sort_opinions_by_centroid,
 )
 from api.assistant.agent.tracing import (
     end_turn,
@@ -79,7 +75,7 @@ from api.assistant.agent.tracing import (
 )
 from api.assistant.agent.wrapper_tags import WrapperTagStreamFilter, remove_wrapper_tags
 from api.assistant.errors import AssistantNotFoundError, AssistantUnavailableError
-from api.assistant.upstream import UNAVAILABLE_ERRORS, role_of
+from api.assistant.upstream import UNAVAILABLE_ERRORS, unavailable_error
 from api.config import Settings
 from api.exceptions import ProjectNotFoundError
 from api.schemas.assistant import (
@@ -102,9 +98,6 @@ _HISTORY_CHAR_BUDGET = 6000
 
 # Which limit ended a turn: the one on the work before the first byte, or the turn's own.
 TimeoutLimit = Literal["first_byte", "turn"]
-
-# The most seconds the fetch of the opinions for the trace mask may take, in every mode.
-_ROSTER_FETCH_SECONDS = 5.0
 
 # Runs the check of every finished answer, off the event loop. It has one worker: Python runs
 # one thread at a time, so more add no speed and hold the event loop longer, and markdown-it-py
@@ -138,7 +131,7 @@ def _check_numbers(
     shown = [each for kind in kinds for each in kind]
     find = partial(find_ungrounded_numbers, text, grounds, cites=cites)
     unsupported = find()
-    explained = find(copies=shown, units=ctx.scale_unit_copies)
+    explained = find(copies=shown, units=ctx.scale_unit_copies) if shown else unsupported
     left = [number for number in unsupported if number not in explained]
     if not left:
         return NumberCheck(explained, [], [], [])
@@ -211,14 +204,12 @@ class _CheckedAnswer:
 
     :ivar shown: The answer as the client is shown it.
     :ivar cited: The source numbers the answer cites.
-    :ivar citations_valid: Whether every citation names a source of the turn.
     :ivar unknown: The citations that name no source.
     :ivar numbers: What the number check found.
     """
 
     shown: str
     cited: set[int]
-    citations_valid: bool
     unknown: list[str]
     numbers: NumberCheck
 
@@ -245,7 +236,6 @@ def _check_answer(
     # The tags go first, so that the checks read what the user reads: ``2<docs>3`` is 23.
     text = _shown_text(generated_text, None)
     cited = cited_numbers(text)
-    citations_valid = check_citations(text, source_numbers)
     unknown = unknown_citations(text, source_numbers)
     shown = _shown_text(generated_text, hidden)
     if hidden is None:
@@ -258,7 +248,7 @@ def _check_answer(
             # check also reads the text as written.
             written = _check_numbers(unlink_citations(text, hidden.numbers), grounds, ctx)
             numbers = written.merge(numbers)
-    return _CheckedAnswer(shown, cited, citations_valid, unknown, numbers)
+    return _CheckedAnswer(shown, cited, unknown, numbers)
 
 
 def _earlier_answer(content: str) -> str:
@@ -317,7 +307,7 @@ class TurnDraft:
     :ivar messages: The conversation for the model, ending with this turn's user message.
     :ivar started: The event loop's clock when :meth:`AssistantService.prepare` began.
     :ivar deadline_at: The event loop's clock when the turn runs out of time.
-    :ivar trace: The turn's root LangSmith run, or None when tracing is off.
+    :ivar trace: The turn's root LangSmith run, or None when the turn is not recorded.
     """
 
     request: AssistantChatRequest
@@ -423,8 +413,8 @@ class AssistantService:
         which is a known limit. The fetching runs under ``assistant_first_byte_timeout_seconds``
         (or the turn timeout, when that is shorter), so that a caller that streams the answer
         meets its failures before any byte is sent, and sends one before a proxy gives up.
-        Preparation includes the retriever's own query-transform call; the answer model is not
-        called until it returns. Its last step sets ``ctx.prepared``, which tells the route's
+        Preparation includes the retriever's own translation of the query; the answer model is
+        not called until it returns. Its last step sets ``ctx.prepared``, which tells the route's
         dependency that a later failure is no longer a failure of preparation and keeps the
         turn's messages spent.
 
@@ -448,17 +438,16 @@ class AssistantService:
         ]
         deadline_at = started + self._settings.assistant_turn_timeout_seconds
         first_byte_at, limit = self._first_byte_bound(started, deadline_at)
-        trace = start_turn(self._settings, request.message, ctx.roster)
-        if trace is not None and ctx.current_project_id is not None:
-            # Complete once the current project's opinions are read into it (see below).
-            ctx.roster.incomplete = True
+        trace = start_turn(
+            self._settings,
+            request.message,
+            project_ids=(request.project_id, ctx.current_project_id),
+        )
         try:
             with tracing_scope(self._settings, parent=trace):
                 try:
                     async with asyncio.timeout_at(first_byte_at) as deadline:
                         parts = [] if mode == "agent" else await self._fetch(request, ctx)
-                        if trace is not None:
-                            await self._register_participants(ctx, deadline_at)
                         if mode != "workflow" and ctx.current_project_id is not None:
                             parts.append(f"Current project id: {ctx.current_project_id}")
                         messages.append(HumanMessage(content=user_message(parts, request.message)))
@@ -467,7 +456,7 @@ class AssistantService:
                         raise
                     raise self._timed_out(mode, started, limit) from None
                 except UNAVAILABLE_ERRORS as exc:
-                    raise self._unavailable(exc, mode) from None
+                    raise unavailable_error(exc, mode) from None
         except BaseException as exc:
             end_turn(trace, error=type(exc).__name__)
             raise
@@ -502,26 +491,23 @@ class AssistantService:
         with ending_turn(turn.trace):
             try:
                 async with asyncio.timeout_at(bound) as deadline:
-                    empty_reason = "empty"
+                    generated, empty_reason = None, "empty"
                     with tracing_scope(self._settings, parent=turn.trace):
                         try:
                             text, tools_used, usage = await self._generator.generate(
                                 turn.messages, ctx, request.message
                             )
+                            generated = Generated(strip_invisible(text), tools_used, usage)
                         except CutOffAnswerError:
-                            text, tools_used, empty_reason = "", [], "cut_off"
-                    text = strip_invisible(text)
-                    if _is_blank_answer(text, self._hidden_sources(turn)):
-                        raise self._empty_answer(mode, empty_reason)
+                            empty_reason = "cut_off"
+                    generated = self._complete(generated, mode, empty_reason, turn)
             except TimeoutError:
                 if not deadline.expired():
                     raise
                 raise self._timed_out(mode, turn.started, limit) from None
             except UNAVAILABLE_ERRORS as exc:
-                raise self._unavailable(exc, mode) from None
-            response = await self._finish(
-                turn, Generated(text, tools_used, usage), ttft_ms=None, streamed=False
-            )
+                raise unavailable_error(exc, mode) from None
+            response = await self._finish(turn, generated, ttft_ms=None, streamed=False)
             end_turn(turn.trace, outputs={"answer": response.answer})
             return response
 
@@ -569,7 +555,7 @@ class AssistantService:
                             if shown := text.feed(item):
                                 yield shown
             except UNAVAILABLE_ERRORS as exc:
-                raise self._unavailable(exc, mode) from None
+                raise unavailable_error(exc, mode) from None
             finally:
                 await items.aclose()
             generated = self._complete(generated, mode, empty_reason, turn)
@@ -702,17 +688,17 @@ class AssistantService:
             turn, generated, sources, checked, ttft_ms=ttft_ms, streamed=streamed
         )
         numbers = checked.numbers
-        citations_valid, unknown = checked.citations_valid, checked.unknown
+        unknown = checked.unknown
         if not self._settings.assistant_show_sources:
             # The client sees no citation, so a warning about one would mean nothing to it;
             # the turn record above keeps the real value.
-            sources, citations_valid, unknown = [], True, []
+            sources, unknown = [], []
         return AssistantChatResponse(
             answer=checked.shown,
             sources=sources,
             tools_used=generated.tools_used,
             checks=AnswerChecks(
-                citations_valid=citations_valid,
+                citations_valid=not unknown,
                 numbers_grounded=not numbers.ungrounded,
                 ungrounded_numbers=numbers.ungrounded,
                 project_name_numbers=numbers.project_name,
@@ -798,7 +784,7 @@ class AssistantService:
                     }
                     for number, chunk in turn.ctx.sources.numbered()
                 ],
-                "citations_valid": checked.citations_valid,
+                "citations_valid": not checked.unknown,
                 "numbers_grounded": not numbers.ungrounded,
                 "ungrounded_number_count": len(numbers.ungrounded),
                 "project_name_number_count": len(numbers.project_name),
@@ -847,20 +833,6 @@ class AssistantService:
         return AssistantUnavailableError("the assistant turn ran out of time")
 
     @staticmethod
-    def _unavailable(exc: Exception, mode: str) -> AssistantUnavailableError:
-        """Log a server outage by its class name and role only and build the error to raise."""
-        logger.warning(
-            "Assistant dependency unavailable",
-            extra={
-                "event": "assistant_dependency_unavailable",
-                "mode": mode,
-                "reason": type(exc).__name__,
-                "role": role_of(exc),
-            },
-        )
-        return AssistantUnavailableError("a server the assistant needs is unavailable")
-
-    @staticmethod
     def _empty_answer(mode: str, reason: str) -> AssistantUnavailableError:
         """Log that the model gave no answer and build the error to raise."""
         logger.warning(
@@ -868,40 +840,6 @@ class AssistantService:
             extra={"event": "assistant_empty_answer", "mode": mode, "reason": reason},
         )
         return AssistantUnavailableError("the model gave an empty answer")
-
-    @staticmethod
-    async def _register_participants(ctx: AssistantContext, deadline_at: float) -> None:
-        """Fetch the current project's opinions for the trace mask alone.
-
-        A question or an answer can name an expert the model never reads about: one the modes
-        with tools did not fetch, or one who objected to the assistant and so is left out of
-        what the model is shown. The trace of the turn is masked with the experts the turn has
-        met, so this reads the complete list, objectors included. Nothing fetched here reaches
-        the model, and a workflow turn that cannot read it loses its trace. The fetch
-        has a bound of its own, :data:`_ROSTER_FETCH_SECONDS`, capped by the turn's deadline. A
-        failure or timeout changes neither the answer nor the errors of the turn, but leaves
-        the roster incomplete, so the turn's trace is dropped.
-
-        :param ctx: The turn's context; its roster is filled.
-        :param deadline_at: The event loop's clock when the turn runs out of time.
-        """
-        if ctx.current_project_id is None:
-            return
-        bound = min(asyncio.get_running_loop().time() + _ROSTER_FETCH_SECONDS, deadline_at)
-        try:
-            async with asyncio.timeout_at(bound):
-                opinions = await ctx.client.get_opinions(ctx.current_project_id, full=True)
-            ctx.roster.add(opinions)
-            ctx.roster.incomplete = False
-        except Exception as exc:
-            logger.debug(
-                "Assistant roster could not be fetched",
-                extra={
-                    "event": "assistant_roster_unavailable",
-                    "reason": type(exc).__name__,
-                    "role": role_of(exc),
-                },
-            )
 
     async def _fetch(self, request: AssistantChatRequest, ctx: AssistantContext) -> list[str]:
         """Fetch what the model is shown ahead of the question, in workflow and hybrid modes.
@@ -918,38 +856,35 @@ class AssistantService:
 
         :param request: The chat request; its message is the search query.
         :param ctx: The turn's context.
-        :return: The context blocks, the excerpts first, then the project blocks.
+        :return: The context blocks: the result, the excerpts, the project, the opinions. Without
+            opinions the excerpts come first, then the project and its result.
         :raises ProjectNotFoundError: If the API does not show the project to the caller.
         """
         project_blocks: list[str] = []
+        opinion_blocks: list[str] = []
         project_id = ctx.current_project_id
         if project_id is not None:
             try:
                 project = await ctx.client.get_project(project_id)
                 result = await ctx.client.get_result(project_id)
                 opinions = (
-                    await ctx.client.get_opinions(project_id)
+                    sort_opinions_by_centroid(await ctx.client.get_opinions(project_id))
                     if self._settings.assistant_mode == "workflow"
                     else []
                 )
             except AssistantNotFoundError as exc:
                 raise ProjectNotFoundError(f"Project {project_id} not found") from exc
-            project_blocks.append(render_project(project))
-            ctx.data_values.extend(project_values(project))
-            ctx.project_name_copies.extend(project_copies(project))
-            ctx.scale_unit_copies.extend(scale_unit_copies(project))
+            project_blocks.append(keep_project(ctx, project))
+            scale_width = project.scale_max - project.scale_min
             if result is not None:
-                scale_width = project.scale_max - project.scale_min
-                project_blocks.append(render_context_block([], result, scale_width))
-                ctx.data_values.extend(result_values(result, scale_width))
-            ctx.roster.add(opinions)
+                project_blocks.append(keep_result(ctx, result, scale_width))
             if opinions:
-                project_blocks.append(render_opinions(opinions))
-                ctx.data_values.extend(opinion_values(opinions))
-                ctx.expert_name_copies.extend(opinion_copies(opinions))
-            ctx.tool_outputs.extend(project_blocks)
-        # Embeddings are not LangChain runnables and emit no callbacks, so the search is
-        # traced here, as a child of the turn's run.
+                some_missing = result is not None and len(opinions) < result.num_experts
+                opinion_blocks.append(
+                    keep_opinions(ctx, opinions, scale_width, some_missing=some_missing)
+                )
+        # Embeddings are not LangChain runnables and emit no callbacks, so a recorded turn
+        # gets the search from here, as a child of its run.
         with ls.trace(
             "docs_search", run_type="retriever", inputs={"query": request.message}
         ) as span:
@@ -969,5 +904,13 @@ class AssistantService:
                     ]
                 }
             )
-        excerpts = render_context_block([(ctx.sources.add(chunk), chunk) for chunk in chunks], None)
-        return [*([excerpts] if excerpts else []), *project_blocks]
+        excerpts = render_excerpts([(ctx.sources.add(chunk), chunk) for chunk in chunks])
+        excerpt_blocks = [excerpts] if excerpts else []
+        if not opinion_blocks:
+            return [*excerpt_blocks, *project_blocks]
+        # The numbered excerpts split the data of the project: with all of it on one side of them,
+        # behind or ahead, the model cites it as the next number, a source that does not exist.
+        # The project stays behind them: its name and description are text of a user, and the model
+        # follows an instruction in them more often when they open the message.
+        project_block, *result_blocks = project_blocks
+        return [*result_blocks, *excerpt_blocks, project_block, *opinion_blocks]

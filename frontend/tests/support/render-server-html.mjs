@@ -1,5 +1,5 @@
 // Renders the public routes with src/entry-server.tsx in a plain Node process, the way the
-// build will, and prints one JSON object of route -> HTML on stdout. The hydration tests run
+// build will, and prints one JSON object of language -> route -> HTML on stdout. The hydration tests run
 // in a DOM environment, where a server render would not be a server render: this keeps the
 // HTML honest (no window, no document, Node's own globals).
 //
@@ -16,9 +16,10 @@ const server = await createServer({
 try {
   const { render } = await server.ssrLoadModule("/src/entry-server.tsx");
   const { publicRoutes } = await server.ssrLoadModule("/src/seo/publicRoutes.ts");
-  const pages = {};
-  for (const url of [...publicRoutes, "/not-a-page"]) {
-    pages[url] = await render(url);
+  const pages = { en: { "/not-a-page": await render("/not-a-page") }, cs: {} };
+  for (const url of publicRoutes) {
+    pages.en[url] = await render(url);
+    pages.cs[url] = await render(url, "cs");
   }
   process.stdout.write(JSON.stringify(pages));
 } finally {

@@ -9,7 +9,7 @@ import { STORAGE_PREFIX } from '@/components/assistant/history-storage';
 import { AuthProvider, useAuth } from '@/contexts/AuthContext';
 import { AssistantUIProvider, useAssistantUI } from '@/contexts/AssistantUIContext';
 import { queryKeys } from '@/lib/queryKeys';
-import type { AssistantChatResponse } from '@/types/api';
+import { createAssistantResponse } from '@tests/factories/assistant';
 
 // The real AuthProvider, root, panel and hook. Only the transport, the config and the media query are replaced.
 vi.mock('@/hooks/use-media-query', () => ({ useMediaQuery: () => true }));
@@ -52,14 +52,7 @@ vi.mock('@/components/assistant/sse', () => ({
   readAssistantSseStream: (...args: unknown[]) => mockRead(...args),
 }));
 
-const RESPONSE: AssistantChatResponse = {
-  answer: 'The best compromise is the midpoint.',
-  sources: [],
-  tools_used: [],
-  checks: { citations_valid: true, numbers_grounded: true, ungrounded_numbers: [] },
-  usage: { input_tokens: 1, output_tokens: 1, total_tokens: 2, llm_calls: 1, complete: true },
-  timing: { ttft_ms: 1, total_ms: 2 },
-};
+const RESPONSE = createAssistantResponse();
 
 const USER_A = { id: 'user-a', email: 'a@example.com', first_name: 'A' };
 const USER_B = { id: 'user-b', email: 'b@example.com', first_name: 'B' };
@@ -203,6 +196,25 @@ describe('AssistantRoot when the session turns out to be another account', () =>
     expect(forB[0]).toEqual({ userId: 'user-b', open: false, projectId: null });
     expect(forB.every((render) => render.projectId === null)).toBe(true);
     expect(screen.queryByText('Project “Alpha”')).not.toBeInTheDocument();
+  });
+
+  it('forgets the unsent text of every conversation at a sign-out, for the same user too', async () => {
+    mockGetCurrentUser.mockResolvedValue(USER_A);
+    render(<Tree />);
+    await openWithDraft();
+    await userEvent.click(screen.getByRole('button', { name: 'open general' }));
+    expect(screen.getByRole('textbox', BOX)).toHaveValue('');
+    await userEvent.type(screen.getByRole('textbox', BOX), 'a general draft of A');
+
+    await userEvent.click(screen.getByRole('button', { name: 'sign out' }));
+    await waitFor(() => expect(screen.getByTestId('ui')).toHaveTextContent('"user":null'));
+    await userEvent.click(screen.getByRole('button', { name: 'sign in' }));
+    await waitFor(() => expect(screen.getByTestId('ui')).toHaveTextContent('"user":"user-a"'));
+
+    await userEvent.click(screen.getByRole('button', { name: 'open' }));
+    expect(await screen.findByRole('textbox', BOX)).toHaveValue('');
+    await userEvent.click(screen.getByRole('button', { name: 'open general' }));
+    expect(screen.getByRole('textbox', BOX)).toHaveValue('');
   });
 
   it('keeps what B stored between A signing out and B signing in', async () => {

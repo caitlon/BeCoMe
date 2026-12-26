@@ -41,6 +41,8 @@ from typing import Any
 
 from api.assistant.agent.checks import _citation_spans, _places, _scan_numbers, _strip_answer
 from api.assistant.agent.tools import get_project_opinions
+from api.observability.error_hooks import install_process_hooks
+from scripts.assistant.eval_rows import RunRefusedError, latest_rows, read_jsonl
 
 OPINIONS_TOOL = get_project_opinions.name
 #: The modes whose agent can call tools. ``workflow`` has none: the service prefetches the data.
@@ -472,17 +474,12 @@ def _load_questions(path: Path) -> dict[str, dict[str, Any]]:
         ``style``, ``project`` (strings), ``answerable``, ``needs_opinions`` (booleans) and
         ``expected_numbers`` (a list of numbers).
     :return: ``{id: record}``.
-    :raises ValueError: If a record is not valid JSON, not an object, has no id, repeats an
-        id, or holds a field of the wrong type. The message names the line and the field,
-        never the question.
+    :raises ValueError: If a line is not valid JSON, or a record is not an object, has no id,
+        repeats an id, or holds a field of the wrong type. The message names the line or the
+        record and the field, never the question.
     """
     records: dict[str, dict[str, Any]] = {}
-    lines = [line for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
-    for number, line in enumerate(lines, start=1):
-        try:
-            record = json.loads(line)
-        except json.JSONDecodeError:
-            raise ValueError(f"question record {number} is not valid JSON") from None
+    for number, (_, record) in enumerate(read_jsonl(path), start=1):
         if not isinstance(record, dict) or not record.get("id"):
             raise ValueError(f"question record {number} is not an object with an id")
         if record["id"] in records:
@@ -516,10 +513,6 @@ def main(argv: list[str] | None = None) -> int:
     :return: 0 on success; 2 when an input cannot be read or holds no row of a known
         question, or an output path is an input.
     """
-    # Imported here: the runner module builds the application, which needs the settings,
-    # and the checks above do not.
-    from scripts.assistant.eval_answers import RunRefusedError, latest_rows
-
     args = _parse_args(argv)
     outputs = [args.output] if args.summary is None else [args.output, args.summary]
     taken = {args.answers.resolve(), args.questions.resolve()}
@@ -564,4 +557,5 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
+    install_process_hooks()
     sys.exit(main())

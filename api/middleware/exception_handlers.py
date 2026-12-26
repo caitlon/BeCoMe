@@ -275,8 +275,8 @@ EXCEPTION_MAP: dict[type[BeCoMeAPIError], tuple[int, str | None]] = {
         "Existing opinions fall outside the new scale. "
         "Widen the range, or ask the experts to change their opinions first.",
     ),
-    # Another transfer committed while this one waited for the project lock, so the admin the
-    # caller was authorized as is no longer the owner. Reloading the project shows the new one.
+    # A transfer committed between the access check and this write, so the caller is no longer
+    # the admin they were authorized as. Reloading the project shows the new one.
     ProjectOwnershipChangedError: (
         status.HTTP_409_CONFLICT,
         "The project owner changed while this request was being processed. "
@@ -441,9 +441,9 @@ def unhandled_exception_handler(request: Request, exc: Exception) -> JSONRespons
     """Handle any exception not covered by a more specific handler.
 
     Logs the traceback at ERROR level, with the exceptions reduced as ``SafeTextFormatter`` in
-    ``api/logging_config.py`` reduces them, and returns an opaque 500 so internal details never
-    leak to the client. The record names the type of the exception and the type of the first
-    exception its traceback prints (``root_cause_type``), which differ when the exception was
+    ``api/observability/logging_config.py`` reduces them, and returns an opaque 500 so internal
+    details never leak to the client. The record names the type of the exception and the type of the
+    first exception its traceback prints (``root_cause_type``), which differ when the exception was
     raised from or while handling another.
 
     :param request: FastAPI request

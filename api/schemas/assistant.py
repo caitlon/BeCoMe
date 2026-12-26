@@ -179,7 +179,11 @@ class TurnTiming(BaseModel):
 
 
 class AssistantChatResponse(BaseModel):
-    """The assistant's answer to one chat turn."""
+    """The assistant's answer to one chat turn.
+
+    ``digital_source_type`` is the machine-readable mark that an AI wrote the answer: the
+    ``trainedAlgorithmicMedia`` term of the IPTC Digital Source Type vocabulary, as its URI.
+    """
 
     answer: str
     sources: list[SourceRef]
@@ -187,3 +191,6 @@ class AssistantChatResponse(BaseModel):
     checks: AnswerChecks
     usage: TurnUsage
     timing: TurnTiming
+    digital_source_type: Literal[
+        "http://cv.iptc.org/newscodes/digitalsourcetype/trainedAlgorithmicMedia"
+    ] = "http://cv.iptc.org/newscodes/digitalsourcetype/trainedAlgorithmicMedia"

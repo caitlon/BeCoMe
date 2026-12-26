@@ -28,10 +28,12 @@ test.describe('Without JavaScript', () => {
   test.use({ javaScriptEnabled: false });
 
   test('every prerendered page shows all of its text', async ({ page }) => {
-    const pages = globSync('**/index.html', { cwd: app.dist }).map((file) => `/${path.posix.dirname(file)}`.replace('/.', '/'));
-    expect(pages.length).toBeGreaterThanOrEqual(10);
+    const english = globSync('**/index.html', { cwd: app.dist }).map((file) => `/${path.posix.dirname(file)}`.replace('/.', '/'));
+    const czech = globSync('**/index.cs.html', { cwd: app.dist }).map((file) => `/${file}`);
+    expect(english.length).toBeGreaterThanOrEqual(10);
+    expect(czech).toHaveLength(english.length);
 
-    for (const address of [...pages, '/nowhere']) {
+    for (const address of [...english, ...czech, '/nowhere']) {
       await page.goto(`${app.origin}${address}`);
       const hidden = await page.locator('main').evaluate((main) =>
         [main, ...main.querySelectorAll('*')]
@@ -109,6 +111,82 @@ for (const { what, address, language, first, last } of [
     expect(states.map((state) => state.hidden)).toEqual(states.map(() => 0));
   });
 }
+
+test('A Czech visitor who asks an English page for Czech before the app is there stays in Czech', async ({ page }) => {
+  let arrive = () => {};
+  const held = new Promise<void>((resolve) => {
+    arrive = resolve;
+  });
+  await page.route(/\/assets\/index-[^/]+\.js$/, async (route) => {
+    await held;
+    await route.continue();
+  });
+  await openPage(page, '/about', 'cs');
+  // The English HTML shows after three seconds without the app.
+  await standsStill(page, 'About BeCoMe');
+  await page.getByRole('button', { name: 'EN, switch to Čeština' }).click();
+
+  arrive();
+  await expect(page.getByRole('heading', { level: 1, name: 'O metodě BeCoMe' })).toBeVisible({ timeout: 15_000 });
+  await hydrated(page);
+  await lookOn(page);
+  await expect(page.locator('html')).toHaveAttribute('lang', 'cs');
+  expect(await page.evaluate(() => localStorage.getItem('become-language'))).toBe('cs');
+});
+
+test.describe('A click before the app is there is answered once it is', () => {
+  test.use({ colorScheme: 'dark' });
+
+  for (const { what, address, stored = null, button, result } of [
+    {
+      what: 'the theme',
+      address: '/about',
+      button: 'Switch to dark mode',
+      result: (page: Page) => expect(page.locator('html')).toHaveClass(/\blight\b/),
+    },
+    {
+      what: 'the theme, chosen on an earlier visit',
+      address: '/about',
+      stored: 'dark',
+      button: 'Switch to dark mode',
+      result: (page: Page) => expect(page.locator('html')).toHaveClass(/\blight\b/),
+    },
+    {
+      what: 'the theme, on the 404 page',
+      address: '/nowhere',
+      button: 'Switch to dark mode',
+      result: (page: Page) => expect(page.locator('html')).toHaveClass(/\blight\b/),
+    },
+    {
+      what: 'a question',
+      address: '/faq',
+      button: 'What is BeCoMe?',
+      result: (page: Page) =>
+        expect(page.getByRole('button', { name: 'What is BeCoMe?' })).toHaveAttribute('aria-expanded', 'true'),
+    },
+  ]) {
+    test(what, async ({ page }) => {
+      let arrive = () => {};
+      const held = new Promise<void>((resolve) => {
+        arrive = resolve;
+      });
+      await page.route(/\/assets\/index-[^/]+\.js$/, async (route) => {
+        await held;
+        await route.continue();
+      });
+      await page.addInitScript((theme) => {
+        if (theme) localStorage.setItem('become-theme', theme);
+      }, stored);
+      await openPage(page, address);
+      await standsStill(page, '');
+      await page.getByRole('button', { name: button }).click();
+
+      arrive();
+      await hydrated(page);
+      await result(page);
+    });
+  }
+});
 
 for (const { language, heading } of [
   { language: 'en', heading: 'About BeCoMe' },

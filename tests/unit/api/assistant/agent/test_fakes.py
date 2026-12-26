@@ -5,7 +5,7 @@ from langchain.agents import create_agent
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 from langchain_core.tools import tool
 
-from api.assistant.rag.retrieval import RetrievedChunk
+from tests.shared.assistant_builders import make_chunk as _chunk
 from tests.shared.assistant_fakes import (
     DEFAULT_USAGE,
     ScriptedToolCallingModel,
@@ -83,18 +83,6 @@ class TestScriptedToolCallingModel:
             isinstance(m, ToolMessage) and m.content == "about the mean: 42.00"
             for m in model.seen[1]
         )
-
-
-def _chunk() -> RetrievedChunk:
-    return RetrievedChunk(
-        text="A caption.\n\nThe compromise is the midpoint.",
-        title="Method",
-        section="Step 3",
-        url=None,
-        layer="public",
-        score=0.9,
-        chunk_text="The compromise is the midpoint.",
-    )
 
 
 @pytest.mark.asyncio

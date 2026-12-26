@@ -415,7 +415,7 @@ class TestPdfLoader:
 
 
 class TestLatexLoader:
-    """LaTeX text is extracted with pylatexenc's default macro handling."""
+    """LaTeX text is extracted by pylatexenc, without its marks for pictures and references."""
 
     def test_extracts_text_and_degrades_unknown_macros_gracefully(self, tmp_path):
         """
@@ -455,3 +455,118 @@ class TestLatexLoader:
         assert "FUZZY SET THEORY" in text
         assert "Zadeh1965" in text
         assert "Klir1995" in text
+
+    def test_a_picture_leaves_no_placeholder(self, tmp_path):
+        """
+        GIVEN a figure with two \\includegraphics, one with options and one without, a
+             caption and a source line
+        WHEN load_source reads it
+        THEN the caption and the source stay, and the pictures give no text: no
+             placeholder and no file name
+        """
+        # GIVEN
+        tex_path = tmp_path / "chapter2.tex"
+        _touch(
+            tex_path,
+            "\\begin{figure}[H]\n"
+            "    \\includegraphics[width=0.8\\textwidth]{figures/first.pdf}\n"
+            "    \\includegraphics{figures/second.png}\n"
+            "    \\caption{Phases of the method}\n"
+            "    \\sourcegraf{Source: \\textcite{Klir1995}}\n"
+            "\\end{figure}\n",
+        )
+        source = CorpusSource(
+            path=tex_path,
+            layer="local",
+            kind="latex",
+            title="Chapter 2",
+            lang="en",
+            url=None,
+            wave=1,
+        )
+
+        # WHEN
+        documents = load_source(source)
+
+        # THEN
+        text = documents[0].page_content
+        assert "Phases of the method" in text
+        assert "Source: Klir1995" in text
+        assert "g r a p h i c s" not in text
+        assert "<" not in text
+        assert "figures/" not in text
+
+    @pytest.mark.parametrize(
+        ("latex", "expected"),
+        [
+            ("Table~\\ref{tab:x} shows it.", "Table shows it."),
+            ("It is given by relation~\\eqref{eq:x}: a", "It is given by relation: a"),
+            ("ACID in Sections~\\ref{a} and~\\ref{b}. Next", "ACID in Sections. Next"),
+            ("v~sekci~\\ref{a} a~\\ref{b}. Dal", "v\u00a0sekci. Dal"),
+            ("in Appendices~\\ref{a}, \\ref{b}, and~\\ref{c}.", "in Appendices."),
+            ("the tree~(see Figure~\\ref{fig:x}), where", "the tree, where"),
+            ("Flood~(Figure~\\ref{fig:x}) is", "Flood is"),
+            ("pracuje s nim~(viz sekce~\\ref{x}).", "pracuje s nim."),
+            ("(a CI/CD pipeline, see Section~\\ref{x}) runs", "(a CI/CD pipeline) runs"),
+            ("the scale (see the text) stays", "the scale (see the text) stays"),
+            ("\\ref{a} a~jeho", "a\u00a0jeho"),
+            ("as formula~(\\eqref{a}) says", "as formula says"),
+            ("the tree~(see Fig.~\\ref{a}) grows", "the tree grows"),
+            ("The tool, see Section~\\ref{a}, runs", "The tool, see Section, runs"),
+            ("One.% note\n\\ref{a} Two.", "One.\n Two."),
+            ("One.\n\n\\ref{a} Two.", "One.\n\n Two."),
+            ("\\emph{see Fig.\\ \\ref{a}} and more", "see Fig. and more"),
+            ("If in doubt, see Table~\\ref{a} for all.", "If in doubt, see Table for all."),
+            ("\\Cref{a} and \\autoref{b} show it", "show it"),
+            ("(\\cref{a}) It grows", "It grows"),
+        ],
+    )
+    def test_a_reference_leaves_no_placeholder(self, tmp_path, latex, expected):
+        """
+        GIVEN a sentence with cross-references, alone, in a row or in a bracket of their own
+        WHEN load_source reads it
+        THEN neither a placeholder nor an empty bracket is left, and the other words stay
+        """
+        # GIVEN
+        tex_path = tmp_path / "chapter.tex"
+        _touch(tex_path, latex)
+        source = CorpusSource(
+            path=tex_path,
+            layer="local",
+            kind="latex",
+            title="Chapter",
+            lang="en",
+            url=None,
+            wave=1,
+        )
+
+        # WHEN
+        [document] = load_source(source)
+
+        # THEN
+        assert document.page_content.strip() == expected
+
+    def test_the_names_of_code_stay_in_the_sentence(self, tmp_path):
+        """
+        GIVEN a sentence with names of code in \\texttt, one with an escaped underscore
+        WHEN load_source reads it
+        THEN the names are in the text
+        """
+        # GIVEN
+        tex_path = tmp_path / "chapter5.tex"
+        _touch(tex_path, "The class \\texttt{MedianStrategy} reads \\texttt{created\\_by}.")
+        source = CorpusSource(
+            path=tex_path,
+            layer="local",
+            kind="latex",
+            title="Chapter 5",
+            lang="en",
+            url=None,
+            wave=1,
+        )
+
+        # WHEN
+        [document] = load_source(source)
+
+        # THEN
+        assert document.page_content == "The class MedianStrategy reads created_by."

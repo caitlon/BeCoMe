@@ -6,20 +6,21 @@ from api.assistant.agent import service as service_module
 from api.assistant.agent.prompt import clean_text
 from api.assistant.agent.service import AssistantService
 from api.assistant.errors import AssistantNotFoundError
-from api.assistant.views import OpinionView, ProjectBrief
+from api.assistant.views import ProjectBrief
+from tests.shared.assistant_builders import PROJECT_ID
+from tests.shared.assistant_builders import make_chunk as _chunk
+from tests.shared.assistant_builders import make_opinion as _expert
+from tests.shared.assistant_builders import make_project as _project
+from tests.shared.assistant_builders import make_result as _result
+from tests.shared.assistant_builders import tool_call as _call
+from tests.shared.assistant_fakes import scripted_model as _model
 from tests.shared.helpers import captured_log_records
 from tests.unit.api.assistant.agent.test_service import (
     PLANTED,
-    PROJECT_ID,
     SERVICE_LOGGER,
-    _call,
-    _chunk,
     _ctx,
     _drain,
-    _model,
-    _project,
     _request,
-    _result,
     _say,
     _settings,
 )
@@ -47,13 +48,6 @@ def _briefs(names: list[str]) -> list[ProjectBrief]:
 
 
 _BRIEFS, _FIFTY_ONE = _briefs([NAME, "Roads 2028"]), _briefs(_NAMES)
-
-
-def _expert(name: str, position: str = "Hydrologist") -> OpinionView:
-    """Build an opinion whose four values are 37, 42, 47 and 42."""
-    return OpinionView(
-        expert_name=name, position=position, lower_bound=37, peak=42, upper_bound=47, centroid=42
-    )
 
 
 async def _answer(mode: str, answer: str, **given):
@@ -87,8 +81,9 @@ _DEATHS = {**_FLOOD, "scale_unit": _LONG_UNIT}
 _COST = {"name": f"Cost {_PEOPLE}", "scale_unit": _PEOPLE}
 _MODES = (("workflow", ()), ("hybrid", ()), ("agent", ("get_project", "get_project_result")))
 _LONG = {"name": f"{NAME} " + "flood works " * 20}
-_PAST_50 = [_expert(f"Expert {n}") for n in range(10, 60)] + [_expert("Late Y 4")]
+# Fifty-one opinions of equal values: the block shows 25 at each end, not the one in the middle.
 _KEPT_50 = [f"Expert {n}" for n in range(10, 60)]
+_CUT_50 = [_expert(name) for name in [*_KEPT_50[:25], "Late Y 4", *_KEPT_50[25:]]]
 
 
 def _row(
@@ -272,8 +267,8 @@ _CASES = [
          kept=([_CUT], []), project_fields=_LONG),
     _row("cut-name-without-dots", "workflow", f"The project {_CUT[:-3]} is open.",
          project=["2027"], kept=([_CUT], []), project_fields=_LONG),
-    _row("workflow-opinion-past-fiftieth", "workflow", "Late Y 4 came in last.", bad=["4"],
-         kept=([OWN], _KEPT_50), opinions=_PAST_50),
+    _row("workflow-opinion-left-out", "workflow", "Late Y 4 is not listed.", bad=["4"],
+         kept=([OWN], _KEPT_50), opinions=_CUT_50),
     # Read by an agent's tools.
     _row("agent-get-project", "agent", f"{NAME} uses the unit is 9999.", project=["2027"],
          unit=["9999"], kept=([NAME], []), units=["is 9999"], tools=("get_project",),
@@ -309,8 +304,8 @@ class TestNamesInTheNumberCheck:
         GIVEN a turn in workflow, hybrid or agent mode (the table above: a project name, a
               name that reads as a claim, a unit (after a value, also in a name or an expert's
               name, long, empty, with a currency sign and no letter), a description, expert
-              names, positions, a cut name, a tool called twice, a list or opinions past the
-              fiftieth, a refused tool) whose answer repeats it
+              names, positions, a cut name, a tool called twice, a list past the fiftieth, an
+              opinion left out of a cut list, a refused tool) whose answer repeats it
         WHEN the turn is answered
         THEN the response lists exactly the ungrounded numbers, the numbers from the project
              name, from an expert's name and from the unit that the table lists, the four

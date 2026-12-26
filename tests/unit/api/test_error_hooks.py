@@ -2,10 +2,10 @@
 
 The event loop's default handler, ``threading.excepthook`` and ``sys.unraisablehook`` print the
 message of an exception themselves, past the log formatters and Sentry's ``before_send``.
-``api.error_hooks`` replaces them, the loop's handler while the app runs and the other two for the
-life of the process. Each test builds its marker text at run
-time, installs the hooks it needs, restores every one it touched, and reads the output of the
-real formatters, of Sentry's envelopes and of stderr.
+``api.observability.error_hooks`` replaces them, the loop's handler while the app runs and the other
+two for the life of the process. Each test builds its marker text at run time, installs the hooks it
+needs, restores every one it touched, and reads the output of the real formatters, of Sentry's
+envelopes and of stderr.
 """
 
 import asyncio
@@ -29,7 +29,7 @@ from fastapi.testclient import TestClient
 from pydantic import ValidationError, create_model
 from sentry_sdk.integrations.unraisablehook import _make_unraisable
 
-from api.error_hooks import (
+from api.observability.error_hooks import (
     LifespanFailedError,
     exit_unraisable_hook,
     install_loop_handler,
@@ -39,7 +39,7 @@ from api.error_hooks import (
     thread_excepthook,
     unraisable_hook,
 )
-from api.logging_config import JsonLogFormatter, SafeTextFormatter
+from api.observability.logging_config import JsonLogFormatter, SafeTextFormatter
 from tests.shared.sentry_capture import KeepEnvelopes
 
 _TEXT_FORMAT = "%(asctime)s %(levelname)-8s [%(name)s] %(message)s"

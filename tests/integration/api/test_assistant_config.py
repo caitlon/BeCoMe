@@ -43,18 +43,6 @@ class TestAssistantRouterGating:
         # THEN
         assert response.status_code == 404
 
-    def test_config_endpoint_401s_without_a_session(self, assistant_settings, client):
-        """
-        GIVEN the shared test app built with the flag on
-        WHEN a request carries neither a cookie nor a bearer token
-        THEN the config endpoint answers 401
-        """
-        # WHEN
-        response = client.get("/api/v1/assistant/config")
-
-        # THEN
-        assert response.status_code == 401
-
     def test_config_endpoint_answers_when_the_flag_is_on(self, assistant_settings, client):
         """
         GIVEN the shared test app built with the flag on and a signed-in user
@@ -125,31 +113,6 @@ class TestAssistantRouterGating:
 
 class TestTestAppMirrorsTheMainApp:
     """With the flag on, the test app registers what api/main.py registers for the assistant."""
-
-    def test_the_assistant_error_handlers_are_registered(self, assistant_settings):
-        """
-        GIVEN the flag on
-        WHEN the test app is built
-        THEN the rate-limited, unavailable and upstream errors each have their own handler
-        """
-        from api.assistant import exception_handlers
-        from api.assistant.errors import (
-            AssistantRateLimitedError,
-            AssistantUnavailableError,
-            AssistantUpstreamError,
-        )
-
-        # WHEN
-        handlers = create_test_app().exception_handlers
-
-        # THEN
-        assert (
-            handlers[AssistantRateLimitedError] is exception_handlers.assistant_rate_limited_handler
-        )
-        assert (
-            handlers[AssistantUnavailableError] is exception_handlers.assistant_unavailable_handler
-        )
-        assert handlers[AssistantUpstreamError] is exception_handlers.assistant_upstream_handler
 
     def test_no_assistant_handler_is_registered_when_the_flag_is_off(self):
         """

@@ -110,8 +110,8 @@ def read_paragraphs(text: str, by_line: bool = False) -> Paragraphs:
     :param text: The answer, with the invisible characters already removed.
     :param by_line: Whether to read each line on its own instead, code and HTML included, for a text
         in which the panel may see other paragraphs.
-    :return: The markup, with the links that the labels of the text may make.
-    :raises ValueError: When markdown-it cannot read the text (a lone surrogate).
+    :return: The markup, with the links that the labels of the text may make. A text that
+        markdown-it cannot read (a lone surrogate) has none, unless it is read by line.
     """
     blocks = line_ranges(text) if by_line else inline_ranges(text)
     labels = definition_labels(text)

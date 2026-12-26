@@ -8,7 +8,8 @@ export function ThemeToggle() {
   const { resolvedTheme, setTheme } = useTheme()
 
   const toggleTheme = () => {
-    setTheme(resolvedTheme === "light" ? "dark" : "light")
+    // From the page and not from `resolvedTheme`, which follows it a moment later on a page that hydrates.
+    setTheme(document.documentElement.classList.contains("dark") ? "light" : "dark")
   }
 
   return (

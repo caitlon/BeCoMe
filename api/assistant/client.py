@@ -190,15 +190,13 @@ class UserApiClient:
         body = await self._get_json(f"/api/v1/projects/{_canonical_project_id(project_id)}/result")
         return _validate(ResultView, body) if body is not None else None
 
-    async def get_opinions(self, project_id: str, *, full: bool = False) -> list[OpinionView]:
+    async def get_opinions(self, project_id: str) -> list[OpinionView]:
         """List a project's expert opinions, as the assistant may show them to the caller.
 
         Opinions of members who objected to the assistant are left out, except the
-        caller's own. ``full=True`` lifts that and exists only for the trace mask, which
-        has to know every name; what it returns must never reach the model.
+        caller's own.
 
         :param project_id: Project UUID, as a string.
-        :param full: Read the complete list, objectors included.
         :return: One OpinionView per submitted opinion, across every page.
         :raises AssistantNotFoundError: If project_id is not a valid UUID, or the
             caller cannot see this project.
@@ -206,8 +204,8 @@ class UserApiClient:
             that is not JSON or fails the schema, or the list runs past _MAX_PAGES full pages.
         """
         path = f"/api/v1/projects/{_canonical_project_id(project_id)}/opinions"
-        extra = {} if full else {"for_assistant": True}
-        return [_validate(OpinionView, item) for item in await self._get_all(path, extra)]
+        opinions = await self._get_all(path, {"for_assistant": True})
+        return [_validate(OpinionView, item) for item in opinions]
 
     async def aclose(self) -> None:
         """Close the underlying HTTP client."""
