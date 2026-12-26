@@ -73,7 +73,7 @@ async function ask() {
     </QueryClientProvider>
   );
   await userEvent.click(await screen.findByRole('button', { name: 'open' }));
-  await userEvent.type(await screen.findByRole('textbox', { name: 'Ask a question…' }), 'Who disagrees?{Enter}');
+  await userEvent.type(await screen.findByRole('textbox', { name: 'Your question' }), 'Who disagrees?{Enter}');
 }
 
 describe('AssistantRoot and a project that is left', () => {

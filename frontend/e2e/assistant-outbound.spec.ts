@@ -139,7 +139,7 @@ test.describe('Assistant panel, outbound requests', () => {
     // list right before the question instead of allow-listing an origin.
     await openPanel(page);
 
-    const box = page.getByRole('textbox', { name: 'Ask a question…' });
+    const box = page.getByRole('textbox', { name: 'Your question' });
     await box.fill(QUESTION);
     await box.press('Enter');
 

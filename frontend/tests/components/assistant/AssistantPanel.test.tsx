@@ -192,14 +192,14 @@ describe('AssistantPanel', () => {
     await userEvent.click(screen.getByRole('button', { name: 'How do I invite experts?' }));
 
     expect(chat.setDraft).toHaveBeenCalledWith('How do I invite experts?');
-    expect(screen.getByRole('textbox', { name: 'Ask a question…' })).toHaveFocus();
+    expect(screen.getByRole('textbox', { name: 'Your question' })).toHaveFocus();
     expect(chat.sendMessage).not.toHaveBeenCalled();
   });
 
   it('puts the focus in the question box when the panel opens', async () => {
     renderPanel();
 
-    await waitFor(() => expect(screen.getByRole('textbox', { name: 'Ask a question…' })).toHaveFocus());
+    await waitFor(() => expect(screen.getByRole('textbox', { name: 'Your question' })).toHaveFocus());
   });
 
   it('keeps the conversation for the signed-in user and the open project', () => {
@@ -213,7 +213,7 @@ describe('AssistantPanel', () => {
       chat = makeChat({ draft: 'hello' });
       renderPanel();
 
-      expect(screen.getByRole('textbox', { name: 'Ask a question…' })).toHaveValue('hello');
+      expect(screen.getByRole('textbox', { name: 'Your question' })).toHaveValue('hello');
       expect(screen.getByText('5 / 4000')).toBeInTheDocument();
     });
 
@@ -221,7 +221,7 @@ describe('AssistantPanel', () => {
       chat = makeChat({ draft: 'hello' });
       renderPanel();
 
-      await userEvent.type(screen.getByRole('textbox', { name: 'Ask a question…' }), '!{Enter}');
+      await userEvent.type(screen.getByRole('textbox', { name: 'Your question' }), '!{Enter}');
 
       expect(chat.setDraft).toHaveBeenCalledWith('hello!');
       expect(chat.sendMessage).toHaveBeenCalledTimes(1);
@@ -400,7 +400,7 @@ describe('AssistantPanel', () => {
 
       expect(chat.clear).toHaveBeenCalledTimes(1);
       expect(screen.queryByRole('button', { name: 'Keep' })).not.toBeInTheDocument();
-      expect(screen.getByRole('textbox', { name: 'Ask a question…' })).toHaveFocus();
+      expect(screen.getByRole('textbox', { name: 'Your question' })).toHaveFocus();
     });
 
     it('backs out on Keep and returns focus to the clear button', async () => {

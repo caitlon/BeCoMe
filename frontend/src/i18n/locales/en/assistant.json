@@ -38,9 +38,11 @@
     ]
   },
   "composer": {
+    "label": "Your question",
     "placeholder": "Ask a question…",
     "hint": "Enter to send · Shift+Enter for a new line",
-    "stop": "Stop"
+    "stop": "Stop",
+    "tooLong": "This question is too long. Shorten it to {{max}} characters to send it."
   },
   "feed": {
     "label": "Conversation",
