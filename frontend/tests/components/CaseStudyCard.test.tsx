@@ -61,6 +61,12 @@ describe('CaseStudyCard', () => {
     expect(screen.getByText(/0-100/)).toBeInTheDocument();
   });
 
+  it('marks the unit as English', () => {
+    render(<CaseStudyCard study={mockStudy} showScale />);
+
+    expect(screen.getByText('CZK billion')).toHaveAttribute('lang', 'en');
+  });
+
   it('hides scale info by default', () => {
     render(<CaseStudyCard study={mockStudy} />);
 

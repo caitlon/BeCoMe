@@ -49,8 +49,8 @@
     "scale": "Škála",
     "opinionDistribution": "Rozložení názorů",
     "opinionRange": "Dolní až horní limit",
-    "opinionDistributionCaption": "Rozložení rozsahů expertních názorů na škále {{min}}-{{max}} {{unit}}",
-    "opinionBarDescription": "{{role}}: rozsah {{lower}} až {{upper}} {{unit}}, nejlepší návrh {{peak}}",
+    "opinionDistributionCaption": "Rozložení rozsahů expertních názorů na škále {{min}}-{{max}} <unit/>",
+    "opinionBarDescription": "<role/>: rozsah {{lower}} až {{upper}} <unit/>, nejlepší návrh {{peak}}",
     "ctaTitle": "Vyzkoušejte BeCoMe pro svůj projekt",
     "ctaDescription": "Agregujte expertní názory a najděte nejlepší kompromis pro vaše rozhodovací výzvy.",
     "likertInterpretation": "Likertova interpretace"

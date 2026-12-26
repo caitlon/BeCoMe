@@ -49,8 +49,8 @@
     "scale": "Scale",
     "opinionDistribution": "Opinion Distribution",
     "opinionRange": "Lower to upper limit",
-    "opinionDistributionCaption": "Distribution of expert opinion ranges on the {{min}}-{{max}} {{unit}} scale",
-    "opinionBarDescription": "{{role}}: range {{lower}} to {{upper}} {{unit}}, best proposal {{peak}}",
+    "opinionDistributionCaption": "Distribution of expert opinion ranges on the {{min}}-{{max}} <unit/> scale",
+    "opinionBarDescription": "<role/>: range {{lower}} to {{upper}} <unit/>, best proposal {{peak}}",
     "ctaTitle": "Try BeCoMe for Your Project",
     "ctaDescription": "Aggregate expert opinions and find the best compromise for your decision-making challenges.",
     "likertInterpretation": "Likert Interpretation"

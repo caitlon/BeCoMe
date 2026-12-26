@@ -124,7 +124,7 @@ test('A Czech visitor who asks an English page for Czech before the app is there
   await openPage(page, '/about', 'cs');
   // The English HTML shows after three seconds without the app.
   await standsStill(page, 'About BeCoMe');
-  await page.getByRole('button', { name: 'EN, switch to Čeština' }).click();
+  await page.getByRole('button', { name: 'EN, switch to Czech' }).click();
 
   arrive();
   await expect(page.getByRole('heading', { level: 1, name: 'O metodě BeCoMe' })).toBeVisible({ timeout: 15_000 });
