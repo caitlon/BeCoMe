@@ -294,7 +294,13 @@ class TestTheMeasuresReadWithoutColour:
         # THEN its lowest text is the name of a dot, and dots keep most of their colour
         lowest = min(_shapes(drawing, String), key=lambda text: text.y)
         assert lowest.text == getattr(labels, field)
-        assert min(dot.fillOpacity or 1 for dot in _shapes(drawing, Circle)) >= 0.7
+        assert (
+            min(
+                1 if dot.fillOpacity is None else dot.fillOpacity
+                for dot in _shapes(drawing, Circle)
+            )
+            >= 0.7
+        )
 
     @pytest.mark.parametrize("build", _BUILDERS[:2])
     def test_a_label_crossed_by_a_line_stands_on_the_background(self, build):
