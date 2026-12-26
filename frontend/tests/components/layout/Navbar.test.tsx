@@ -320,8 +320,6 @@ describe('Navbar - Keys of the open mobile menu', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockPathname.value = '/';
-    // The test DOM has no layout, so every element would count as not rendered.
-    vi.spyOn(Element.prototype, 'getClientRects').mockReturnValue([{}] as unknown as DOMRectList);
   });
 
   afterEach(() => {
