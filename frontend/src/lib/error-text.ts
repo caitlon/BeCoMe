@@ -12,7 +12,7 @@ export const REDACTED = "[redacted]";
  * error, its stack and its breadcrumbs stay.
  */
 const KNOWN_TEXTS = [
-  // This app. A test reads the source and fails on a text that is missing.
+  // This app. A test reads the source and fails on a text that is given to an error and missing here.
   "A full page of the project list has no cursor",
   "Network request failed",
   "No Turnstile token: failed",

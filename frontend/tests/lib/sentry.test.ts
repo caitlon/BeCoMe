@@ -249,7 +249,7 @@ describe('what the SDK sends', () => {
     Sentry.captureException(failure);
     await Sentry.flush();
     const event = sentEvent(sent);
-    expect(event).not.toMatch(/Jana|Novak/);
+    expect(event).not.toMatch(/jana|novak/i);
     const { exception, message } = JSON.parse(event.split('\n')[2]) as ErrorEvent;
     return exception?.values?.map(({ type, value }) => `${type}: ${value}`) ?? [String(message)];
   }
@@ -319,6 +319,13 @@ describe('what the SDK sends', () => {
     expect(exception?.values?.[0].stacktrace?.frames).toEqual([
       expect.objectContaining({ function: 'save', filename: page, lineno: 10 }),
     ]);
+  });
+
+  it('carries no message as a frame when the class is not called an error', async () => {
+    const failure = Object.assign(new Error('bad Jana at https://a.example/novak.js:1:2'), { name: 'Violation' });
+    failure.stack = `Violation: ${failure.message}\n    at save (${window.location.origin}/assets/page.js:10:5)`;
+
+    expect(await errorsSentWith(failure)).toEqual(['Violation: [redacted]']);
   });
 
   it('carries the known texts alone of a cause and of a group', async () => {
