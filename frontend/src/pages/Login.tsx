@@ -35,7 +35,6 @@ const Login = () => {
   const { login } = useAuth();
   const { toast } = useToast();
   const showError = useErrorToast();
-  useDocumentTitle(tCommon("pageTitle.login"));
 
   // The page that usually follows a sign-in, fetched while the form is being filled in. A failure is
   // left to the router's lazy page, which asks for the chunk again (lib/lazy-page.ts).
@@ -48,6 +47,8 @@ const Login = () => {
   const [notVerified, setNotVerified] = useState<{ email: string; password: string } | null>(
     null
   );
+
+  useDocumentTitle(notVerified ? t("login.notVerifiedTitle") : tCommon("pageTitle.login"));
 
   const turnstileRef = useRef<TurnstileFieldHandle>(null);
 
@@ -105,7 +106,7 @@ const Login = () => {
 
   if (notVerified) {
     return (
-      <AuthLayout title={t("login.notVerifiedTitle")}>
+      <AuthLayout screen="not-verified" title={t("login.notVerifiedTitle")}>
         <p className="text-center text-sm text-muted-foreground">
           {t("login.notVerifiedMessage")}
         </p>

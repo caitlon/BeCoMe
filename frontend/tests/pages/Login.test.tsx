@@ -1,8 +1,9 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { fireEvent, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { render } from '@tests/utils';
 import { mockTurnstileReset } from '@tests/support/turnstile-field';
+import i18n from '@/i18n';
 import Login from '@/pages/Login';
 import {
   ServerError,
@@ -417,6 +418,72 @@ describe('Login', () => {
       expect(getEmailInput()).toBeInTheDocument();
       expect(getEmailInput()).toHaveValue('unverified@example.com');
       expect(screen.queryByRole('button', { name: /resend/i })).not.toBeInTheDocument();
+    });
+  });
+
+  describe('the screen of an unconfirmed address', () => {
+    const submitByKeyboard = async (user: ReturnType<typeof userEvent.setup>) => {
+      mockLogin.mockRejectedValueOnce(notVerified403());
+      render(<Login />);
+      await user.type(getEmailInput(), 'unverified@example.com');
+      await user.type(getPasswordInput(), 'CorrectHorse123!');
+      screen.getByRole('button', { name: /sign in/i }).focus();
+      await user.keyboard('{Enter}');
+      return screen.findByRole('heading', {
+        name: 'Confirm your email to continue',
+        level: 1,
+      });
+    };
+
+    it('takes no focus when the page opens', () => {
+      render(<Login />);
+
+      expect(document.activeElement).toBe(document.body);
+    });
+
+    it('puts the focus on its heading and gives the page its title', async () => {
+      const user = userEvent.setup();
+
+      const heading = await submitByKeyboard(user);
+
+      expect(document.activeElement).toBe(heading);
+      expect(document.title).toBe('Confirm your email to continue - BeCoMe');
+    });
+
+    it('moves no focus when the language changes', async () => {
+      const user = userEvent.setup();
+      const heading = await submitByKeyboard(user);
+      await user.tab();
+      const focused = document.activeElement;
+      expect(focused).not.toBe(heading);
+      expect(focused).not.toBe(document.body);
+
+      try {
+        await act(async () => {
+          await i18n.changeLanguage('cs');
+        });
+
+        expect(heading).toHaveTextContent('Pro pokračování potvrďte e-mail');
+        expect(document.title).toBe('Pro pokračování potvrďte e-mail - BeCoMe');
+        expect(document.activeElement).toBe(focused);
+      } finally {
+        await act(async () => {
+          await i18n.changeLanguage('en');
+        });
+      }
+    });
+
+    it('puts the focus on the heading of the form it goes back to', async () => {
+      const user = userEvent.setup();
+      await submitByKeyboard(user);
+
+      screen.getByRole('button', { name: /try signing in again/i }).focus();
+      await user.keyboard('{Enter}');
+
+      expect(document.activeElement).toBe(
+        screen.getByRole('heading', { name: 'Welcome Back', level: 1 })
+      );
+      expect(document.title).toBe('Sign In - BeCoMe');
     });
   });
 

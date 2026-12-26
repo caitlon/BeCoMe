@@ -28,11 +28,13 @@ type ForgotPasswordFormData = {
 const ForgotPassword = () => {
   const { t, i18n } = useTranslation("auth");
   const { t: tCommon } = useTranslation();
-  useDocumentTitle(tCommon("pageTitle.forgotPassword"));
 
   const showError = useErrorToast();
   const [isLoading, setIsLoading] = useState(false);
   const [submitted, setSubmitted] = useState(false);
+  useDocumentTitle(
+    submitted ? t("forgotPassword.successTitle") : tCommon("pageTitle.forgotPassword")
+  );
 
   const turnstileRef = useRef<TurnstileFieldHandle>(null);
 
@@ -90,7 +92,7 @@ const ForgotPassword = () => {
 
   if (submitted) {
     return (
-      <AuthLayout title={t("forgotPassword.successTitle")}>
+      <AuthLayout screen="sent" title={t("forgotPassword.successTitle")}>
         <p className="text-center text-sm text-muted-foreground">
           {t("forgotPassword.successMessage")}
         </p>

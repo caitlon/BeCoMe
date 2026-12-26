@@ -180,7 +180,9 @@ The three calls that send a localised email, `register`, `resendVerification` an
   when the language changes (`src/i18n/index.ts`).
 - **Route changes.** On a change of pathname, `RouteAnnouncer` scrolls to the top, moves focus
   to `#main-content`, and announces `document.title` in a polite live region. It does nothing
-  on the first load, so the skip link stays the first Tab stop.
+  on the first load, so the skip link stays the first Tab stop. When the form of an
+  `AuthLayout` page gives way to another screen under the same pathname, the new heading takes
+  the focus and the title of the page follows it.
 - **Dialogs.** Closing a dialog or a sheet gives the focus back to what opened it, the menu's
   button when a menu row did (`src/hooks/use-return-focus.ts`). When that is gone or disabled as
   the dialog closes, the focus goes to `#main-content`. The dialogs that ask before something is

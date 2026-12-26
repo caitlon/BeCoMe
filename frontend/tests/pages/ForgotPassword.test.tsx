@@ -214,6 +214,53 @@ describe('ForgotPassword', () => {
     expect(loginLink).toHaveAttribute('href', '/login');
   });
 
+  describe('the confirmation screen', () => {
+    const submitByKeyboard = async (user: ReturnType<typeof userEvent.setup>) => {
+      mockForgotPassword.mockResolvedValueOnce(undefined);
+      render(<ForgotPassword />);
+      await user.type(getEmailInput(), 'user@example.com');
+      getSubmitButton().focus();
+      await user.keyboard('{Enter}');
+      return screen.findByRole('heading', { name: 'Check your inbox', level: 1 });
+    };
+
+    it('takes no focus when the page opens', () => {
+      render(<ForgotPassword />);
+
+      expect(document.activeElement).toBe(document.body);
+    });
+
+    it('puts the focus on its heading and gives the page its title', async () => {
+      const user = userEvent.setup();
+
+      const heading = await submitByKeyboard(user);
+
+      expect(document.activeElement).toBe(heading);
+      expect(document.title).toBe('Check your inbox - BeCoMe');
+    });
+
+    it('moves no focus when the language changes', async () => {
+      const user = userEvent.setup();
+      await submitByKeyboard(user);
+      await user.tab();
+      const link = screen.getByRole('link', { name: 'Back to sign in' });
+      expect(document.activeElement).toBe(link);
+
+      try {
+        await act(async () => {
+          await i18n.changeLanguage('cs');
+        });
+
+        expect(document.title).toBe('Zkontrolujte schránku - BeCoMe');
+        expect(document.activeElement).toBe(link);
+      } finally {
+        await act(async () => {
+          await i18n.changeLanguage('en');
+        });
+      }
+    });
+  });
+
   describe('Turnstile bot check', () => {
     afterEach(() => {
       vi.unstubAllEnvs();

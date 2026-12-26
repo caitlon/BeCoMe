@@ -453,6 +453,55 @@ describe('Register', () => {
     expect(loginLink).toBeInTheDocument();
   });
 
+  describe('the check-your-inbox screen', () => {
+    const submitByKeyboard = async (user: ReturnType<typeof userEvent.setup>) => {
+      mockApiRegister.mockResolvedValueOnce(undefined);
+      render(<Register />);
+      await fillValidForm(user);
+      getSubmitButton().focus();
+      await user.keyboard('{Enter}');
+      return screen.findByRole('heading', { name: 'Check your inbox', level: 1 });
+    };
+
+    it('takes no focus when the page opens', () => {
+      render(<Register />);
+
+      expect(document.activeElement).toBe(document.body);
+    });
+
+    it('puts the focus on its heading and gives the page its title', async () => {
+      const user = userEvent.setup();
+
+      const heading = await submitByKeyboard(user);
+
+      expect(document.activeElement).toBe(heading);
+      expect(document.title).toBe('Check your inbox - BeCoMe');
+    });
+
+    it('moves no focus when the language changes', async () => {
+      const user = userEvent.setup();
+      const heading = await submitByKeyboard(user);
+      await user.tab();
+      const focused = document.activeElement;
+      expect(focused).not.toBe(heading);
+      expect(focused).not.toBe(document.body);
+
+      try {
+        await act(async () => {
+          await i18n.changeLanguage('cs');
+        });
+
+        expect(heading).toHaveTextContent('Zkontrolujte schránku');
+        expect(document.title).toBe('Zkontrolujte schránku - BeCoMe');
+        expect(document.activeElement).toBe(focused);
+      } finally {
+        await act(async () => {
+          await i18n.changeLanguage('en');
+        });
+      }
+    });
+  });
+
   describe('Turnstile bot check', () => {
     afterEach(() => {
       vi.unstubAllEnvs();

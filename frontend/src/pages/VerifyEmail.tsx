@@ -107,7 +107,7 @@ const VerifyEmail = () => {
 
   if (failure === "invalidLink") {
     return (
-      <AuthLayout title={t("verifyEmail.title")}>
+      <AuthLayout screen="invalid-link" title={t("verifyEmail.title")}>
         <p role="alert" className="text-center text-sm text-destructive">
           {t("verifyEmail.invalidLink")}
         </p>
