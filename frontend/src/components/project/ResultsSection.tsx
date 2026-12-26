@@ -152,20 +152,21 @@ export const ResultsSection = ({
             </div>
             <AssistantResultSlot projectId={project.id} />
           </div>
-          <div className="grid grid-cols-3 gap-4 text-center border-t pt-4">
-            <div>
+          {/* The columns give way to a long word of a caption. When the three cannot stand side by side, the last goes below. */}
+          <div className="flex flex-wrap gap-x-4 gap-y-2 text-center border-t pt-4 max-[24rem]:gap-x-2">
+            <div className="flex-1">
               <div className="text-xs text-muted-foreground">{tFuzzy("fuzzy.lowerDesc")}</div>
               <div className="font-mono text-sm text-secondary-foreground">
                 {result.best_compromise.lower.toFixed(2)}
               </div>
             </div>
-            <div>
+            <div className="flex-1">
               <div className="text-xs text-muted-foreground">{tFuzzy("fuzzy.peakDesc")}</div>
               <div className="font-mono text-sm text-secondary-foreground">
                 {result.best_compromise.peak.toFixed(2)}
               </div>
             </div>
-            <div>
+            <div className="flex-1">
               <div className="text-xs text-muted-foreground">{tFuzzy("fuzzy.upperDesc")}</div>
               <div className="font-mono text-sm text-secondary-foreground">
                 {result.best_compromise.upper.toFixed(2)}
@@ -259,14 +260,14 @@ export const ResultsSection = ({
         </CardHeader>
         <CardContent>
           <Tabs value={chart} onValueChange={setChart} className="space-y-4">
-            <TabsList variant="segmented" className="w-full">
-              <TabsTrigger value="landscape" className="flex-1">
+            <TabsList variant="segmented" className="w-full max-sm:h-auto max-sm:flex-wrap">
+              <TabsTrigger value="landscape" className="flex-1 max-[24rem]:px-1.5">
                 {t("detail.vizTab.landscape")}
               </TabsTrigger>
-              <TabsTrigger value="triangle" className="flex-1">
+              <TabsTrigger value="triangle" className="flex-1 max-[24rem]:px-1.5">
                 {t("detail.vizTab.triangle")}
               </TabsTrigger>
-              <TabsTrigger value="centroid" className="flex-1">
+              <TabsTrigger value="centroid" className="flex-1 max-[24rem]:px-1.5">
                 {t("detail.vizTab.centroid")}
               </TabsTrigger>
             </TabsList>
