@@ -5,6 +5,7 @@ import hmac
 import logging
 import sys
 import threading
+from collections.abc import Callable
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 from uuid import uuid4
@@ -23,35 +24,134 @@ from api.assistant.rate_limit import (
 from api.auth.logging import hash_email
 
 
-class TestInMemoryAssistantThrottle:
-    """The in-memory throttle caps messages per user within a fixed window."""
+def _in_memory(max_per_hour: int) -> tuple[AssistantThrottle, Callable[[str], int]]:
+    """Build the in-memory throttle and a reader of what it has counted under a key."""
+    throttle = InMemoryAssistantThrottle(max_per_hour=max_per_hour)
+    return throttle, lambda key: throttle._counts[key][0]
 
-    def test_allows_up_to_the_limit_then_blocks(self):
+
+def _on_redis(max_per_hour: int) -> tuple[AssistantThrottle, Callable[[str], int]]:
+    """Build the Redis throttle and a reader of what it has counted under a key."""
+    fake = fakeredis.FakeStrictRedis()
+    throttle = RedisAssistantThrottle(fake, max_per_hour=max_per_hour)
+    return throttle, lambda key: int(fake.get(f"assistant:chat:{key}"))
+
+
+@pytest.mark.parametrize("build", [_in_memory, _on_redis])
+class TestBothThrottles:
+    """What a budget does is the same in the process and in Redis."""
+
+    def test_allows_up_to_the_limit_then_blocks_and_counts_each_user_apart(self, build):
         """
         GIVEN a budget of two messages
-        WHEN one user sends three
-        THEN the third is refused
+        WHEN one user sends three, and then another user sends one
+        THEN the third is refused and the other user is let through
         """
-        # GIVEN
-        throttle = InMemoryAssistantThrottle(max_per_hour=2)
+        throttle, _ = build(2)
         user_id = uuid4()
 
+        assert [throttle.hit(user_id) for _ in range(3)] == [True, True, False]
+        assert throttle.hit(uuid4()) is True
+
+    def test_a_refund_gives_the_slot_back(self, build):
+        """
+        GIVEN a budget of one, spent by a user and under the global key
+        WHEN each charge is refunded
+        THEN each may be charged again
+        """
+        # GIVEN
+        throttle, count = build(1)
+        user_id = uuid4()
+        charges = [throttle.charge(user_id), throttle.charge_key(rate_limit.GLOBAL_KEY)]
+        assert [(c.allowed, count(c.key)) for c in charges] == [(True, 1), (True, 1)]
+
         # WHEN
-        outcomes = [throttle.hit(user_id) for _ in range(3)]
+        for charge in charges:
+            throttle.refund(charge)
 
         # THEN
-        assert outcomes == [True, True, False]
+        assert throttle.hit(user_id) is True
+        assert throttle.hit_key(rate_limit.GLOBAL_KEY) is True
 
-    def test_tracks_users_independently(self):
+    def test_a_refund_takes_back_one_message(self, build):
         """
-        GIVEN a budget of one message
-        WHEN two different users each send one
-        THEN both are allowed
+        GIVEN a user charged twice
+        WHEN one of the charges is refunded
+        THEN the other one still counts
         """
-        throttle = InMemoryAssistantThrottle(max_per_hour=1)
+        # GIVEN
+        throttle, count = build(3)
+        user_id = uuid4()
+        charge = throttle.charge(user_id)
+        throttle.charge(user_id)
 
-        assert throttle.hit(uuid4()) is True
-        assert throttle.hit(uuid4()) is True
+        # WHEN
+        throttle.refund(charge)
+
+        # THEN
+        assert count(charge.key) == 1
+
+    def test_a_second_refund_leaves_the_count_at_zero(self, build):
+        """
+        GIVEN a charge refunded once already
+        WHEN it is refunded a second time
+        THEN the count stays at zero
+        """
+        # GIVEN
+        throttle, count = build(2)
+        charge = throttle.charge(uuid4())
+        throttle.refund(charge)
+
+        # WHEN
+        throttle.refund(charge)
+
+        # THEN
+        assert count(charge.key) == 0
+
+    def test_a_refused_charge_and_its_refund_leave_the_count_as_they_found_it(self, build):
+        """
+        GIVEN a budget of one, spent
+        WHEN the user is charged twice more and the refused charges are refunded
+        THEN the count is one all along and the user is still refused
+        """
+        # GIVEN
+        throttle, count = build(1)
+        user_id = uuid4()
+        spent = throttle.charge(user_id)
+
+        # WHEN
+        refused = [throttle.charge(user_id), throttle.charge(user_id)]
+        after_the_charges = count(spent.key)
+        for charge in refused:
+            throttle.refund(charge)
+
+        # THEN
+        assert [c.allowed for c in refused] == [False, False]
+        assert after_the_charges == count(spent.key) == 1
+        assert throttle.hit(user_id) is False
+
+    def test_an_overlapping_refusal_does_not_outlive_the_refund_of_the_charge_it_met(self, build):
+        """
+        GIVEN a budget of one, a first charge that was allowed and a second that was refused
+        WHEN the first charge is refunded
+        THEN the count is zero and the next charge is allowed
+        """
+        # GIVEN
+        throttle, count = build(1)
+        user_id = uuid4()
+        first = throttle.charge(user_id)
+        assert throttle.charge(user_id).allowed is False
+
+        # WHEN
+        throttle.refund(first)
+
+        # THEN
+        assert count(first.key) == 0
+        assert throttle.charge(user_id).allowed is True
+
+
+class TestInMemoryAssistantThrottle:
+    """The in-memory throttle caps messages per user within a fixed window."""
 
     def test_a_new_window_starts_after_the_old_one_expires(self):
         """
@@ -75,17 +175,18 @@ class TestInMemoryAssistantThrottle:
 
     def test_the_window_is_fixed_and_not_pushed_back_by_later_messages(self):
         """
-        GIVEN a message at t=0 and a refused one at t=3000
+        GIVEN a budget of two, a message at t=0, and at t=3000 one that is let through and one
+            that is refused
         WHEN the user sends at t=3601
         THEN the window opened at t=0 has ended, so the message is allowed
         """
         # GIVEN
-        throttle = InMemoryAssistantThrottle(max_per_hour=1, window_seconds=3600)
+        throttle = InMemoryAssistantThrottle(max_per_hour=2, window_seconds=3600)
         user_id = uuid4()
         with patch.object(rate_limit.time, "monotonic", return_value=0.0):
             throttle.hit(user_id)
         with patch.object(rate_limit.time, "monotonic", return_value=3000.0):
-            assert throttle.hit(user_id) is False
+            assert [throttle.hit(user_id), throttle.hit(user_id)] == [True, False]
 
         # WHEN
         with patch.object(rate_limit.time, "monotonic", return_value=3601.0):
@@ -277,24 +378,6 @@ class TestInMemoryAssistantThrottle:
 
         assert [throttle.hit_key(rate_limit.GLOBAL_KEY) for _ in range(5)] == [True] * 5
 
-    def test_a_refund_gives_the_slot_back(self):
-        """
-        GIVEN a budget of one and a user who spent it
-        WHEN the charge is refunded
-        THEN the user may send again
-        """
-        # GIVEN
-        throttle = InMemoryAssistantThrottle(max_per_hour=1)
-        user_id = uuid4()
-        charge = throttle.charge(user_id)
-        assert charge.allowed is True
-
-        # WHEN
-        throttle.refund(charge)
-
-        # THEN
-        assert throttle.hit(user_id) is True
-
     def test_charges_report_allowed_then_refused_and_name_the_users_digest(self):
         """
         GIVEN a budget of one
@@ -369,26 +452,26 @@ class TestInMemoryAssistantThrottle:
         # THEN
         assert throttle._counts == {}
 
-    def test_a_refund_of_a_refused_charge_is_a_no_op(self):
+    def test_a_refund_of_a_refused_charge_leaves_the_window_as_it_was(self):
         """
-        GIVEN a budget of one, spent, and a second charge that was refused
-        WHEN the refused charge is refunded
-        THEN the count is unchanged and the user is still refused
+        GIVEN a window opened at t=0 with its budget of one spent, and a charge refused at t=600
+        WHEN the refused charge is refunded at t=700
+        THEN neither the count nor the opening time changes
         """
         # GIVEN
-        throttle = InMemoryAssistantThrottle(max_per_hour=1)
+        throttle = InMemoryAssistantThrottle(max_per_hour=1, window_seconds=3600)
         user_id = uuid4()
-        throttle.charge(user_id)
-        refused = throttle.charge(user_id)
-        assert refused.allowed is False
-        before = dict(throttle._counts)
+        with patch.object(rate_limit.time, "monotonic", return_value=0.0):
+            throttle.charge(user_id)
+        with patch.object(rate_limit.time, "monotonic", return_value=600.0):
+            refused = throttle.charge(user_id)
 
         # WHEN
-        throttle.refund(refused)
+        with patch.object(rate_limit.time, "monotonic", return_value=700.0):
+            throttle.refund(refused)
 
         # THEN
-        assert throttle._counts == before
-        assert throttle.hit(user_id) is False
+        assert throttle._counts == {refused.key: (1, 0.0)}
 
     def test_a_refund_of_an_uncounted_charge_is_a_no_op(self):
         """
@@ -409,76 +492,6 @@ class TestInMemoryAssistantThrottle:
         assert charge.in_store is False
         assert throttle._counts == {}
 
-    def test_a_refund_never_takes_the_count_below_zero(self):
-        """
-        GIVEN a charge refunded once already
-        WHEN it is refunded a second time
-        THEN the count stays at zero
-        """
-        # GIVEN
-        throttle = InMemoryAssistantThrottle(max_per_hour=2)
-        charge = throttle.charge(uuid4())
-        throttle.refund(charge)
-
-        # WHEN
-        throttle.refund(charge)
-
-        # THEN
-        assert throttle._counts[charge.key][0] == 0
-
-    def test_a_refund_works_for_the_global_key(self):
-        """
-        GIVEN a budget of one spent under the global key
-        WHEN the charge is refunded
-        THEN the key may be charged again
-        """
-        # GIVEN
-        throttle = InMemoryAssistantThrottle(max_per_hour=1)
-        charge = throttle.charge_key(rate_limit.GLOBAL_KEY)
-
-        # WHEN
-        throttle.refund(charge)
-
-        # THEN
-        assert throttle.hit_key(rate_limit.GLOBAL_KEY) is True
-
-    def test_a_refused_charge_leaves_the_count_as_it_found_it(self):
-        """
-        GIVEN a budget of one, spent
-        WHEN the user is charged twice more
-        THEN both charges are refused and the count is still one
-        """
-        # GIVEN
-        throttle = InMemoryAssistantThrottle(max_per_hour=1)
-        user_id = uuid4()
-        spent = throttle.charge(user_id)
-
-        # WHEN
-        refused = [throttle.charge(user_id), throttle.charge(user_id)]
-
-        # THEN
-        assert [c.allowed for c in refused] == [False, False]
-        assert throttle._counts[spent.key][0] == 1
-
-    def test_an_overlapping_refusal_does_not_outlive_the_refund_of_the_charge_it_met(self):
-        """
-        GIVEN a budget of one, a first charge that was allowed and a second that was refused
-        WHEN the first charge is refunded
-        THEN the count is zero and the next charge is allowed
-        """
-        # GIVEN
-        throttle = InMemoryAssistantThrottle(max_per_hour=1)
-        user_id = uuid4()
-        first = throttle.charge(user_id)
-        assert throttle.charge(user_id).allowed is False
-
-        # WHEN
-        throttle.refund(first)
-
-        # THEN
-        assert throttle._counts[first.key][0] == 0
-        assert throttle.charge(user_id).allowed is True
-
 
 def _key(fake: fakeredis.FakeStrictRedis) -> bytes:
     """Return the only key the throttle wrote."""
@@ -488,22 +501,6 @@ def _key(fake: fakeredis.FakeStrictRedis) -> bytes:
 
 class TestRedisAssistantThrottle:
     """The Redis throttle shares the cap across processes, and refuses every turn when it is down."""
-
-    def test_allows_up_to_the_limit_then_blocks(self):
-        """
-        GIVEN a budget of two messages
-        WHEN one user sends three
-        THEN the third is refused
-        """
-        # GIVEN
-        throttle = RedisAssistantThrottle(fakeredis.FakeStrictRedis(), max_per_hour=2)
-        user_id = uuid4()
-
-        # WHEN
-        outcomes = [throttle.hit(user_id) for _ in range(3)]
-
-        # THEN
-        assert outcomes == [True, True, False]
 
     def test_a_key_always_carries_a_ttl(self):
         """
@@ -582,17 +579,6 @@ class TestRedisAssistantThrottle:
         assert key.startswith("assistant:chat:")
         assert str(user_id) not in key
         assert user_id.hex not in key
-
-    def test_users_have_separate_counters(self):
-        """
-        GIVEN a budget of one message
-        WHEN two users each send one
-        THEN both are allowed
-        """
-        throttle = RedisAssistantThrottle(fakeredis.FakeStrictRedis(), max_per_hour=1)
-
-        assert throttle.hit(uuid4()) is True
-        assert throttle.hit(uuid4()) is True
 
     def test_retry_after_is_the_remaining_ttl(self):
         """
@@ -751,32 +737,13 @@ class TestRedisAssistantThrottle:
         # THEN
         assert allowed == [True] * 5 + [False] * 5
 
-    def test_zero_means_no_limit_even_when_the_store_is_down(self):
-        """
-        GIVEN a budget of zero and a store that raises on every call
-        WHEN one user hits the throttle repeatedly
-        THEN every hit is allowed and the store is never touched, because the zero
-             limit returns before any call to it
-        """
-        # GIVEN
-        client = MagicMock()
-        client.pipeline.side_effect = redis.RedisError("down")
-        throttle = RedisAssistantThrottle(client, max_per_hour=0)
-        user_id = uuid4()
-
-        # WHEN
-        outcomes = [throttle.hit(user_id) for _ in range(5)]
-
-        # THEN
-        assert outcomes == [True] * 5
-        client.pipeline.assert_not_called()
-
     def test_a_message_refused_as_unavailable_leaves_no_count_to_shorten_the_wait(self):
         """
         GIVEN a store that is down for the charge and for the TTL lookup, and a user whose
             message was refused as unavailable
         WHEN the user asks how long to wait
-        THEN the answer is the full window, since nothing in the process holds a shorter one
+        THEN the answer is the full window, since nothing in the process holds a shorter one, and
+            so it is for the global key
         """
         # GIVEN
         client = MagicMock()
@@ -792,6 +759,7 @@ class TestRedisAssistantThrottle:
 
         # THEN
         assert seconds == 3600
+        assert throttle.retry_after_key(rate_limit.GLOBAL_KEY) == 3600
 
     def test_the_failure_record_never_carries_the_user_or_its_digest(self, caplog):
         """
@@ -861,26 +829,6 @@ class TestRedisAssistantThrottle:
 
         # WHEN/THEN
         assert throttle.retry_after_key(rate_limit.GLOBAL_KEY) == 100
-
-    def test_the_global_key_is_refused_as_unavailable_when_the_store_is_down(self):
-        """
-        GIVEN a store that is down, a budget of one and a refusal that asks how long to wait
-        WHEN the global key is hit and its wait is asked
-        THEN the hit raises AssistantUnavailableError, and the wait is the full window
-        """
-        # GIVEN
-        client = MagicMock()
-        client.pipeline.return_value.execute.side_effect = redis.RedisError("down")
-        client.ttl.side_effect = redis.RedisError("down")
-        throttle = RedisAssistantThrottle(client, max_per_hour=1, window_seconds=3600)
-
-        # WHEN
-        with pytest.raises(AssistantUnavailableError):
-            throttle.hit_key(rate_limit.GLOBAL_KEY)
-        seconds = throttle.retry_after_key(rate_limit.GLOBAL_KEY)
-
-        # THEN
-        assert seconds == 3600
 
     def test_zero_means_no_limit_for_a_key_and_never_touches_redis(self):
         """
@@ -1035,24 +983,6 @@ class TestRedisAssistantThrottle:
         assert records[0].exc_info is not None
         assert rate_limit._digest(user_id) not in str(records[0].__dict__)
 
-    def test_a_refund_works_for_the_global_key(self):
-        """
-        GIVEN a budget of one spent under the global key
-        WHEN the charge is refunded
-        THEN the key may be charged again
-        """
-        # GIVEN
-        fake = fakeredis.FakeStrictRedis()
-        throttle = RedisAssistantThrottle(fake, max_per_hour=1)
-        charge = throttle.charge_key(rate_limit.GLOBAL_KEY)
-
-        # WHEN
-        throttle.refund(charge)
-
-        # THEN
-        assert charge.key == rate_limit.GLOBAL_KEY
-        assert throttle.hit_key(rate_limit.GLOBAL_KEY) is True
-
     def test_a_refused_charge_leaves_the_count_and_the_ttl_as_it_found_them(self):
         """
         GIVEN a budget of one, spent, on a key whose TTL has been shortened to 100 seconds
@@ -1074,26 +1004,6 @@ class TestRedisAssistantThrottle:
         assert [c.allowed for c in refused] == [False, False]
         assert int(fake.get(key)) == 1
         assert 0 < fake.ttl(key) <= 100
-
-    def test_an_overlapping_refusal_does_not_outlive_the_refund_of_the_charge_it_met(self):
-        """
-        GIVEN a budget of one, a first charge that was allowed and a second that was refused
-        WHEN the first charge is refunded
-        THEN the count is zero and the next charge is allowed
-        """
-        # GIVEN
-        fake = fakeredis.FakeStrictRedis()
-        throttle = RedisAssistantThrottle(fake, max_per_hour=1, window_seconds=3600)
-        user_id = uuid4()
-        first = throttle.charge(user_id)
-        assert throttle.charge(user_id).allowed is False
-
-        # WHEN
-        throttle.refund(first)
-
-        # THEN
-        assert int(fake.get(_key(fake))) == 0
-        assert throttle.charge(user_id).allowed is True
 
     def test_a_refused_charge_on_a_key_that_just_expired_creates_no_key(self):
         """
@@ -1225,50 +1135,24 @@ class TestGetAssistantThrottle:
         # THEN
         assert isinstance(throttle, InMemoryAssistantThrottle)
 
-    def test_the_global_throttle_takes_its_own_budget_and_backend(self):
-        """
-        GIVEN per-user and global budgets that differ, with and without a redis_url
-        WHEN the global throttle is built
-        THEN it carries the global budget, on Redis when configured and in memory otherwise
-        """
-        # GIVEN
-        with_redis = SimpleNamespace(
-            redis_url="redis://cache:6379/0",
-            assistant_rate_limit_per_hour=60,
-            assistant_global_turns_per_hour=7,
-        )
-        without = SimpleNamespace(
-            redis_url="", assistant_rate_limit_per_hour=60, assistant_global_turns_per_hour=7
-        )
-
-        # WHEN
-        with (
-            patch.object(rate_limit, "get_settings", return_value=with_redis),
-            patch.object(rate_limit.redis, "from_url", return_value=MagicMock()),
-        ):
-            hosted = rate_limit.get_assistant_global_throttle()
-        rate_limit.get_assistant_global_throttle.cache_clear()
-        with patch.object(rate_limit, "get_settings", return_value=without):
-            local = rate_limit.get_assistant_global_throttle()
-            again = rate_limit.get_assistant_global_throttle()
-
-        # THEN
-        assert isinstance(hosted, RedisAssistantThrottle)
-        assert hosted._max == 7
-        assert isinstance(local, InMemoryAssistantThrottle)
-        assert local._max == 7
-        assert again is local
-
-    def test_the_address_throttle_takes_its_own_budget_and_backend(self):
+    @pytest.mark.parametrize(
+        ("build", "budget"),
+        [
+            pytest.param(rate_limit.get_assistant_global_throttle, 7, id="global"),
+            pytest.param(rate_limit.get_assistant_address_throttle, 9, id="address"),
+        ],
+    )
+    def test_each_shared_throttle_takes_its_own_budget_and_backend(self, build, budget):
         """
         GIVEN per-user, global and per-address budgets that differ, with and without a redis_url
-        WHEN the address throttle is built
-        THEN it carries the address budget, on Redis when configured and in memory otherwise
+        WHEN the global or the address throttle is built
+        THEN it carries its own budget, on Redis when configured and in memory otherwise, and
+            is built once
         """
         # GIVEN
         fields = {
             "assistant_rate_limit_per_hour": 60,
-            "assistant_global_turns_per_hour": 600,
+            "assistant_global_turns_per_hour": 7,
             "assistant_address_turns_per_hour": 9,
         }
         with_redis = SimpleNamespace(redis_url="redis://cache:6379/0", **fields)
@@ -1279,17 +1163,15 @@ class TestGetAssistantThrottle:
             patch.object(rate_limit, "get_settings", return_value=with_redis),
             patch.object(rate_limit.redis, "from_url", return_value=MagicMock()),
         ):
-            hosted = rate_limit.get_assistant_address_throttle()
-        rate_limit.get_assistant_address_throttle.cache_clear()
+            hosted = build()
+        build.cache_clear()
         with patch.object(rate_limit, "get_settings", return_value=without):
-            local = rate_limit.get_assistant_address_throttle()
-            again = rate_limit.get_assistant_address_throttle()
+            local, again = build(), build()
 
         # THEN
         assert isinstance(hosted, RedisAssistantThrottle)
-        assert hosted._max == 9
         assert isinstance(local, InMemoryAssistantThrottle)
-        assert local._max == 9
+        assert hosted._max == local._max == budget
         assert again is local
 
 
