@@ -293,6 +293,28 @@ describe('VerifyEmail', () => {
     }
   });
 
+  it('says the wrong password in the other language once the page is switched to it', async () => {
+    const user = userEvent.setup();
+    mockVerifyEmail.mockRejectedValueOnce(new ForbiddenError());
+    renderAt();
+    await user.type(getPasswordInput(), 'WrongPassword123!');
+    await user.click(getSubmitButton());
+    await screen.findByRole('alert');
+
+    try {
+      await act(async () => {
+        await i18n.changeLanguage('cs');
+      });
+
+      expect(screen.getByRole('alert')).toHaveTextContent(i18n.t('auth:verifyEmail.wrongPassword'));
+      expect(screen.getByRole('alert')).not.toHaveTextContent(/doesn.t match this link/i);
+    } finally {
+      await act(async () => {
+        await i18n.changeLanguage('en');
+      });
+    }
+  });
+
   it('lets a locked-out attempt be retried, which is what the message tells the user to do', async () => {
     const user = userEvent.setup();
     mockVerifyEmail.mockRejectedValueOnce(new RateLimitError());

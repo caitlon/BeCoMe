@@ -1,11 +1,12 @@
 import { test, expect, type Page } from '@playwright/test';
 
+import { TEST_PASSWORD } from './helpers';
+
 /**
  * What the sign-in form and the confirmation of an address say, and when, to a person at the
  * keyboard. Nothing needs the API: a route answers every request.
  */
 
-const PASSWORD = 'TestPass123!@#';
 const STRIP = /This form can't be sent yet/;
 
 async function openAnonymous(page: Page, path: string) {
@@ -41,7 +42,7 @@ async function sendSignIn(page: Page) {
   await email(page).focus();
   await page.keyboard.type('ada@example.com');
   await page.keyboard.press('Tab');
-  await page.keyboard.type(PASSWORD);
+  await page.keyboard.type(TEST_PASSWORD);
   await page.keyboard.press('Enter');
 }
 
@@ -61,7 +62,7 @@ test.describe('The sign-in form', () => {
     await page.keyboard.type('ada@example.com');
     await expect(page.getByText("This form can't be sent yet. Check the field marked above.")).toBeVisible();
     await page.keyboard.press('Tab');
-    await page.keyboard.type(PASSWORD);
+    await page.keyboard.type(TEST_PASSWORD);
 
     await expect(page.getByText(STRIP)).toHaveCount(0);
     await expect(page.getByRole('alert')).toHaveCount(0);
@@ -93,11 +94,11 @@ test.describe('The sign-in form', () => {
 
     const alert = page.getByRole('alert');
     await expect(alert).toHaveText('Incorrect email or password.');
+    await expect(page.getByRole('listitem').filter({ hasText: 'Incorrect email or password.' })).toHaveCount(0);
     await expect(password(page)).toBeFocused();
     // Longer than any toast stays.
     await page.clock.fastForward(60_000);
     await expect(alert).toBeVisible();
-    await expect(page.getByRole('listitem').filter({ hasText: 'Incorrect email or password.' })).toHaveCount(0);
 
     await page.keyboard.type('x');
 
@@ -133,7 +134,7 @@ test.describe('The confirmation of an address', () => {
     expect(await heard()).toEqual(['Password is required']);
     await expect(page.getByRole('alert')).toHaveCount(0);
 
-    await page.keyboard.type(PASSWORD);
+    await page.keyboard.type(TEST_PASSWORD);
     await page.keyboard.press('Enter');
 
     const wrong = "That password doesn't match this link. Check it and try again.";
@@ -153,7 +154,7 @@ test.describe('The confirmation of an address', () => {
     await refuse(page, 'auth/verify-email', 429);
 
     await password(page).focus();
-    await page.keyboard.type(PASSWORD);
+    await page.keyboard.type(TEST_PASSWORD);
     await page.keyboard.press('Enter');
 
     const locked = 'Too many attempts. Your link still works, so try it again in a few minutes.';
@@ -177,7 +178,7 @@ test.describe('The confirmation of an address', () => {
     await refuse(page, 'auth/verify-email', 503);
 
     await password(page).focus();
-    await page.keyboard.type(PASSWORD);
+    await page.keyboard.type(TEST_PASSWORD);
     await page.keyboard.press('Enter');
 
     await expect(page.getByRole('alert')).toHaveText(

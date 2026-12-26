@@ -82,7 +82,7 @@ const VerifyEmail = () => {
       // (unknown, expired, already used, or already verified) cannot succeed on
       // retry, so the form is replaced; a lockout is temporary, so the form stays.
       if (error instanceof ForbiddenError) {
-        setError("password", { type: "server", message: t("verifyEmail.wrongPassword") });
+        setError("password", { type: "server" });
       } else if (error instanceof HttpError && error.status === 400) {
         setLinkUnusable(true);
       } else {
@@ -133,7 +133,11 @@ const VerifyEmail = () => {
           label={t("verifyEmail.password")}
           autoComplete="current-password"
           placeholder={t("verifyEmail.passwordPlaceholder")}
-          error={errors.password}
+          error={
+            errors.password?.type === "server"
+              ? { ...errors.password, message: t("verifyEmail.wrongPassword") }
+              : errors.password
+          }
           {...register("password")}
         />
 

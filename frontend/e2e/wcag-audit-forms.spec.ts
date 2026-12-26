@@ -12,12 +12,22 @@ const WCAG_TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'];
 /** WCAG 1.4.11: what tells a state apart needs 3:1. */
 const MARK = 3;
 
-async function openWithErrors(page: Page, theme: 'light' | 'dark') {
+/** The forms that are sent empty, and what their strip then says. */
+const FORMS = [
+  { path: '/login', button: 'Sign In', stopped: "This form can't be sent yet. Check the 2 fields marked above." },
+  {
+    path: '/verify-email?token=x',
+    button: 'Confirm email',
+    stopped: "This form can't be sent yet. Check the field marked above.",
+  },
+];
+
+async function openWithErrors(page: Page, theme: 'light' | 'dark', form = FORMS[0]) {
   await page.route('**/api/v1/**', (route) => route.fulfill({ status: 401, json: { detail: 'Not signed in' } }));
   await page.addInitScript((value) => localStorage.setItem('become-theme', value), theme);
-  await page.goto('/login');
-  await page.getByRole('button', { name: 'Sign In' }).click();
-  const strip = page.getByText("This form can't be sent yet. Check the 2 fields marked above.");
+  await page.goto(form.path);
+  await page.getByRole('button', { name: form.button }).click();
+  const strip = page.getByText(form.stopped);
   await expect(strip).toBeVisible();
   // The card fades in, and half-faded text has a contrast of its own.
   await page.waitForFunction(() =>
@@ -44,7 +54,7 @@ async function expectIcon(page: Page, icon: Locator, what: string) {
 }
 
 async function expectMarks(page: Page, strip: Locator) {
-  // The first field has the focus and its ring, so the second one shows the border alone.
+  // On the sign-in form the first field has the focus and its ring, so this one shows the border alone.
   await expectBorder(page, page.locator('#password'), 'border of the field');
   await expectBorder(page, strip, 'border of the strip');
   await expectIcon(page, page.locator('div:has(> #password) + span svg'), 'icon in the field');
@@ -57,14 +67,16 @@ for (const theme of ['light', 'dark'] as const) {
     test.describe(`WCAG Audit: a form with errors, ${theme} theme, ${width}px`, () => {
       test.use({ viewport: { width, height: 900 } });
 
-      test('has no violations, and its red border and icon stand out', async ({ page }) => {
-        const strip = await openWithErrors(page, theme);
+      for (const form of FORMS) {
+        test(`${form.path} has no violations, and its red border and icon stand out`, async ({ page }) => {
+          const strip = await openWithErrors(page, theme, form);
 
-        const results = await new AxeBuilder({ page }).withTags(WCAG_TAGS).analyze();
+          const results = await new AxeBuilder({ page }).withTags(WCAG_TAGS).analyze();
 
-        expect(results.violations).toEqual([]);
-        await expectMarks(page, strip);
-      });
+          expect(results.violations).toEqual([]);
+          await expectMarks(page, strip);
+        });
+      }
     });
   }
 
