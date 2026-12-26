@@ -167,6 +167,23 @@ describe('ProjectDetail', () => {
     });
   });
 
+  it.each([
+    ['en', 'Project: Test Project - BeCoMe', 'Page Not Found - BeCoMe'],
+    ['cs', 'Projekt: Test Project - BeCoMe', 'Stránka nenalezena - BeCoMe'],
+  ])('gives the page the title of what it shows, in %s', async (language, projectTitle, notFoundTitle) => {
+    await i18n.changeLanguage(language);
+    onTestFinished(async () => {
+      await i18n.changeLanguage('en');
+    });
+    const { unmount } = render(<ProjectDetail />);
+    await waitFor(() => expect(document.title).toBe(projectTitle));
+    unmount();
+
+    mockApi.getProject.mockResolvedValue(null);
+    render(<ProjectDetail />);
+    await waitFor(() => expect(document.title).toBe(notFoundTitle));
+  });
+
   it('renders scale information', async () => {
     render(<ProjectDetail />);
 

@@ -213,7 +213,13 @@ const ProjectDetail = () => {
     }
   }, [projectError, projectId, forgetAssistantProject]);
 
-  useDocumentTitle(project ? tCommon("pageTitle.projectDetail", { name: project.name }) : tCommon("common.loading"));
+  // After a failed load the page only waits for the redirect below.
+  const titleReady = !isLoading && !hasLoadError;
+  const titleWithoutProject = titleReady ? tCommon("pageTitle.notFound") : tCommon("common.loading");
+  useDocumentTitle(
+    project ? tCommon("pageTitle.projectDetail", { name: project.name }) : titleWithoutProject,
+    { ready: titleReady },
+  );
 
   useEffect(() => {
     if (hasLoadError) {
