@@ -150,7 +150,8 @@ test.describe('The estimate, 320px', () => {
 
     await typeInTour(page, ['99.5', '100', '99.5']);
 
-    for (const field of await page.getByRole('spinbutton').all()) {
+    for (const name of ['Lower Bound', 'Peak', 'Upper Bound']) {
+      const field = page.getByLabel(name);
       expect(await field.evaluate((input) => input.scrollWidth - input.clientWidth)).toBeLessThanOrEqual(0);
     }
   });

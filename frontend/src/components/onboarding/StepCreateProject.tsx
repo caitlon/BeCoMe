@@ -57,7 +57,6 @@ export function StepCreateProject() {
                   </Label>
                   <Input
                     id={`${id}-min`}
-                    type="number"
                     placeholder="0"
                     className="mt-1 font-mono"
                     readOnly
@@ -69,7 +68,6 @@ export function StepCreateProject() {
                   </Label>
                   <Input
                     id={`${id}-max`}
-                    type="number"
                     placeholder="100"
                     className="mt-1 font-mono"
                     readOnly

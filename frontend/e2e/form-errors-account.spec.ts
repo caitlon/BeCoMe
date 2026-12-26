@@ -155,8 +155,8 @@ test.describe('The deletion of the account', () => {
 
 test.describe('A new project', () => {
   const name = (page: Page) => page.getByRole('textbox', { name: 'Project Name' });
-  const minimum = (page: Page) => page.getByRole('spinbutton', { name: 'Minimum' });
-  const maximum = (page: Page) => page.getByRole('spinbutton', { name: 'Maximum' });
+  const minimum = (page: Page) => page.getByRole('textbox', { name: 'Minimum' });
+  const maximum = (page: Page) => page.getByRole('textbox', { name: 'Maximum' });
 
   async function openDialog(page: Page) {
     await page.getByRole('button', { name: 'New Project' }).focus();
@@ -197,9 +197,8 @@ test.describe('A new project', () => {
     await expect(page.getByText(UNAVAILABLE)).toHaveCount(0);
   });
 
-  // Half a number leaves the value of the field empty, and the browser no longer says so itself.
   for (const half of ['-', '1e']) {
-    test(`asks for a number where only "${half}" is typed`, async ({ page }) => {
+    test(`says that "${half}" alone is no number`, async ({ page }) => {
       await openSignedIn(page, '/projects');
       await openDialog(page);
       await name(page).focus();
@@ -210,7 +209,7 @@ test.describe('A new project', () => {
 
       await page.keyboard.press('Enter');
 
-      await expect(minimum(page)).toHaveAccessibleDescription('Enter a number');
+      await expect(minimum(page)).toHaveAccessibleDescription('This is not a number. Enter one such as 12.5.');
       await expect(minimum(page)).toHaveAttribute('aria-invalid', 'true');
       await expect(minimum(page)).toBeFocused();
     });
@@ -235,10 +234,10 @@ test.describe('A new project', () => {
           const style = getComputedStyle(input);
           const pen = document.createElement('canvas').getContext('2d')!;
           pen.font = `${style.fontSize} ${style.fontFamily}`;
-          // Borders, the padding that keeps clear of the icon and about 18 px for the arrows.
+          // Borders and the padding that keeps clear of the icon.
           const taken = [style.borderLeftWidth, style.borderRightWidth, style.paddingLeft, style.paddingRight]
             .map((size) => parseFloat(size))
-            .reduce((sum, size) => sum + size, 18);
+            .reduce((sum, size) => sum + size, 0);
           return input.offsetWidth - taken - pen.measureText(typed).width;
         }, value);
         expect(spare, value).toBeGreaterThanOrEqual(0);

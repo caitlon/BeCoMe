@@ -181,6 +181,11 @@
     "logoutFailedTitle": "Sign-out failed",
     "logoutFailed": "Sign-out did not go through. Your session may still be active. Please try again."
   },
+  "number": {
+    "required": "Enter a number",
+    "notANumber": "This is not a number. Enter one such as 12.5.",
+    "maybeThousands": "A comma can stand for thousands or for decimals. Write 1234 or 1.234."
+  },
   "form": {
     "requiredNote": "Fields marked * are required.",
     "stopped_one": "This form can't be sent yet. Check the field marked above.",

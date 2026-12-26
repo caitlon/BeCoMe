@@ -22,11 +22,9 @@ describe('StepCreateProject', () => {
     render(<StepCreateProject />);
 
     const inputs = screen.getAllByRole('textbox');
-    const numberInputs = screen.getAllByRole('spinbutton');
-    const allInputs = [...inputs, ...numberInputs];
 
-    expect(allInputs).toHaveLength(5);
-    for (const input of allInputs) {
+    expect(inputs).toHaveLength(5);
+    for (const input of inputs) {
       expect(input).toHaveAttribute('readonly');
     }
   });

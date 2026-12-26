@@ -139,8 +139,6 @@
     "deleteOpinion": "Delete my opinion",
     "hintPositionRequired": "Enter your position to save",
     "hintPositionTooLong": "Position must be at most {{max}} characters",
-    "notANumber": "This is not a number. Enter one such as 12.5.",
-    "maybeThousands": "A comma can stand for thousands or for decimals. Write 1234 or 1.234.",
     "lowerAbovePeak": "Lower must not be above the peak",
     "upperBelowPeak": "Upper must not be below the peak",
     "hintNoChanges": "No changes to save",
@@ -243,7 +241,6 @@
       "nameMaxLength": "Name must be at most 255 characters",
       "descriptionMaxLength": "Description must be at most {{max}} characters",
       "unitMaxLength": "Unit must be at most 50 characters",
-      "numberRequired": "Enter a number",
       "numberOutOfRange": "Enter a number between -10¹⁵ and 10¹⁵",
       "maxGreaterMin": "Max must be greater than min"
     }
