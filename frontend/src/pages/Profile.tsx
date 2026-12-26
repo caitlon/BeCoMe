@@ -280,6 +280,12 @@ const Profile = () => {
     );
   }
 
+  const refusedPassword = passwordForm.formState.errors.currentPassword;
+  const currentPasswordError =
+    refusedPassword?.type === "server"
+      ? { ...refusedPassword, message: t("changePassword.currentIncorrect") }
+      : refusedPassword;
+
   return (
     <PageShell>
         <motion.div
@@ -403,14 +409,7 @@ const Profile = () => {
                 <PasswordInput
                   label={t("changePassword.currentPassword")}
                   autoComplete="current-password"
-                  error={
-                    passwordForm.formState.errors.currentPassword?.type === "server"
-                      ? {
-                          ...passwordForm.formState.errors.currentPassword,
-                          message: t("changePassword.currentIncorrect"),
-                        }
-                      : passwordForm.formState.errors.currentPassword
-                  }
+                  error={currentPasswordError}
                   required
                   {...passwordForm.register("currentPassword")}
                 />

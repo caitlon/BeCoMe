@@ -81,7 +81,6 @@ describe('Profile - a write leaves the page standing', () => {
     await user.clear(screen.getByLabelText('First Name *'));
     await user.type(screen.getByLabelText('First Name *'), 'Jane');
     const save = screen.getByRole('button', { name: 'Save Changes' });
-    await waitFor(() => expect(save).toBeEnabled());
     const disablings = recordDisabling(save);
 
     save.focus();

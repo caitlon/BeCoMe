@@ -5,7 +5,7 @@ import { expectDialogOpened, TEST_PASSWORD } from './helpers';
 
 /**
  * What the forms of a signed-in person say, and when, to a person at the keyboard: the name and the
- * password of the profile, a new project and an invitation.
+ * password of the profile, a new project, an invitation and the deletion of the account.
  */
 
 const STRIP = /This form can't be sent yet/;
