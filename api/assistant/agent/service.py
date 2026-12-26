@@ -7,10 +7,11 @@ The three modes differ in what the model is given and what it may do:
 - ``hybrid``: the same, except the opinions, and the model may then call the tools.
 - ``agent``: nothing is fetched ahead; the model calls the tools.
 
-The system prompt is :data:`~api.assistant.agent.prompt.SYSTEM_PROMPT`, unchanged, in every
-mode. What is fetched goes into the user message, ahead of the question, and when the
-question is recognisably Czech or English the message ends with a line that states the answer
-language (see :func:`~api.assistant.agent.generation.user_message`).
+The system prompt is :data:`~api.assistant.agent.prompt.SYSTEM_PROMPT`, unchanged, in
+every mode. What is fetched goes into the user message, ahead of the question, which is
+where the prompt was measured, and when the question is recognisably Czech or English the
+message ends with a line that states the answer language (see
+:func:`~api.assistant.agent.generation.user_message`).
 """
 
 import asyncio
@@ -58,17 +59,12 @@ from api.assistant.agent.prompt import (
     FORMULA_NUMBERS,
     PINNED_NUMBERS,
     remove_angle_brackets,
-    render_context_block,
-    result_values,
+    render_excerpts,
 )
 from api.assistant.agent.tools import (
-    opinion_copies,
-    opinion_values,
-    project_copies,
-    project_values,
-    render_opinions,
-    render_project,
-    scale_unit_copies,
+    keep_opinions,
+    keep_project,
+    keep_result,
     sort_opinions_by_centroid,
 )
 from api.assistant.agent.tracing import (
@@ -495,26 +491,23 @@ class AssistantService:
         with ending_turn(turn.trace):
             try:
                 async with asyncio.timeout_at(bound) as deadline:
-                    empty_reason = "empty"
+                    generated, empty_reason = None, "empty"
                     with tracing_scope(self._settings, parent=turn.trace):
                         try:
                             text, tools_used, usage = await self._generator.generate(
                                 turn.messages, ctx, request.message
                             )
+                            generated = Generated(strip_invisible(text), tools_used, usage)
                         except CutOffAnswerError:
-                            text, tools_used, empty_reason = "", [], "cut_off"
-                    text = strip_invisible(text)
-                    if _is_blank_answer(text, self._hidden_sources(turn)):
-                        raise self._empty_answer(mode, empty_reason)
+                            empty_reason = "cut_off"
+                    generated = self._complete(generated, mode, empty_reason, turn)
             except TimeoutError:
                 if not deadline.expired():
                     raise
                 raise self._timed_out(mode, turn.started, limit) from None
             except UNAVAILABLE_ERRORS as exc:
                 raise self._unavailable(exc, mode) from None
-            response = await self._finish(
-                turn, Generated(text, tools_used, usage), ttft_ms=None, streamed=False
-            )
+            response = await self._finish(turn, generated, ttft_ms=None, streamed=False)
             end_turn(turn.trace, outputs={"answer": response.answer})
             return response
 
@@ -895,22 +888,15 @@ class AssistantService:
                 )
             except AssistantNotFoundError as exc:
                 raise ProjectNotFoundError(f"Project {project_id} not found") from exc
-            project_blocks.append(render_project(project))
-            ctx.data_values.extend(project_values(project))
-            ctx.project_name_copies.extend(project_copies(project))
-            ctx.scale_unit_copies.extend(scale_unit_copies(project))
+            project_blocks.append(keep_project(ctx, project))
             scale_width = project.scale_max - project.scale_min
             if result is not None:
-                project_blocks.append(render_context_block([], result, scale_width))
-                ctx.data_values.extend(result_values(result, scale_width))
+                project_blocks.append(keep_result(ctx, result, scale_width))
             if opinions:
                 some_missing = result is not None and len(opinions) < result.num_experts
                 opinion_blocks.append(
-                    render_opinions(opinions, scale_width, some_missing=some_missing)
+                    keep_opinions(ctx, opinions, scale_width, some_missing=some_missing)
                 )
-                ctx.data_values.extend(opinion_values(opinions, scale_width))
-                ctx.expert_name_copies.extend(opinion_copies(opinions))
-            ctx.tool_outputs.extend([*project_blocks, *opinion_blocks])
         # Embeddings are not LangChain runnables and emit no callbacks, so a recorded turn
         # gets the search from here, as a child of its run.
         with ls.trace(
@@ -932,7 +918,7 @@ class AssistantService:
                     ]
                 }
             )
-        excerpts = render_context_block([(ctx.sources.add(chunk), chunk) for chunk in chunks], None)
+        excerpts = render_excerpts([(ctx.sources.add(chunk), chunk) for chunk in chunks])
         excerpt_blocks = [excerpts] if excerpts else []
         if not opinion_blocks:
             return [*excerpt_blocks, *project_blocks]

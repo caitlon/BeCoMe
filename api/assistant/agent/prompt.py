@@ -1,4 +1,4 @@
-"""The assistant's system prompt and the renderer for the per-turn context block."""
+"""The assistant's system prompt, and the renderers of the excerpts and of a project's result."""
 
 import re
 from collections.abc import Sequence
@@ -259,8 +259,8 @@ def format_excerpt(number: int, chunk: RetrievedChunk) -> str:
 def render_excerpts(numbered: Sequence[tuple[int, RetrievedChunk]]) -> str:
     """Wrap numbered excerpts in the tags that mark them as reference text.
 
-    The ``search_docs`` tool and :func:`render_context_block` both write excerpts through
-    this function, so the model sees one form wherever they come from.
+    Everything that shows the model excerpts writes them through this function, so it sees one form
+    wherever they come from.
 
     :param numbered: Chunks, each paired with its ``[n]`` number.
     :return: The entries of :func:`format_excerpt`, one blank line apart, inside the docs
@@ -302,35 +302,39 @@ def _derived_numbers(result: ResultView, scale_width: float | None) -> tuple[str
     return format_number(difference), share
 
 
-def _project_block(project: ResultView, scale_width: float | None) -> str:
+def render_result(result: ResultView, scale_width: float | None = None) -> str:
     """Render a project result inside ``<project_data>`` tags, one fact per line.
 
-    :param project: The result to show.
-    :param scale_width: The width of the project's scale, or None when it is not known.
+    Floats are written with two decimals, the way the UI shows them, and the strings go through
+    :func:`clean_text`.
+
+    :param result: The result to show.
+    :param scale_width: The width of the project's scale, for the maximum error's share of it.
+        Without it the block leaves the share out.
     :return: The tagged block.
     """
-    difference, share = _derived_numbers(project, scale_width)
+    difference, share = _derived_numbers(result, scale_width)
     lines = [
         f"<{PROJECT_DATA_TAG}>",
-        _fuzzy("Best compromise", project.best_compromise),
-        _fuzzy("Arithmetic mean", project.arithmetic_mean),
-        _fuzzy("Median", project.median),
+        _fuzzy("Best compromise", result.best_compromise),
+        _fuzzy("Arithmetic mean", result.arithmetic_mean),
+        _fuzzy("Median", result.median),
         f"Difference between the mean and the median (their centroids): {difference}",
-        f"Maximum error: {format_number(project.max_error)} (half of that difference)",
+        f"Maximum error: {format_number(result.max_error)} (half of that difference)",
         *([f"Maximum error as a share of the scale width: {share} %"] if share else []),
-        f"Number of experts: {project.num_experts}",
-        f"Confidence level: {clean_text(project.agreement_level, LABEL_LIMIT)} "
+        f"Number of experts: {result.num_experts}",
+        f"Confidence level: {clean_text(result.agreement_level, LABEL_LIMIT)} "
         "(it compares only the mean with the median)",
     ]
-    if project.likert_value is not None and project.likert_decision is not None:
-        decision = clean_text(project.likert_decision, LABEL_LIMIT)
-        lines.append(f"Likert reading: {project.likert_value} ({decision})")
+    if result.likert_value is not None and result.likert_decision is not None:
+        decision = clean_text(result.likert_decision, LABEL_LIMIT)
+        lines.append(f"Likert reading: {result.likert_value} ({decision})")
     lines.append(f"</{PROJECT_DATA_TAG}>")
     return "\n".join(lines)
 
 
 def result_values(result: ResultView, scale_width: float | None = None) -> list[str]:
-    """List the numbers :func:`_project_block` writes for a result, as it writes them.
+    """List the numbers :func:`render_result` writes for a result, as it writes them.
 
     These are the structured values of the result, with none of its free text: the four
     numbers of the best compromise, the mean and the median, the difference between the last
@@ -352,36 +356,3 @@ def result_values(result: ResultView, scale_width: float | None = None) -> list[
     if result.likert_value is not None and result.likert_decision is not None:
         values.append(str(result.likert_value))
     return values
-
-
-def render_context_block(
-    chunks: list[tuple[int, RetrievedChunk]],
-    project: ResultView | None,
-    scale_width: float | None = None,
-) -> str:
-    """Render retrieved chunks and the current project's result into one block.
-
-    The function only renders. The chat service puts the block into the user message,
-    ahead of the question, which is where the prompt was measured; it is not a part
-    of :data:`SYSTEM_PROMPT`.
-
-    Chunks are written by :func:`render_excerpts`: they show their own words
-    (``chunk_text``), never the indexed text, whose caption was written by another model,
-    and sit inside the docs tags, closed before the project block. Floats are written
-    with two decimals, the way the UI shows them. The strings of a result go through
-    :func:`clean_text`.
-
-    :param chunks: Numbered chunks, each paired with the ``[n]`` number
-        :class:`~api.assistant.agent.context.SourceRegistry` assigned it.
-    :param project: The result of the project the user is viewing, or None when the
-        request carries no project or the project has no result yet.
-    :param scale_width: The width of the project's scale, for the maximum error's share of
-        it. Without it the block leaves the share out.
-    :return: The block, or an empty string when there is nothing to show.
-    """
-    parts: list[str] = []
-    if chunks:
-        parts.append(render_excerpts(chunks))
-    if project is not None:
-        parts.append(_project_block(project, scale_width))
-    return "\n\n".join(parts)

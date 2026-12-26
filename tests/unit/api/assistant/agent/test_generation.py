@@ -17,10 +17,10 @@ from api.assistant.agent.generation import (
     CutOffAnswerError,
     DirectGenerator,
     Generated,
+    _answer_of,
     _tool_failed,
     _usage_of,
     _visible,
-    answer_text,
     user_message,
 )
 from api.assistant.agent.prompt import SYSTEM_PROMPT
@@ -110,7 +110,7 @@ class TestUserMessage:
         )
 
 
-class TestAnswerText:
+class TestAnswerOfAReply:
     """A model reply becomes plain text: no reasoning block, blocks joined."""
 
     def test_joins_the_text_parts_of_a_block_list_and_skips_the_rest(self):
@@ -127,7 +127,7 @@ class TestAnswerText:
             ]
         )
 
-        assert answer_text(message) == "First. Second."
+        assert _answer_of(message) == "First. Second."
 
 
 class TestVisible:
