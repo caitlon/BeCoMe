@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { renderHook } from '@testing-library/react';
-import { useFocusAfterAnswer, useFocusAfterLoadMore } from '@/pages/projects-focus';
+import { useFocusAfterAnswer, useFocusAfterLoadMore, useFocusAfterRetry } from '@/pages/projects-focus';
 
 const list = document.createElement('div');
 const listRef = { current: list };
@@ -92,5 +92,41 @@ describe('useFocusAfterLoadMore', () => {
     rerender(page(['a', 'b'], false));
 
     expect(document.body).toHaveFocus();
+  });
+});
+
+describe('useFocusAfterRetry', () => {
+  const failed = () =>
+    renderHook((isLoaded: boolean) => useFocusAfterRetry(isLoaded, listRef), { initialProps: false });
+
+  it('goes to the part of the page once, when it has loaded after a press', () => {
+    const { result, rerender } = failed();
+    result.current();
+    rerender(true);
+    expect(list).toHaveFocus();
+
+    loseFocus();
+    rerender(false);
+    rerender(true);
+
+    expect(document.body).toHaveFocus();
+  });
+
+  it('does nothing when the part has loaded without a press', () => {
+    failed().rerender(true);
+
+    expect(document.body).toHaveFocus();
+  });
+
+  it('leaves the focus where the person has taken it meanwhile', () => {
+    const { result, rerender } = failed();
+    card('a');
+    const link = list.querySelector('a');
+    result.current();
+    link?.focus();
+
+    rerender(true);
+
+    expect(link).toHaveFocus();
   });
 });

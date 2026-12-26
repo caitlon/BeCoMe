@@ -1678,6 +1678,8 @@ describe('ProjectDetail - Result request failure', () => {
     const result = await screen.findByText('Best Compromise');
     await waitFor(() => expect(document.body).not.toHaveFocus());
     expect(document.activeElement).toContainElement(result);
+    // A browser focuses a plain element only with a tabindex; happy-dom focuses any.
+    expect(document.activeElement).toHaveAttribute('tabindex');
     expect(screen.getByRole('main')).not.toHaveFocus();
   });
 
