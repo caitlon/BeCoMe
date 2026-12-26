@@ -1,6 +1,7 @@
 import AxeBuilder from '@axe-core/playwright';
 import { test, expect, type Page, type Request, type Route } from '@playwright/test';
 import { mockApp, openPanel, QUESTION, sse, STREAM, USER } from './assistant-app';
+import { tabKey } from './tab-key';
 
 // The panel exists only in a build made with VITE_ASSISTANT_ENABLED=true. In CI only the
 // `chromium-assistant` shard of the E2E job sets it, so the file runs there and skips in
@@ -127,7 +128,7 @@ test.describe('Assistant panel', () => {
     await expect(stop).toBeVisible();
 
     await stop.click();
-    expect((await aborted).failure()?.errorText).toMatch(/abort/i);
+    expect((await aborted).failure()?.errorText).toMatch(/abort|cancel/i);
     await expect(page.getByText('Stopped')).toBeVisible();
     await expect(page.getByRole('button', { name: 'Send' })).toBeVisible();
 
@@ -137,7 +138,7 @@ test.describe('Assistant panel', () => {
   });
 
   for (const viewport of [{ width: 1280, height: 800 }, { width: 390, height: 844 }]) {
-    test(`the focus stays on the button after Send and after the answer, at ${viewport.width} px`, async ({ page }) => {
+    test(`the focus stays on the button after Send and after the answer, at ${viewport.width} px`, async ({ page }, testInfo) => {
       await page.setViewportSize(viewport);
       let answer: () => void = () => undefined;
       const held = new Promise<void>((resolve) => (answer = resolve));
@@ -152,7 +153,7 @@ test.describe('Assistant panel', () => {
       const send = dialog.getByRole('button', { name: 'Send' });
 
       await box(page).fill(QUESTION);
-      await box(page).press('Tab');
+      await box(page).press(tabKey(testInfo));
       await expect(send).toBeFocused();
       await page.keyboard.press('Enter');
       await expect(dialog.getByRole('button', { name: 'Stop' })).toBeFocused();

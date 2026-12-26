@@ -660,6 +660,48 @@ describe('AssistantPanel', () => {
       expect(last).not.toHaveFocus();
     });
 
+    // Safari passes over the buttons with a plain Tab, so its focus leaves from the question box and
+    // comes to rest on an invisible guard that Radix keeps at the end of the page.
+    async function tabFromTheBoxToTheGuard(shiftKey = false) {
+      const question = screen.getByRole('textbox', { name: 'Your question' });
+      act(() => question.focus());
+      fireEvent.keyDown(question, { key: 'Tab', shiftKey });
+      const guards = document.querySelectorAll<HTMLElement>('[data-radix-focus-guard]');
+      act(() => guards[shiftKey ? 0 : guards.length - 1].focus());
+      fireEvent.keyUp(document.activeElement!, { key: 'Tab', shiftKey });
+    }
+
+    it.each([false, true])('goes to the page from a guard after a plain Tab in Safari, with Shift: %s', async (shift) => {
+      await openFrom('header opener');
+
+      await tabFromTheBoxToTheGuard(shift);
+
+      expect(screen.getByRole('main')).toHaveFocus();
+    });
+
+    it.each([
+      [false, 'Close'],
+      [true, 'Send'],
+    ])('goes round on a phone from a guard after a plain Tab in Safari, with Shift: %s', async (shift, name) => {
+      mockIsDesktop = false;
+      await openFrom('page opener');
+
+      await tabFromTheBoxToTheGuard(shift);
+
+      expect(screen.getByRole('button', { name })).toHaveFocus();
+    });
+
+    it('leaves a guard alone that is reached from the page', async () => {
+      await openFrom('header opener');
+      await tabFromTheBoxToTheGuard();
+      act(() => screen.getByRole('button', { name: 'page opener' }).focus());
+      const guard = document.querySelector<HTMLElement>('[data-radix-focus-guard]')!;
+
+      act(() => guard.focus());
+
+      expect(guard).toHaveFocus();
+    });
+
     it('goes round in the panel on a phone with Option held', async () => {
       mockIsDesktop = false;
       const last = await openFrom('page opener');
