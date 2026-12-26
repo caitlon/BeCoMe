@@ -339,11 +339,12 @@ _SIZE_WORDS = {
     9: rf"mld|mrd|bn|miliard{_SIZE_ENDING}|billions?",
     12: rf"bili[o\u00f3]n{_SIZE_ENDING}",
 }
-# The emphasis marks beside a number: stars, and what an underscore run leaves.
-_EMPHASIS = rf"[*{_DROPPED}]{{0,3}}"
+# The emphasis marks beside a number and its word: stars, underscores, and what an underscore run
+# that is taken out leaves.
+_EMPHASIS = rf"[*_{_DROPPED}]{{0,3}}"
 _SIZE_WORD = re.compile(
     rf"(?:{'|'.join(f'(?P<p{power}>{words})' for power, words in _SIZE_WORDS.items())})"
-    rf"(?!{_WORD_CHAR})",
+    rf"(?!_*[^\W_{_NOTE_MARKS}])",
     re.IGNORECASE,
 )
 _SIZE_AFTER_BLANK = re.compile(
@@ -2267,18 +2268,19 @@ def _mask_copies(
     matches stay as written: they decide which copy covers an occurrence, and a shorter
     copy inside a kept one masks nothing. A field in both lists is kept.
 
-    The filler keeps the whitespace, the round and the square brackets, the decoration
-    characters ``> # * _`` and the minus signs (``_MINUS_SIGNS``) of the copy, which the plain scan
-    reads as they are (a bracket pairs with another, a minus sign before a number is its sign, as in
-    ``Alpha \u2212_5_`` after a name ``Alpha \u2212``), and replaces every run of the other
-    characters by a dropped token. A bare URL stops at whitespace, so one that runs into a copy
-    ends where the plain scan ends it, and no digit of the copy is left. A link is found in the
-    text before the copies are masked, and keeps its brackets. A scheme (``https://``) is kept
-    wherever it is in the copy, so that a URL that starts inside the copy still runs on past
-    its end, a bracket included, as in the plain scan; a copy that starts with one gets no
-    letter in front. A scheme the copy cuts is kept the same way: its first part at the end of
-    the copy (``Visit http:`` before ``//x.y``) and its slashes at the start (``//x.y/a`` after
-    ``https:``).
+    A word of size that starts a copy stays, as in the unit ``mil. K\u010d``, because it belongs
+    to the number before it. The filler keeps the whitespace, the round and the square brackets,
+    the decoration characters ``> # * _`` and the minus signs (``_MINUS_SIGNS``) of the copy,
+    which the plain scan reads as they are (a bracket pairs with another, a minus sign before a
+    number is its sign, as in ``Alpha \u2212_5_`` after a name ``Alpha \u2212``), and replaces
+    every run of the other characters by a dropped token. A bare URL stops at whitespace, so one
+    that runs into a copy ends where the plain scan ends it, and no digit of the copy is left. A
+    link is found in the text before the copies are masked, and keeps its brackets. A scheme
+    (``https://``) is kept wherever it is in the copy, so that a URL that starts inside the copy
+    still runs on past its end, a bracket included, as in the plain scan; a copy that starts
+    with one gets no letter in front. A scheme the copy cuts is kept the same way: its first
+    part at the end of the copy (``Visit http:`` before ``//x.y``) and its slashes at the start
+    (``//x.y/a`` after ``https:``).
 
     The part of a copy that lies in a citation-like bracket, a date or a Czech ordinal of the text
     stays as written, as the plain scan drops the whole citation or date and a filler inside it

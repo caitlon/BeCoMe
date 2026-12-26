@@ -2686,6 +2686,8 @@ class TestSizeMarks:
             ("It costs **75** mil. K\u010d.", "75", "75000000"),
             ("It costs 75 **million** CZK.", "75", "75000000"),
             ("It costs __75__ million CZK.", "75", "75000000"),
+            ("It costs 75 _million_ CZK.", "75", "75000000"),
+            ("It costs 75 **_million_** CZK.", "75", "75000000"),
         ],
     )
     def test_a_word_of_size_after_a_blank_counts_too(self, answer: str, reported: str, value: str):
