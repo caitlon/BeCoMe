@@ -11,7 +11,7 @@ from uuid import UUID
 import redis
 
 from api.config import get_settings
-from api.redis_error_text import drop_pipeline_command
+from api.observability.redis_error_text import drop_pipeline_command
 from api.redis_timeouts import REDIS_TIMEOUTS
 
 logger = logging.getLogger("api.security")

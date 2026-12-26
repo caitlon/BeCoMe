@@ -19,7 +19,7 @@ from api.db.error_text import (
     keeps_its_message,
     kept_message,
 )
-from api.logging_config import JsonLogFormatter, SafeTextFormatter
+from api.observability.logging_config import JsonLogFormatter, SafeTextFormatter
 
 _MODULE = __name__
 

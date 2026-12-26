@@ -20,8 +20,8 @@ from api.assistant.agent import service as service_module
 from api.assistant.agent.checks import NumberCheck
 from api.assistant.agent.context import AssistantContext
 from api.assistant.agent.service import AssistantService
-from api.logging_config import ContextFilter
-from api.logging_context import set_request_id, set_user_id
+from api.observability.logging_config import ContextFilter
+from api.observability.logging_context import set_request_id, set_user_id
 from api.schemas.assistant import AssistantChatResponse
 from tests.shared.assistant_fakes import scripted_model as _model
 from tests.shared.helpers import captured_log_records

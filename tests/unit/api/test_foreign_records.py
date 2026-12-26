@@ -17,8 +17,12 @@ import pytest
 import sentry_sdk
 
 from api.config import Environment, Settings
-from api.foreign_records import reduce_foreign_record
-from api.logging_config import _EXTERNAL_LOG_LEVELS, setup_logging, use_safe_last_resort
+from api.observability.foreign_records import reduce_foreign_record
+from api.observability.logging_config import (
+    _EXTERNAL_LOG_LEVELS,
+    setup_logging,
+    use_safe_last_resort,
+)
 
 
 def _marker() -> str:

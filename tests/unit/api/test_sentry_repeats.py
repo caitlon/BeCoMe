@@ -6,10 +6,10 @@ from unittest.mock import patch
 
 import pytest
 
-from api.error_hooks import LifespanFailedError
-from api.sentry_filter import filter_event
+from api.observability.error_hooks import LifespanFailedError
+from api.observability.sentry_filter import filter_event
 
-_STAND_IN = f"api.error_hooks.LifespanFailedError: {LifespanFailedError.MESSAGE}"
+_STAND_IN = f"api.observability.error_hooks.LifespanFailedError: {LifespanFailedError.MESSAGE}"
 _TRACEBACK = 'Traceback (most recent call last):\n  File "a.py", line 1, in b\n'
 _CANCELLED = f"{_TRACEBACK}asyncio.exceptions.CancelledError\n"
 
@@ -86,5 +86,7 @@ class TestKept:
         """
         event: Any = {"message": "kept"}
 
-        with patch("api.sentry_filter.multiprocessing.parent_process", return_value=object()):
+        with patch(
+            "api.observability.sentry_filter.multiprocessing.parent_process", return_value=object()
+        ):
             assert filter_event(event, _record_hint(_CANCELLED)) is event

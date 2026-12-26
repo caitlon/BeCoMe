@@ -21,7 +21,7 @@ from api.db.error_text import (
     safe_error_text,
     safe_message_text,
 )
-from api.logging_config import SafeTextFormatter
+from api.observability.logging_config import SafeTextFormatter
 from tests.shared.database_errors import (
     SENTINEL,
     bind_processor_error,

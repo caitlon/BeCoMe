@@ -8,13 +8,13 @@ from unittest.mock import patch
 import pytest
 
 from api.config import Environment, Settings
-from api.logging_config import (
+from api.observability.logging_config import (
     _EXTERNAL_LOG_LEVELS,
     JsonLogFormatter,
     SafeTextFormatter,
     setup_logging,
 )
-from api.logging_context import ContextFilter
+from api.observability.logging_context import ContextFilter
 from tests.shared.database_errors import (
     CONNECT_NAMES,
     SENTINEL,
@@ -286,7 +286,7 @@ class TestDatabaseErrorTextInLogs:
             betterstack_source_token="tok",
             betterstack_ingesting_host="s1.example.betterstackdata.com",
         )
-        with patch("api.logging_config.LogtailHandler", _PlainHandler):
+        with patch("api.observability.logging_config.LogtailHandler", _PlainHandler):
             setup_logging(settings)
         handler = next(h for h in logging.getLogger("api").handlers if isinstance(h, _PlainHandler))
 
@@ -329,7 +329,7 @@ class TestDatabaseErrorTextInLogs:
             betterstack_source_token="tok",
             betterstack_ingesting_host="s1.example.betterstackdata.com",
         )
-        with patch("api.logging_config.LogtailHandler", _PlainHandler):
+        with patch("api.observability.logging_config.LogtailHandler", _PlainHandler):
             setup_logging(settings)
         handler = next(h for h in logging.getLogger("api").handlers if isinstance(h, _PlainHandler))
 
@@ -597,7 +597,7 @@ class TestSetupLogging:
         )
 
         # WHEN
-        with patch("api.logging_config.LogtailHandler") as mock_handler:
+        with patch("api.observability.logging_config.LogtailHandler") as mock_handler:
             setup_logging(settings)
 
         # THEN
@@ -619,7 +619,7 @@ class TestSetupLogging:
         )
 
         # WHEN
-        with patch("api.logging_config.LogtailHandler") as mock_handler:
+        with patch("api.observability.logging_config.LogtailHandler") as mock_handler:
             setup_logging(settings)
 
         # THEN
@@ -637,7 +637,7 @@ class TestSetupLogging:
         settings = _settings()
 
         # WHEN
-        with patch("api.logging_config.LogtailHandler") as mock_handler:
+        with patch("api.observability.logging_config.LogtailHandler") as mock_handler:
             setup_logging(settings)
 
         # THEN

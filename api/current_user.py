@@ -20,7 +20,7 @@ from api.auth.revocation_store import RevocationStore, get_revocation_store
 from api.config import get_settings
 from api.db.models import User
 from api.db.session import DbSession
-from api.logging_context import set_user_id
+from api.observability.logging_context import set_user_id
 from api.openapi_responses import Refusal
 from api.services.user_cache import CachedUserData, UserCacheStore, get_user_cache
 from api.services.user_service import UserService

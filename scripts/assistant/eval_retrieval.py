@@ -45,7 +45,7 @@ from api.assistant.rag.retrieval import (
 )
 from api.assistant.rag.store import collection_versions, make_engine, open_store
 from api.config import Settings, get_settings
-from api.error_hooks import install_process_hooks
+from api.observability.error_hooks import install_process_hooks
 from scripts.assistant.eval_rows import JsonLineError, read_jsonl
 
 

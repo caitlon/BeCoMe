@@ -15,7 +15,7 @@ from api.auth.revocation_store import InMemoryRevocationStore
 from api.config import get_settings
 from api.current_user import AccessToken, get_current_token_payload, get_current_user
 from api.db.models import User
-from api.logging_context import get_user_id
+from api.observability.logging_context import get_user_id
 from api.services.user_cache import InMemoryUserCache
 
 

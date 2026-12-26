@@ -3,7 +3,7 @@
 import contextvars
 import logging
 
-from api.logging_context import (
+from api.observability.logging_context import (
     ContextFilter,
     get_request_id,
     get_user_id,

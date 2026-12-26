@@ -95,19 +95,21 @@ api/
 │   ├── photo_links.py      # Photo proxy URL builder
 │   ├── stored_object.py    # Chunked read handle over a stored object
 │   └── streaming.py        # Streaming response that releases a stored object
+├── observability/      # Logging, and what log records and error reports may hold
+│   ├── logging_config.py    # Centralized logging + JSON formatter (test/prod)
+│   ├── logging_context.py   # Request-scoped correlation (request_id/user_id) via contextvars
+│   ├── foreign_records.py   # Reduces a library's log record to its message template
+│   ├── error_hooks.py       # Loop, thread and unraisable-exception handlers that log the type, never the message
+│   ├── sentry_filter.py     # What reaches the error tracker: data_collection, request/breadcrumb/span allowlists, exception values
+│   └── redis_error_text.py  # Cuts a Redis pipeline error back to the server's reason, a second layer for the error event
 ├── config.py           # Settings (Pydantic Settings) + deploy invariants
 ├── pagination.py       # Shared limit/offset params (cap 100) and the list cursor
-├── logging_config.py   # Centralized logging + JSON formatter (test/prod)
-├── logging_context.py  # Request-scoped correlation (request_id/user_id) via contextvars
 ├── dependencies.py     # DI factories + authorization
 ├── current_user.py     # CurrentUser dependency (cookie or Bearer)
 ├── human_check.py      # Turnstile check of a route
 ├── exceptions.py       # API exception hierarchy
-├── sentry_filter.py    # What reaches the error tracker: data_collection, request/breadcrumb/span allowlists, exception values
-├── redis_error_text.py # Cuts a Redis pipeline error back to the server's reason, a second layer for the error event
 ├── redis_timeouts.py   # Connect and read timeouts every Redis client takes
 ├── store_threads.py    # Threads of their own for calls to Redis from a coroutine
-├── error_hooks.py      # Loop, thread and unraisable-exception handlers that log the type, never the message
 └── main.py             # FastAPI application (+ setup_logging, Sentry init)
 ```
 
@@ -437,8 +439,8 @@ JSON on every deployed service, the Railway `dev` service included, since it is 
 a laptop. A drain can then index `event`, `request_id`, `status_code`, and `duration_ms`.
 
 Seven third-party loggers share those handlers at pinned levels (`_EXTERNAL_LOG_LEVELS` in
-`api/logging_config.py`). A library's record is written as its message template without the values,
-apart from `uvicorn.error` and `sqlalchemy.engine` (`api/foreign_records.py`). `uvicorn.error` sits at INFO, so a boot that never finished is visible
+`api/observability/logging_config.py`). A library's record is written as its message template without the values,
+apart from `uvicorn.error` and `sqlalchemy.engine` (`api/observability/foreign_records.py`). `uvicorn.error` sits at INFO, so a boot that never finished is visible
 in the drain. `httpx` and `botocore` sit at WARNING, since `email_sent` and `s3_upload` already
 cover their successful calls. `httpx2` and `urllib3`, the transports under the model, trace and
 storage clients, sit at WARNING too, because their INFO records carry a request's full URL with its

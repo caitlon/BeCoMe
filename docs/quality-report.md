@@ -88,7 +88,7 @@ The four `__init__.py` files of `src/` hold no statements. The 85 lines the same
 | `api/auth/jwt.py` | 2 |
 | `api/auth/login_throttle.py` | 2 |
 | `api/config.py` | 2 |
-| `api/error_hooks.py` | 2 |
+| `api/observability/error_hooks.py` | 2 |
 | 10 other files, one line each | 10 |
 | **Total** | **85** |
 

@@ -7,8 +7,8 @@ import pytest
 from fastapi import FastAPI, Request
 from fastapi.testclient import TestClient
 
-from api.logging_context import get_request_id
 from api.middleware.request_logging import RequestLoggingMiddleware
+from api.observability.logging_context import get_request_id
 
 
 @pytest.fixture

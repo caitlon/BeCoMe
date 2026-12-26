@@ -10,7 +10,7 @@ from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.requests import Request
 from starlette.responses import Response
 
-from api.logging_context import reset_request_id, set_request_id
+from api.observability.logging_context import reset_request_id, set_request_id
 from api.utils.client_ip import get_client_ip
 
 logger = logging.getLogger("api.request")

@@ -12,7 +12,7 @@ from api.assistant.rag.store import (
     open_store,
     staging_table,
 )
-from api.error_hooks import loop_exception_handler
+from api.observability.error_hooks import loop_exception_handler
 from tests import network_guard
 
 

@@ -18,9 +18,9 @@ from fastapi import Depends, FastAPI, Request
 from fastapi.testclient import TestClient
 from slowapi import Limiter, extension
 
-from api.logging_config import JsonLogFormatter, SafeTextFormatter
 from api.middleware import rate_limit
 from api.middleware.rate_limit import LimiterLog, build_limiter, enforce_default_limits
+from api.observability.logging_config import JsonLogFormatter, SafeTextFormatter
 from tests.shared.helpers import captured_log_records
 from tests.shared.limiter_log import own_limiter_log
 

@@ -536,7 +536,7 @@ class TestSentryInit:
         # GIVEN
         from api.config import Settings
         from api.main import _init_sentry
-        from api.sentry_filter import filter_event, scrub_span
+        from api.observability.sentry_filter import filter_event, scrub_span
 
         settings = Settings(sentry_dsn=_FAKE_DSN)
 
@@ -1064,7 +1064,7 @@ class TestAssistantShutdown:
         WHEN the app starts and then stops
         THEN the caller learns that the stop failed, and the assistant's resources were closed
         """
-        from api.error_hooks import LifespanFailedError
+        from api.observability.error_hooks import LifespanFailedError
 
         # WHEN
         with (
@@ -1235,8 +1235,8 @@ class TestStartupChecksWiring:
              record was written, so cleanup is not tied to a normal exit
         """
         from api.config import get_settings
-        from api.error_hooks import LifespanFailedError
         from api.main import create_app, lifespan
+        from api.observability.error_hooks import LifespanFailedError
 
         # GIVEN
         monkeypatch.chdir(tmp_path)

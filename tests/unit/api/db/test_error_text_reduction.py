@@ -16,7 +16,7 @@ from typing import NoReturn
 import pytest
 
 from api.db.error_text import ExcInfo, format_exception_safely, safe_error_text
-from api.logging_config import JsonLogFormatter, SafeTextFormatter
+from api.observability.logging_config import JsonLogFormatter, SafeTextFormatter
 from tests.shared.database_errors import SENTINEL as DATABASE_SENTINEL
 from tests.shared.database_errors import psycopg3_unique_violation, raised
 from tests.shared.emitted_records import emitted_records
