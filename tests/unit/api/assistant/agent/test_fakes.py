@@ -5,9 +5,7 @@ from langchain.agents import create_agent
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 from langchain_core.tools import tool
 
-from tests.shared.assistant_builders import (
-    make_chunk as _chunk,
-)
+from tests.shared.assistant_builders import make_chunk as _chunk
 from tests.shared.assistant_fakes import (
     DEFAULT_USAGE,
     ScriptedToolCallingModel,

@@ -39,7 +39,7 @@ from api.assistant.errors import AssistantNotFoundError, AssistantUpstreamError
 from api.assistant.rag.models import MalformedModelResponseError
 from api.assistant.rag.retrieval import DocsRetriever
 from api.assistant.views import OpinionView, ProjectBrief
-from tests.shared.assistant_builders import PROJECT_ID
+from tests.shared.assistant_builders import PROJECT_ID, tool_call
 from tests.shared.assistant_builders import make_chunk as _chunk
 from tests.shared.assistant_builders import make_opinion as _opinion
 from tests.shared.assistant_builders import make_project as _project
@@ -1656,18 +1656,12 @@ class TestAgentLoop:
         client = AsyncMock(spec=UserApiClient)
         client.get_project.return_value = _project()
         ctx = _ctx(client)
-        call = AIMessage(
-            content="",
-            tool_calls=[
-                {
-                    "name": "get_project",
-                    "args": {"project_id": PROJECT_ID},
-                    "id": "call-1",
-                    "type": "tool_call",
-                }
-            ],
+        model = ScriptedToolCallingModel(
+            responses=[
+                tool_call("get_project", project_id=PROJECT_ID),
+                AIMessage(content="It is a flood plan."),
+            ]
         )
-        model = ScriptedToolCallingModel(responses=[call, AIMessage(content="It is a flood plan.")])
         agent = create_agent(model, ASSISTANT_TOOLS, context_schema=AssistantContext)
 
         result = await agent.ainvoke(

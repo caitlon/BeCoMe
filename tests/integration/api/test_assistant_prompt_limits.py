@@ -43,6 +43,7 @@ from tests.integration.api.test_assistant_chat import (
     _scripted,
     _use_model,
 )
+from tests.shared.assistant_builders import PROJECT_ID
 from tests.shared.assistant_fakes import StaticDocsRetriever
 from tests.shared.helpers import auth_header
 
@@ -67,7 +68,6 @@ def _estimated_tokens(text: str) -> float:
     return digits * _TOKENS_PER_DIGIT + (len(text) - digits) / _CHARS_PER_TOKEN
 
 
-_PROJECT_ID = "3f2b8c1e-5d4a-4e6f-9a7b-1c2d3e4f5a6b"
 # The longest a number reads in a project block: 15 digits, two decimals and a sign.
 _WIDEST_NUMBER = -999_999_999_999_999.99
 # Six more opinions than a block shows (50), so the line about the cut is written too.
@@ -246,7 +246,7 @@ class TestPromptAtTheInputLimits:
         # WHEN
         response = client.post(
             CHAT,
-            json={"message": message, "history": history, "project_id": _PROJECT_ID},
+            json={"message": message, "history": history, "project_id": PROJECT_ID},
             headers=auth_header(token),
         )
 

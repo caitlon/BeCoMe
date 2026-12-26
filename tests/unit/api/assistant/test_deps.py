@@ -45,10 +45,10 @@ from api.config import Settings
 from api.current_user import get_current_user
 from api.exceptions import BeCoMeAPIError, ValidationError
 from api.schemas.assistant import AssistantChatRequest
+from tests.shared.assistant_builders import PROJECT_ID
 from tests.shared.assistant_fakes import tagged
 from tests.shared.helpers import captured_log_records
 
-PROJECT_ID = "3f2b8c1e-5d4a-4e6f-9a7b-1c2d3e4f5a6b"
 ADDRESS_CHARGE = Charge("addr:0f", allowed=True)
 
 
