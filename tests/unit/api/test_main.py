@@ -720,7 +720,7 @@ class TestAssistantRouterGating:
         env.pop("RAILWAY_ENVIRONMENT_NAME", None)
         snippet = (
             "import sys\n"
-            "from tests import network_guard\n"
+            "from tests.guards import network_guard\n"
             "network_guard.install()\n"
             "import api.main\n"
             "print('assistant_loaded=' + str('api.routes.assistant' in sys.modules))\n"
@@ -925,7 +925,7 @@ class TestAssistantLibrariesStayOutOfDeployedProcesses:
         env.pop("RAILWAY_ENVIRONMENT_NAME", None)
         snippet = (
             "import sys\n"
-            "from tests import network_guard\n"
+            "from tests.guards import network_guard\n"
             "network_guard.install()\n"
             "import api.main\n"
             f"libraries = {_ASSISTANT_LIBRARIES!r}\n"

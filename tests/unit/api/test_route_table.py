@@ -12,7 +12,7 @@ _REPOSITORY_ROOT = Path(__file__).resolve().parents[3]
 # suite's network guard is installed first, and the probe fails on any refusal it recorded,
 # also one a client swallowed.
 _PROBE = """
-from tests import network_guard
+from tests.guards import network_guard
 
 network_guard.install()
 

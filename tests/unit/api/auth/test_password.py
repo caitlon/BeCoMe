@@ -4,7 +4,7 @@ import bcrypt
 import pytest
 
 from api.auth.password import hash_password, verify_password
-from tests import password_cost
+from tests.shared import password_cost
 
 
 class TestHashPassword:

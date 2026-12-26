@@ -32,7 +32,7 @@ from api.services.email_policy import EmailAddressPolicy
 from api.services.email_verification_service import EmailVerificationService, PendingCredentials
 from api.services.user_cache import get_user_cache
 from api.services.user_service import UserService
-from tests import api_answer_guard, connection_guard, store_guard
+from tests.guards import api_answer_guard, connection_guard, store_guard
 from tests.shared.database import sqlite_engine
 from tests.shared.helpers import DEFAULT_TEST_PASSWORD, auth_header, insert_demo_experts
 from tests.shared.pgvector import PG_CTL

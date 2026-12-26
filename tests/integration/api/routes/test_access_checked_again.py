@@ -24,7 +24,7 @@ from api.schemas.project import ProjectUpdate
 from api.services.calculation_service import CalculationService
 from api.services.project_membership_service import ProjectMembershipService
 from api.services.project_service import ProjectService
-from tests.api_answer_guard import document_of
+from tests.guards.api_answer_guard import document_of
 from tests.integration.api.conftest import app_session, auth_header
 from tests.integration.api.tenant_helpers import (
     ADMIN_ROUTES,

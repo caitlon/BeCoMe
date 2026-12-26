@@ -13,7 +13,7 @@ from api.assistant.rag.store import (
     staging_table,
 )
 from api.observability.error_hooks import loop_exception_handler
-from tests import network_guard
+from tests.guards import network_guard
 
 
 def test_make_engine_refuses_an_empty_url():

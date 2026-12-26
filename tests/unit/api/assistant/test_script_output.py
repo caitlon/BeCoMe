@@ -13,7 +13,7 @@ from typing import NamedTuple
 
 import pytest
 
-from tests import network_guard
+from tests.guards import network_guard
 
 _ROOT = Path(__file__).resolve().parents[4]
 _SCRIPTS = _ROOT / "scripts" / "assistant"
@@ -24,7 +24,7 @@ _SCRIPTS = _ROOT / "scripts" / "assistant"
 _RUN = """
 import importlib, logging, os, runpy, sys, threading
 
-from tests import network_guard
+from tests.guards import network_guard
 
 network_guard.install()
 

@@ -14,7 +14,7 @@ import api as api_package
 from api.middleware.rate_limit import limiter
 from api.services.user_cache import InMemoryUserCache
 from api.store_threads import run_in_store_thread
-from tests import store_guard
+from tests.guards import store_guard
 
 store_guard.install()
 

@@ -9,8 +9,8 @@ import pytest
 from pydantic import BaseModel
 
 from api.config import Settings
-from tests import log_field_guard
-from tests.log_field_guard import (
+from tests.guards import log_field_guard
+from tests.guards.log_field_guard import (
     ALLOWED_KEYS,
     FORBIDDEN_KEY_PARTS,
     ORDINARY_WORDS,

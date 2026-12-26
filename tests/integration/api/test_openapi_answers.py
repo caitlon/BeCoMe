@@ -1,4 +1,4 @@
-"""The observer of ``tests/api_answer_guard.py`` sees what the document leaves out.
+"""The observer of ``tests/guards/api_answer_guard.py`` sees what the document leaves out.
 
 A test takes the violation it provokes, so the fixture that would fail it finds nothing.
 """
@@ -13,7 +13,7 @@ from api.dependencies import require_project_member
 from api.exceptions import InvitationNotFoundError
 from api.openapi_responses import APP_RESPONSES
 from api.routes import calculate, health
-from tests import api_answer_guard
+from tests.guards import api_answer_guard
 from tests.integration.api.conftest import auth_header, register_and_login
 from tests.unit.api.route_table import iter_api_routes
 

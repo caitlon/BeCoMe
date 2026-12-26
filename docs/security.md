@@ -1448,7 +1448,7 @@ to the client alert. The server error alert is still counted.
 
 A new refusal is declared on its route with `refusals(...)` from `api/openapi_responses.py`.
 The API integration tests compare the answers of the app's routes with the OpenAPI document
-(`tests/api_answer_guard.py`). They fail on an undeclared status or content type and, for a
+(`tests/guards/api_answer_guard.py`). They fail on an undeclared status or content type and, for a
 refusal, on an undeclared body shape or `code`. The `detail` texts are not compared.
 
 A finding that is already known and tracked can be let through by its fingerprint, which

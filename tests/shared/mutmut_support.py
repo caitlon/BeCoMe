@@ -1,6 +1,6 @@
 """pytest plugin that lets mutmut 3 drive this project's tests.
 
-Loaded only by the `[tool.mutmut]` settings in `pyproject.toml` (`-p tests.mutmut_support`),
+Loaded only by the `[tool.mutmut]` settings in `pyproject.toml` (`-p tests.shared.mutmut_support`),
 never by a normal test run. Two things in mutmut 3 do not fit this project:
 
 - mutmut names a mutated module without a leading `src.` and fails the stats run on a

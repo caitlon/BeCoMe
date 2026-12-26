@@ -16,7 +16,7 @@ from typing import Any, NamedTuple
 
 import pytest
 
-from tests import network_guard
+from tests.guards import network_guard
 from tests.shared.sentry_capture import FAKE_DSN
 
 _REPO_ROOT = Path(__file__).resolve().parents[3]
@@ -29,7 +29,7 @@ import sentry_sdk
 import uvicorn
 from sentry_sdk.transport import Transport
 
-from tests import network_guard
+from tests.guards import network_guard
 
 network_guard.install()
 
@@ -105,7 +105,7 @@ if mode == "finaliser at exit":
 
 # Imports the application, which is where the settings are read.
 _IMPORT = """
-from tests import network_guard
+from tests.guards import network_guard
 
 network_guard.install()
 
