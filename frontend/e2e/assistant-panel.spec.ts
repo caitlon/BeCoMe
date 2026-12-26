@@ -72,7 +72,7 @@ async function mockProject(page: Page) {
   }
 }
 
-const box = (page: Page) => page.getByRole('textbox', { name: 'Ask a question…' });
+const box = (page: Page) => page.getByRole('textbox', { name: 'Your question' });
 
 async function ask(page: Page) {
   await box(page).fill(QUESTION);
@@ -135,6 +135,83 @@ test.describe('Assistant panel', () => {
     await page.keyboard.press('Escape');
     await expect(dialog).toBeHidden();
   });
+
+  for (const viewport of [{ width: 1280, height: 800 }, { width: 390, height: 844 }]) {
+    test(`the focus stays on the button after Send and after the answer, at ${viewport.width} px`, async ({ page }) => {
+      await page.setViewportSize(viewport);
+      let answer: () => void = () => undefined;
+      const held = new Promise<void>((resolve) => (answer = resolve));
+      await mockApp(page, async (route) => {
+        await held;
+        await streamed(route);
+      });
+      await page.goto('/about');
+      if (viewport.width < 1280) await page.getByRole('button', { name: 'Open menu' }).click();
+      await page.getByRole('button', { name: 'Assistant' }).first().click();
+      const dialog = page.getByRole('dialog', { name: 'Assistant' });
+      const send = dialog.getByRole('button', { name: 'Send' });
+
+      await box(page).fill(QUESTION);
+      await box(page).press('Tab');
+      await expect(send).toBeFocused();
+      await page.keyboard.press('Enter');
+      await expect(dialog.getByRole('button', { name: 'Stop' })).toBeFocused();
+      answer();
+
+      await expect(page.getByRole('log')).toContainText('is the midpoint of the mean and the median');
+      await expect(send).toHaveAttribute('aria-disabled', 'true');
+      await expect(send).toBeFocused();
+    });
+  }
+
+  for (const theme of ['light', 'dark'] as const) {
+    test(`a pasted question over the limit is kept whole, explained and sent once it is shortened, ${theme} theme`, async ({ page }) => {
+      const long = `${'abcd '.repeat(900).slice(0, 4499)}?`;
+      const tooLong = 'This question is too long. Shorten it to 4000 characters or fewer to send it.';
+      const sent: string[] = [];
+      page.on('request', (request) => {
+        if (request.url().includes('/assistant/chat/stream')) sent.push(questionOf(request));
+      });
+      await page.addInitScript((value) => localStorage.setItem('become-theme', value), theme);
+      await mockApp(page, streamed);
+      await openPanel(page);
+      await expect(page.locator('html')).toHaveClass(new RegExp(theme));
+      const dialog = page.getByRole('dialog', { name: 'Assistant' });
+      const send = dialog.getByRole('button', { name: 'Send' });
+      const alert = dialog.getByRole('alert');
+
+      // The whole text at once, as a paste arrives, without touching the system clipboard.
+      await box(page).focus();
+      await page.keyboard.insertText(long);
+
+      await expect(box(page)).toHaveValue(long);
+      await expect(alert).toHaveText(tooLong);
+      await expect(box(page)).toHaveAttribute('aria-invalid', 'true');
+      await expect(box(page)).toHaveAccessibleDescription(tooLong);
+      await expect(dialog.getByText('4500 / 4000')).toBeVisible();
+      // The sheet slides in: the audit and the forced click below need it in place.
+      await expect(send).toBeInViewport({ ratio: 1 });
+      expect(await auditDialog(page)).toEqual([]);
+
+      const first = await alert.elementHandle();
+      await box(page).press('Enter');
+      await expect.poll(() => first?.evaluate((node) => node.isConnected)).toBe(false);
+      const second = await alert.elementHandle();
+      // Playwright takes aria-disabled for disabled, so the click is forced. It still lands where a
+      // person's would.
+      await send.click({ force: true });
+      await expect.poll(() => second?.evaluate((node) => node.isConnected)).toBe(false);
+      await expect(box(page)).toHaveValue(long);
+
+      const shortened = long.slice(-4000);
+      await box(page).fill(shortened);
+      await expect(alert).toHaveCount(0);
+      await box(page).press('Enter');
+
+      await expect(page.getByRole('log')).toContainText('is the midpoint of the mean and the median');
+      expect(sent).toEqual([shortened.trim()]);
+    });
+  }
 
   test('a rate limit names the wait and puts the question back in the box', async ({ page }) => {
     await mockApp(page, refused(429, { 'Retry-After': '2520' }));
@@ -303,7 +380,7 @@ test.describe('Assistant panel', () => {
     await expect(dialog.getByText('Zeptejte se na metodu nebo aplikaci')).toBeVisible();
 
     const requestSent = page.waitForRequest(STREAM);
-    const field = dialog.getByRole('textbox', { name: 'Napište otázku…' });
+    const field = dialog.getByRole('textbox', { name: 'Vaše otázka' });
     await field.fill(QUESTION);
     await field.press('Enter');
 

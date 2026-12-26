@@ -36,7 +36,7 @@ function renderPanel(onOpenChange = vi.fn(), projectId: string | null = null) {
   return onOpenChange;
 }
 
-const box = () => screen.getByRole('textbox', { name: 'Ask a question…' });
+const box = () => screen.getByRole('textbox', { name: 'Your question' });
 
 describe('AssistantPanel with the chat hook', () => {
   beforeEach(() => {

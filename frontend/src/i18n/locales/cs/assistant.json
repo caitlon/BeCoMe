@@ -38,9 +38,11 @@
     ]
   },
   "composer": {
+    "label": "Vaše otázka",
     "placeholder": "Napište otázku…",
     "hint": "Enter odešle · Shift+Enter nový řádek",
-    "stop": "Zastavit"
+    "stop": "Zastavit",
+    "tooLong": "Otázka je příliš dlouhá. Zkraťte ji nejvýše na {{max}} znaků, pak ji půjde odeslat."
   },
   "feed": {
     "label": "Konverzace",

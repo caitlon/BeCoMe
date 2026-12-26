@@ -77,7 +77,7 @@ describe('AssistantRoot while the session is re-read', () => {
     const view = render(<Tree />);
     await waitFor(() => expect(screen.getByRole('button', { name: 'open' })).toBeInTheDocument());
     await userEvent.click(screen.getByRole('button', { name: 'open' }));
-    await userEvent.type(await screen.findByRole('textbox', { name: 'Ask a question…' }), 'Slow one{Enter}');
+    await userEvent.type(await screen.findByRole('textbox', { name: 'Your question' }), 'Slow one{Enter}');
     await screen.findByRole('button', { name: 'Stop' });
     return view;
   }

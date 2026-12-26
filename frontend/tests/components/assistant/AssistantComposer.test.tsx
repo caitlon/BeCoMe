@@ -22,7 +22,15 @@ function setup(overrides: Partial<React.ComponentProps<typeof AssistantComposer>
   return props;
 }
 
-const box = () => screen.getByRole('textbox', { name: 'Ask a question…' });
+const box = () => screen.getByRole('textbox', { name: 'Your question' });
+const send = () => screen.getByRole('button', { name: 'Send' });
+const TOO_LONG = 'This question is too long. Shorten it to 4000 characters or fewer to send it.';
+
+/** The composer with a draft of its own, for the tests that change the text. */
+function Harness({ initial, onSend = vi.fn() }: { readonly initial: string; readonly onSend?: () => void }) {
+  const [value, setValue] = useState(initial);
+  return <AssistantComposer value={value} onChange={setValue} onSend={onSend} onCancel={vi.fn()} isPending={false} />;
+}
 
 describe('AssistantComposer', () => {
   afterEach(async () => {
@@ -119,10 +127,31 @@ describe('AssistantComposer', () => {
   });
 
   describe('send button', () => {
-    it.each([['empty', ''], ['whitespace-only', '   \n']])('is disabled for an %s draft', (_name, value) => {
-      setup({ value });
+    // A `disabled` button drops the focus in a browser, so it is marked and does nothing instead.
+    it.each([['empty', ''], ['whitespace-only', '   \n']])(
+      'is marked unavailable for an %s draft and stays focusable',
+      async (_name, value) => {
+        const props = setup({ value });
 
-      expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled();
+        expect(send()).toHaveAttribute('aria-disabled', 'true');
+        expect(send()).not.toBeDisabled();
+        fireEvent.click(send());
+
+        expect(props.onSend).not.toHaveBeenCalled();
+        expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+      }
+    );
+
+    it('ignores the pointer and looks faded while the draft is empty', () => {
+      setup({ value: '' });
+
+      expect(send()).toHaveClass('aria-disabled:pointer-events-none', 'aria-disabled:opacity-50');
+    });
+
+    it('is not marked unavailable for a draft it can send', () => {
+      setup({ value: 'hello' });
+
+      expect(send()).not.toHaveAttribute('aria-disabled');
     });
 
     it('sends the draft on click', async () => {
@@ -155,12 +184,143 @@ describe('AssistantComposer', () => {
     });
   });
 
-  describe('box', () => {
-    it('limits the draft to the length the API accepts', () => {
-      setup();
+  describe('a question over the limit', () => {
+    const atLimit = 'a'.repeat(4000);
+    const over = 'a'.repeat(4001);
+
+    it('keeps the whole text, as the box does not cut it', () => {
+      const long = 'a'.repeat(4500);
+      setup({ value: long });
 
       expect(MAX_QUESTION_LENGTH).toBe(4000);
-      expect(box()).toHaveAttribute('maxlength', '4000');
+      expect(box()).not.toHaveAttribute('maxlength');
+      expect(box()).toHaveValue(long);
+    });
+
+    it('says nothing at the limit', () => {
+      setup({ value: atLimit });
+
+      expect(box()).not.toHaveAttribute('aria-invalid');
+      expect(box()).not.toHaveAttribute('aria-describedby');
+      expect(box()).not.toHaveClass('border-destructive');
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+      expect(screen.getByText('4000 / 4000')).not.toHaveClass('text-destructive');
+      expect(send()).not.toHaveAttribute('aria-disabled');
+    });
+
+    it('marks the box, explains why and colours the counter', () => {
+      setup({ value: over });
+
+      expect(box()).toHaveAttribute('aria-invalid', 'true');
+      expect(box()).toHaveClass('border-destructive');
+      expect(box()).toHaveAccessibleDescription(TOO_LONG);
+      expect(screen.getByRole('alert')).toHaveTextContent(TOO_LONG);
+      expect(screen.getByRole('alert').querySelector('svg')).toHaveAttribute('aria-hidden', 'true');
+      expect(screen.getByText('4001 / 4000')).toHaveClass('text-destructive');
+      expect(send()).toHaveAttribute('aria-disabled', 'true');
+      expect(send()).not.toBeDisabled();
+      expect(send()).toHaveAccessibleDescription(TOO_LONG);
+    });
+
+    it('keeps the changing number out of every live region', () => {
+      setup({ value: over });
+
+      expect(screen.getByText('4001 / 4000').closest('[role="alert"], [role="status"], [aria-live]')).toBeNull();
+    });
+
+    // A click on the button must arrive, so it can say the message again.
+    it('leaves the button open to the pointer', () => {
+      setup({ value: over });
+
+      expect(send()).not.toHaveClass('aria-disabled:pointer-events-none');
+    });
+
+    it('announces once while the text stays over the limit', async () => {
+      render(<Harness initial={over} />);
+      const announced = screen.getByRole('alert');
+
+      await userEvent.type(box(), 'bc');
+
+      expect(screen.getByRole('alert')).toBe(announced);
+    });
+
+    it.each([
+      ['Enter', () => fireEvent.keyDown(box(), { key: 'Enter' })],
+      ['the button', () => fireEvent.click(send())],
+    ])('sends nothing on %s and announces the message again', (_name, press) => {
+      const props = setup({ value: over });
+      const first = screen.getByRole('alert');
+
+      press();
+      const second = screen.getByRole('alert');
+      press();
+
+      expect(props.onSend).not.toHaveBeenCalled();
+      expect(second).not.toBe(first);
+      expect(screen.getByRole('alert')).not.toBe(second);
+      expect(box()).toHaveAccessibleDescription(TOO_LONG);
+    });
+
+    it('announces on Enter while a turn is pending too', () => {
+      setup({ value: over, isPending: true });
+      const first = screen.getByRole('alert');
+
+      fireEvent.keyDown(box(), { key: 'Enter' });
+
+      expect(screen.getByRole('alert')).not.toBe(first);
+    });
+
+    it('takes the message away once the text is short enough, and sends it', async () => {
+      const onSend = vi.fn();
+      render(<Harness initial={over} onSend={onSend} />);
+
+      await userEvent.type(box(), '{Backspace}');
+
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+      expect(box()).not.toHaveAttribute('aria-invalid');
+      expect(box()).not.toHaveAttribute('aria-describedby');
+      await userEvent.click(send());
+      expect(onSend).toHaveBeenCalledTimes(1);
+    });
+
+    // The API counts code points of what it receives, and the hook sends the draft trimmed.
+    it.each([
+      ['4000 characters of two UTF-16 units each', '\u{1F600}'.repeat(4000)],
+      ['4000 characters and white space around them', ` \n${atLimit} \n`],
+    ])('sends %s, which the API accepts', (_name, value) => {
+      const props = setup({ value });
+
+      fireEvent.keyDown(box(), { key: 'Enter' });
+
+      expect(props.onSend).toHaveBeenCalledTimes(1);
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+      expect(screen.getByText('4000 / 4000')).toBeInTheDocument();
+    });
+
+    it('holds back 4001 characters of two UTF-16 units each, which the API refuses', () => {
+      const props = setup({ value: '\u{1F600}'.repeat(4001) });
+
+      fireEvent.keyDown(box(), { key: 'Enter' });
+
+      expect(props.onSend).not.toHaveBeenCalled();
+      expect(screen.getByText('4001 / 4000')).toBeInTheDocument();
+    });
+
+    it('says it in Czech too', async () => {
+      await i18n.changeLanguage('cs');
+      setup({ value: over });
+
+      expect(screen.getByRole('alert')).toHaveTextContent(
+        'Otázka je příliš dlouhá. Zkraťte ji nejvýše na 4000 znaků, pak ji půjde odeslat.'
+      );
+    });
+  });
+
+  describe('box', () => {
+    it('has a name of its own and keeps the placeholder', () => {
+      setup();
+
+      expect(box()).toHaveAttribute('placeholder', 'Ask a question…');
     });
 
     it('grows to the height of its text and scrolls past six lines', () => {
@@ -224,7 +384,7 @@ describe('AssistantComposer', () => {
       await i18n.changeLanguage('cs');
       setup({ isPending: true });
 
-      expect(screen.getByRole('textbox', { name: 'Napište otázku…' })).toBeInTheDocument();
+      expect(screen.getByRole('textbox', { name: 'Vaše otázka' })).toHaveAttribute('placeholder', 'Napište otázku…');
       expect(screen.getByRole('button', { name: 'Zastavit' })).toBeInTheDocument();
     });
   });
