@@ -148,7 +148,7 @@ describe('ServiceUnavailable', () => {
 
   // The boundary of App: it shows the panel already, so React keeps the panel until the chunk
   // of the page has arrived.
-  it('does not call the service unavailable while the page of a successful retry loads', async () => {
+  it('does not say that the service is still unavailable while the page of a successful retry loads', async () => {
     const user = userEvent.setup();
     const chunk = deferred<{ default: typeof Page }>();
     const LazyPage = lazy(() => chunk.promise);
