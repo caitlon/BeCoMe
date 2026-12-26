@@ -11,7 +11,7 @@ from tests.shared.assistant_fakes import verbatim_query_model
 from tests.shared.embedding_server import EmbeddingHandler, serve
 from tests.shared.pgvector import connection_url, needs_pgvector
 
-pytestmark = needs_pgvector
+pytestmark = [*needs_pgvector, pytest.mark.usefixtures("no_dotenv")]
 
 
 @pytest.fixture

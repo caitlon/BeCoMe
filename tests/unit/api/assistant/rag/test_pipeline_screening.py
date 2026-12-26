@@ -77,7 +77,7 @@ class _FakeStore:
 
 
 @pytest.fixture
-def store(monkeypatch, tmp_path) -> _FakeStore:
+def store(no_dotenv, monkeypatch) -> _FakeStore:
     """Replace everything past chunking with fakes and return the fake store.
 
     Every fake that sits past screening appends its name to the store's `calls`, so a test
@@ -85,9 +85,6 @@ def store(monkeypatch, tmp_path) -> _FakeStore:
 
     :return: The store build_collection writes into.
     """
-    monkeypatch.chdir(tmp_path)
-    monkeypatch.delenv("ASSISTANT_PRIVATE_CORPUS_MANIFEST", raising=False)
-    monkeypatch.delenv("ASSISTANT_PRIVATE_CORPUS_DIRS", raising=False)
     fake = _FakeStore()
 
     def _recorded(name: str):

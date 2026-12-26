@@ -49,6 +49,7 @@ def _run_upgrade(
     return mock_engine.call_args.args, mock_engine.call_args.kwargs
 
 
+@pytest.mark.usefixtures("no_dotenv")
 class TestMigrationConnectArgs:
     """The migrations connect the way the application does, without its timeouts."""
 
