@@ -25,7 +25,8 @@ const Landing = () => {
   const localizedStudies = useLocalizedCaseStudies();
 
   useEffect(() => {
-    if (location.hash) {
+    // The skip link has led to the start of the content already, and the middle of that is the middle of the page.
+    if (location.hash && location.hash !== "#main-content") {
       const id = location.hash.slice(1);
       const element = document.getElementById(id);
       if (element) {

@@ -98,3 +98,15 @@ test('a link to a section of the home page jumps in one step for less motion', a
   const positions = await page.evaluate(() => (window as unknown as { seen: number[] }).seen);
   expect(new Set(positions.filter((y) => y > 0)).size).toBe(1);
 });
+
+test('the skip link of the home page leads to the start of the content', async ({ page }) => {
+  await page.goto('/');
+  await page.evaluate(() => window.scrollTo(0, 1500));
+  await page.locator('.skip-to-content').press('Enter');
+
+  await expect(page).toHaveURL(/#main-content$/);
+  await expect(page.locator('#main-content')).toBeFocused();
+  // The scroll to a section of this page begins 100 ms after the address has changed.
+  await page.waitForTimeout(1000);
+  await expect(page.getByRole('heading', { level: 1 })).toBeInViewport({ ratio: 1 });
+});
