@@ -232,14 +232,16 @@ test('the step of the assistant in the tour opens with its title in sight in a l
   await expect.poll(async () => (await title.boundingBox())!.y + (await title.boundingBox())!.height).toBeLessThan(203);
 });
 
+/** Polled: a window that gets narrow makes the panel anew. */
+const heightOf = async (locator: Locator) => Math.round((await locator.boundingBox())?.height ?? 0);
+
 test('a low window leaves the empty panel room', async ({ page }) => {
   await mockApp(page, answered);
   await openPanel(page);
   await page.setViewportSize({ width: 320, height: 256 });
   const empty = panel(page).getByRole('heading', { name: 'Ask about the method or the app' }).locator('..');
-  await frames(page);
 
-  expect(Math.round((await empty.boundingBox())!.height)).toBeGreaterThanOrEqual(120);
+  await expect.poll(() => heightOf(empty)).toBeGreaterThanOrEqual(120);
   await empty.scrollIntoViewIfNeeded();
   await expectWhole(page, empty);
 });
@@ -254,8 +256,7 @@ for (const [width, clearing] of [[320, false], [320, true], [1280, false]] as co
     if (clearing) await panel(page).getByRole('button', { name: 'Clear conversation' }).click();
 
     const log = panel(page).getByRole('log');
-    await frames(page);
-    expect(Math.round((await log.boundingBox())?.height ?? 0)).toBeGreaterThanOrEqual(120);
+    await expect.poll(() => heightOf(log)).toBeGreaterThanOrEqual(120);
     await log.scrollIntoViewIfNeeded();
     await expectWhole(page, log);
 

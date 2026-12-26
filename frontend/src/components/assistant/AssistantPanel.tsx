@@ -209,8 +209,6 @@ export function AssistantPanel({ open, onOpenChange, projectId, userId, mode }: 
           textareaRef.current?.focus();
         }}
         onKeyDown={handleTab}
-        // Radix moves the focus without a scroll, and in a low window the panel is taller than what is seen of it.
-        onFocus={(event) => event.target.scrollIntoView?.({ block: "nearest" })}
         className={cn(
           "flex flex-col gap-0 p-0 low:overflow-y-auto",
           isDesktop ? "w-full sm:max-w-[440px]" : "h-[94dvh] rounded-t-2xl",

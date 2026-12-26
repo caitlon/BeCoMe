@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query';
 import { useState, type ReactNode } from 'react';
@@ -601,6 +601,22 @@ describe('AssistantPanel', () => {
       expect(target()).toHaveFocus();
     });
 
+    it('goes to a button that was clicked without getting the focus, as in Safari', async () => {
+      render(
+        <QueryClientProvider client={new QueryClient()}>
+          <PageHarness />
+        </QueryClientProvider>
+      );
+      act(() => screen.getByRole('main').focus());
+      const opener = screen.getByRole('button', { name: 'page opener' });
+      fireEvent.click(opener);
+      await waitFor(() => expect(screen.getByRole('textbox', { name: 'Ask a question…' })).toHaveFocus());
+
+      await userEvent.tab();
+
+      expect(opener).toHaveFocus();
+    });
+
     it('goes to the page backwards from the first control', async () => {
       await openFrom('header opener');
       screen.getByRole('button', { name: 'Close' }).focus();
@@ -618,6 +634,16 @@ describe('AssistantPanel', () => {
       expect(screen.getByRole('main')).toHaveFocus();
     });
 
+    it('keeps the panel open on Escape while an answer runs and nothing has the focus', async () => {
+      chat = makeChat({ messages: [answered[0]], isPending: true });
+      const textbox = await openFrom('header opener');
+      act(() => textbox.blur());
+
+      await userEvent.keyboard('{Escape}');
+
+      expect(screen.getByRole('dialog')).toBeInTheDocument();
+    });
+
     it('stays in the panel on a phone', async () => {
       mockIsDesktop = false;
       const textbox = await openFrom('page opener');
@@ -626,6 +652,18 @@ describe('AssistantPanel', () => {
 
       expect(screen.getByRole('dialog')).toContainElement(document.activeElement as HTMLElement);
       expect(textbox).not.toHaveFocus();
+    });
+
+    it('goes round in the panel on a phone with Option held', async () => {
+      mockIsDesktop = false;
+      const textbox = await openFrom('page opener');
+      const close = screen.getByRole('button', { name: 'Close' });
+
+      fireEvent.keyDown(textbox, { key: 'Tab', altKey: true });
+      expect(close).toHaveFocus();
+      fireEvent.keyDown(close, { key: 'Tab', altKey: true, shiftKey: true });
+
+      expect(textbox).toHaveFocus();
     });
   });
 
