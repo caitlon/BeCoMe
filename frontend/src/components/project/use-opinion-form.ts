@@ -14,6 +14,7 @@ const POSITION_MAX_LENGTH = 255;
 
 export const ESTIMATE_FIELDS = ["lower", "peak", "upper"] as const;
 export type EstimateField = (typeof ESTIMATE_FIELDS)[number];
+const FIELDS = ["position", ...ESTIMATE_FIELDS] as const;
 
 const FAULT_TEXTS: Record<NumberFault, string> = {
   empty: "create.validation.numberRequired",
@@ -121,12 +122,17 @@ export function useOpinionForm(
 
   // The same text may be a number in one language and not in the other.
   const judgedBy = useRef(read);
+  const hasScale = project !== null;
   useEffect(() => {
     if (judgedBy.current === read) return;
     judgedBy.current = read;
-    const stale = ESTIMATE_FIELDS.filter((name) => getFieldState(name).error || getValues(name));
+    // Every number is off the scale of a project that has not come yet.
+    if (!hasScale) return;
+    const stale = FIELDS.filter(
+      (name) => getFieldState(name).error || (name !== "position" && getValues(name)),
+    );
     if (stale.length) void trigger(stale);
-  }, [read, trigger, getFieldState, getValues]);
+  }, [read, hasScale, trigger, getFieldState, getValues]);
 
   return form;
 }

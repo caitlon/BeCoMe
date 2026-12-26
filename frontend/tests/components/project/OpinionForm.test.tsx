@@ -20,6 +20,7 @@ function Harness({
   onSubmit = vi.fn(),
   onDelete = vi.fn(),
   scaleMin = 0,
+  isLoading = false,
 }: {
   /** A new one mounts the form anew, as the layout and the tabs of the page do. */
   formKey?: string;
@@ -28,10 +29,15 @@ function Harness({
   onSubmit?: (values: OpinionFormOutput) => Promise<void>;
   onDelete?: () => void;
   scaleMin?: number;
+  /** The page holds the state of the form before the project has come. */
+  isLoading?: boolean;
 }) {
-  const project = createProjectWithRole({ scale_min: scaleMin, scale_max: 100, scale_unit: '%' });
+  const project = isLoading
+    ? null
+    : createProjectWithRole({ scale_min: scaleMin, scale_max: 100, scale_unit: '%' });
   const form = useOpinionForm(project, myOpinion);
   const refusal = useRefusal(() => null);
+  if (!project) return null;
 
   return (
     <OpinionForm
@@ -670,6 +676,32 @@ describe('OpinionForm - A switch of the language', () => {
     await switchTo('cs');
 
     await waitFor(() => expect(lower).toHaveAccessibleDescription(/^Zadejte číslo /));
+  });
+
+  it('says a standing message of the position in the new language', async () => {
+    const user = userEvent.setup();
+    render(<Harness />);
+    const position = screen.getByLabelText('Position');
+    await user.click(position);
+    await user.tab();
+    await screen.findByText('Enter your position to save');
+
+    await switchTo('cs');
+
+    await waitFor(() => expect(position).toHaveAccessibleDescription('Vyplňte pozici pro uložení'));
+  });
+
+  it('judges nothing before the project and its scale have come', async () => {
+    const opinion = existingOpinion();
+    const { rerender } = render(<Harness myOpinion={opinion} isLoading />);
+
+    await switchTo('cs');
+    rerender(<Harness myOpinion={opinion} />);
+    await act(() => new Promise<void>((resolve) => setTimeout(resolve)));
+
+    for (const name of [/dolní/i, /vrchol/i, /horní/i]) {
+      expect(screen.getByLabelText(name)).toHaveAttribute('aria-invalid', 'false');
+    }
   });
 
   it('judges nothing when the form appears', async () => {
