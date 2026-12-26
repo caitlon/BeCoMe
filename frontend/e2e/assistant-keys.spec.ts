@@ -234,7 +234,7 @@ test('the step of the assistant in the tour opens with its title in sight in a l
   }
 
   await expect(title).toBeVisible();
-  await expect.poll(async () => (await title.boundingBox())!.y + (await title.boundingBox())!.height).toBeLessThan(203);
+  await expect.poll(async () => (await title.boundingBox())!.y + (await title.boundingBox())!.height).toBeLessThan(190);
 });
 
 /** A window that gets narrow makes the panel anew, as a sheet with round corners on top: that one is waited for. */
