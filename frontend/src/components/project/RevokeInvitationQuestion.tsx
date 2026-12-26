@@ -34,6 +34,7 @@ export const RevokeInvitationQuestion = ({
       })}
       irreversible={false}
       confirmText={t("revokeInvitation.confirm")}
+      cancelText={t("revokeInvitation.keep")}
       loadingText={t("revokeInvitation.revoking")}
       removedText={t("toast.invitationRevoked")}
       failedText={t("toast.revokeInvitationFailed")}

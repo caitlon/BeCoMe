@@ -198,7 +198,8 @@
   "revokeInvitation": {
     "title": "Zrušit pozvánku?",
     "description": "Uživatel {{name}} se přes ni už nebude moci připojit k projektu. Můžete ho pozvat znovu.",
-    "confirm": "Ano, zrušit pozvánku",
+    "confirm": "Zrušit pozvánku",
+    "keep": "Ponechat pozvánku",
     "revoking": "Rušení..."
   },
   "removeMember": {

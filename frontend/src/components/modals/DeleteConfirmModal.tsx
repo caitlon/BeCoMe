@@ -23,6 +23,7 @@ export interface DeleteConfirmModalProps {
   readonly irreversible?: boolean;
   readonly onConfirm: () => Promise<void>;
   readonly confirmText?: string;
+  readonly cancelText?: string;
   readonly loadingText?: string;
   /** Gets the focus after success. Asked on confirm: the opener may leave with what was destroyed. */
   readonly focusAfter?: () => HTMLElement | null;
@@ -37,6 +38,7 @@ export function DeleteConfirmModal({
   irreversible = true,
   onConfirm,
   confirmText,
+  cancelText,
   loadingText,
   focusAfter,
 }: DeleteConfirmModalProps) {
@@ -44,6 +46,7 @@ export function DeleteConfirmModal({
   const descriptionId = useId();
   const consequencesId = useId();
   const hasDetails = details !== undefined && details.length > 0;
+  const hasConsequences = hasDetails || irreversible;
   const focusTarget = useRef<HTMLElement | null>(null);
   // Not onConfirm itself: the button would hand it the click event.
   const { isLoading, run: handleConfirm } = useSubmitOnce(() => {
@@ -64,7 +67,7 @@ export function DeleteConfirmModal({
         className="sm:max-w-md"
         onCloseAutoFocus={() => focusTarget.current?.focus()}
         // Both named: on its own Radix puts its description after the ids it is given.
-        aria-describedby={`${descriptionId} ${consequencesId}`}
+        aria-describedby={hasConsequences ? `${descriptionId} ${consequencesId}` : descriptionId}
       >
         <DialogHeader>
           <AlertDialogTitle className="flex items-center gap-2 text-destructive">
@@ -76,7 +79,7 @@ export function DeleteConfirmModal({
           </AlertDialogDescription>
         </DialogHeader>
 
-        {(hasDetails || irreversible) && (
+        {hasConsequences && (
           <div id={consequencesId} className="py-4">
             {hasDetails && (
               <div className="bg-muted p-4 rounded-lg mb-4">
@@ -100,7 +103,7 @@ export function DeleteConfirmModal({
         <div className="flex justify-end gap-3">
           <AlertDialogCancel asChild>
             <Button variant="outline" disabled={isLoading}>
-              {t("cancel")}
+              {cancelText || t("cancel")}
             </Button>
           </AlertDialogCancel>
           <SubmitButton

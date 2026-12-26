@@ -117,7 +117,7 @@ const press = async (user: User, button: HTMLElement) => {
 /** The two ways of answering a question with no. */
 const REFUSALS = [
   ['Escape', (user: User) => user.keyboard('{Escape}')],
-  ['Cancel', (user: User) => press(user, screen.getByRole('button', { name: /cancel/i }))],
+  ['Cancel', (user: User) => press(user, screen.getByRole('button', { name: /^(cancel|keep invitation)$/i }))],
 ] as const;
 
 const CANNOT_UNDO = 'This action cannot be undone.';
@@ -871,10 +871,10 @@ describe('ProjectDetail - Delete Opinion', () => {
   });
 
   const askToDelete = async (user: User) => {
-    render(<ProjectDetail />);
+    const { rerender } = render(<ProjectDetail />);
     const opener = await screen.findByRole('button', { name: 'Delete my opinion' });
     await press(user, opener);
-    return { opener, question: await screen.findByRole('alertdialog') };
+    return { opener, rerender, question: await screen.findByRole('alertdialog') };
   };
 
   it('asks before deleting anything', async () => {
@@ -898,6 +898,17 @@ describe('ProjectDetail - Delete Opinion', () => {
     await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
     await waitFor(() => expect(opener).toHaveFocus());
     expect(mockApi.deleteOpinion).not.toHaveBeenCalled();
+  });
+
+  it('keeps the question open when the layout changes under it', async () => {
+    const user = userEvent.setup();
+    const { rerender, question } = await askToDelete(user);
+
+    mediaState.isDesktop = false;
+    rerender(<ProjectDetail />);
+
+    expect(screen.getByRole('tab', { name: 'Opinions', hidden: true })).toBeInTheDocument();
+    expect(screen.getByRole('alertdialog')).toBe(question);
   });
 
   it('moves the focus to the heading of the card once confirmed', async () => {
