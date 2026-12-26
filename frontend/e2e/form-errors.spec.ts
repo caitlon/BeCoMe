@@ -234,7 +234,11 @@ test.describe('The registration', () => {
     await expect(page.getByText("This form can't be sent yet. Check the 5 fields marked above.")).toBeVisible();
     await expect(page.getByRole('alert')).toHaveCount(0);
 
-    await page.keyboard.type('ada@example.com');
+    // The requirements of an address are read with its field while they are on the page.
+    await page.keyboard.type('ada@');
+    await expect(email(page)).toHaveAccessibleDescription(/^Invalid email address .*A domain \(e\.g\., gmail\.com\) not met/);
+    await page.keyboard.type('example.com');
+    await expect(email(page)).toHaveAccessibleDescription('');
     await tabAndType(page, password(page), TEST_PASSWORD);
     await tabAndType(page, page.getByLabel('Confirm Password'), TEST_PASSWORD);
     await tabAndType(page, page.getByLabel('First Name'), 'Ada');

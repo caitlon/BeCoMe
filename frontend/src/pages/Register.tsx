@@ -1,5 +1,5 @@
 import "@/i18n/english/auth";
-import { useMemo, useRef, useState } from "react";
+import { useId, useMemo, useRef, useState } from "react";
 import { Link } from "react-router";
 import { useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -125,6 +125,9 @@ const Register = () => {
   const email = useWatch({ control, name: "email", defaultValue: "" });
   const password = useWatch({ control, name: "password", defaultValue: "" });
   const emailRequirements = getEmailRequirements(email, t);
+  // Gone once every requirement is met, and the field must then not name it.
+  const emailChecklistId = useId();
+  const emailChecklistShown = !!email && !emailRequirements.every((req) => req.met);
   const passwordChecklist = usePasswordChecklist(password, t);
 
   const { isLoading, run: onSubmit } = useSubmitOnce(async (data: RegisterFormData) => {
@@ -188,13 +191,15 @@ const Register = () => {
             // Not `visibleEmailError`: every required field here says on being left that
             // it is missing.
             error={errors.email}
+            aria-describedby={emailChecklistShown ? emailChecklistId : undefined}
             required
             {...register("email")}
           />
           <ValidationChecklist
+            id={emailChecklistId}
             title={t("emailRequirements.title")}
             requirements={emailRequirements}
-            show={!!email}
+            show={emailChecklistShown}
           />
         </div>
 

@@ -152,6 +152,38 @@ describe('Register', () => {
     expect(item).toHaveTextContent(`A domain (e.g., gmail.com) ${state}`);
   });
 
+  it('names the e-mail requirements from the field only while they are on the page', async () => {
+    const user = userEvent.setup();
+    render(<Register />);
+
+    const input = getEmailInput();
+    expect(input).not.toHaveAttribute('aria-describedby');
+
+    await user.type(input, 'ada@');
+
+    const checklist = document.getElementById(input.getAttribute('aria-describedby') ?? '');
+    expect(checklist).toHaveTextContent('An @ symbol met');
+    expect(checklist).toHaveTextContent('A domain (e.g., gmail.com) not met');
+
+    await user.type(input, 'example.com');
+
+    expect(input).not.toHaveAttribute('aria-describedby');
+  });
+
+  it('names the error of the address before its requirements', async () => {
+    const user = userEvent.setup();
+    render(<Register />);
+
+    await user.type(getEmailInput(), 'ada');
+    await user.tab();
+    await screen.findByText('Invalid email address');
+
+    const [error, checklist, ...rest] = getEmailInput().getAttribute('aria-describedby')!.split(' ');
+    expect(document.getElementById(error)).toHaveTextContent('Invalid email address');
+    expect(document.getElementById(checklist)).toHaveTextContent('An @ symbol not met');
+    expect(rest).toEqual([]);
+  });
+
   it('shows password requirements checklist when password entered', async () => {
     const user = userEvent.setup();
     render(<Register />);
@@ -266,6 +298,17 @@ describe('Register', () => {
     await user.type(getPasswordInput(), '{Backspace}{Backspace}');
     await waitFor(() => expect(mismatch).not.toBeInTheDocument());
     expect(screen.queryByText(/can't be sent yet/)).not.toBeInTheDocument();
+  });
+
+  it('leaves an untouched confirmation alone when the password is left', async () => {
+    const user = userEvent.setup();
+    render(<Register />);
+
+    await user.type(getPasswordInput(), 'Password');
+    await user.tab();
+
+    await waitFor(() => expect(getPasswordInput()).toHaveAttribute('aria-invalid', 'true'));
+    expect(getConfirmPasswordInput()).toHaveAttribute('aria-invalid', 'false');
   });
 
   it('validates first name format', async () => {
