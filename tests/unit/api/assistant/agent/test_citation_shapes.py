@@ -12,7 +12,7 @@ from pathlib import Path
 
 import pytest
 
-from api.assistant.agent.checks import check_citations, cited_numbers, unknown_citations
+from api.assistant.agent.checks import cited_numbers, unknown_citations
 
 _FIXTURE = Path(__file__).resolve().parents[4] / "shared" / "assistant_citation_shapes.json"
 _SHAPES = json.loads(_FIXTURE.read_text(encoding="utf-8"))["shapes"]
@@ -45,12 +45,10 @@ class TestCitationShapes:
         """
         GIVEN an answer of the shared file and its sources
         WHEN the brackets that name no source are read
-        THEN they are those the shape says, as written, and the citation check passes exactly
-             when there is none
+        THEN they are those the shape says, as written
         """
         sources = set(shape["sources"])
 
         unknown = unknown_citations(shape["markdown"], sources)
 
         assert unknown == shape.get("unknown", [])
-        assert check_citations(shape["markdown"], sources) is (unknown == [])

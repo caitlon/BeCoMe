@@ -474,14 +474,21 @@ def _citation_spans(text: str) -> list[tuple[int, int, set[int]]]:
 def unknown_citations(answer: str, valid_numbers: set[int]) -> list[str]:
     """List the citations of an answer that name a source which was not given.
 
+    A citation is a bracket group such as ``[1]``, ``[1, 2]``, ``[1-3]``, ``[Source 1]``, ``[doc1]``
+    or the full-width ``\u30101\u3011``. A range that counts up names every number in it, and a
+    markdown link ``[1](https://...)`` counts as the citation ``[1]``. A bracket with a decimal
+    point or with a word that is not in ``_LABEL_WORDS`` is ordinary text (``[11.54, 14.19]``,
+    ``[lower 6, upper 11]``).
+    What the reading misses is in ``docs/assistant.md``: a fuzzy number written ``[6, 8, 11]`` is
+    read as a citation, and the full-width form with a dagger is not.
+
     The chat panel draws a marker only for a plain ``[n]``, so a warning about the citations
     names the brackets it means, such as ``[1, 9]``, ``[Source 9]`` or a ``[9]`` written in code.
 
     :param answer: The model's final answer text.
     :param valid_numbers: The source numbers handed out this turn, one-based.
-    :return: Each citation, read as :func:`check_citations` reads it, that names at least one
-        number not in ``valid_numbers``: as written in the answer, in order of appearance, each
-        spelling once. It is empty exactly when :func:`check_citations` passes.
+    :return: Each citation that names at least one number not in ``valid_numbers``: as written in
+        the answer, in order of appearance, each spelling once. A citation of ``0`` is always one.
     """
     return list(
         dict.fromkeys(
@@ -492,34 +499,8 @@ def unknown_citations(answer: str, valid_numbers: set[int]) -> list[str]:
     )
 
 
-def check_citations(answer: str, valid_numbers: set[int]) -> bool:
-    """Check that every citation in the answer names a source that was given.
-
-    A citation is a bracket group such as ``[1]``, ``[1, 2]``, ``[1-3]``,
-    ``[Source 1]``, ``[doc1]`` or the full-width ``\u30101\u3011``; a range names every
-    number in it, and a markdown link ``[1](https://...)`` counts as the citation
-    ``[1]``. A bracket holding a decimal, such as ``[11.54, 14.19]``, is not a citation.
-    Every number in a bracket may carry its own label (``[Source 1, Source 2]``), but
-    the label must be one of a fixed set of source words (source, doc, ref, reference,
-    excerpt, passage and their Czech and Russian counterparts, in any case): any other
-    word makes the bracket ordinary text, as in ``[lower 6, upper 11]``.
-    Known limits: a square-bracketed group of bare integers is read as a citation, so a
-    fuzzy number written ``[6, 8, 11]`` is misread; and the full-width form with a
-    dagger, a number followed by a dagger and a word inside full-width brackets, as some
-    models write it, is not read.
-    The chat panel shows the 1 of ``[1](https://...)`` bare, so :func:`find_ungrounded_numbers`
-    checks it as a number as well.
-
-    :param answer: The model's final answer text.
-    :param valid_numbers: The source numbers handed out this turn, one-based.
-    :return: True when every cited number is in ``valid_numbers``; an answer with no
-        citation passes, and a citation of ``0`` never does.
-    """
-    return cited_numbers(answer) <= valid_numbers
-
-
 def cited_numbers(answer: str) -> set[int]:
-    """List the source numbers an answer cites, read as :func:`check_citations` reads them.
+    """List the source numbers an answer cites, read as :func:`unknown_citations` reads them.
 
     :param answer: The model's final answer text.
     :return: Every number named by a citation in the answer, ranges expanded.
@@ -640,7 +621,7 @@ def _read_fraction(text: str) -> list[list[Decimal]]:
 
 # The forms of a number, tried in this order at each position (the first that matches
 # wins): the pattern of each, and the function that reads what it matched. ``\d`` takes the digits of
-# every script, full-width ones included, because the patterns also need the letters of every script.
+# every script: a full-width digit is a number like an ASCII one.
 _NUMBER_FORMS: dict[str, tuple[str, Callable[[str], list[list[Decimal]]]]] = {
     "fraction": (
         rf"(?:{_GROUPS_START}\d{{1,3}}(?:{_SPACE}\d{{3}})+|\d+)[{_FRACTIONS}](?!\d)",
@@ -1631,7 +1612,7 @@ def _take_out_marks(
 def strip_citations(text: str) -> str:
     """Remove citation-like brackets from a text, and the target of a link after one.
 
-    The brackets are those :func:`check_citations` reads. A bracket that is not a
+    The brackets are those :func:`unknown_citations` reads. A bracket that is not a
     citation, such as ``[11.54, 14.19]``, stays. The chat service uses this on earlier answers in
     the history, whose ``[n]`` numbers mean nothing in a new turn.
 
@@ -1794,7 +1775,7 @@ def remove_citations(
     ``[[1]2]`` goes whole. Each goes with the blanks before it and a link target right after it, so
     that ``The midpoint [1].`` reads ``The midpoint.``; one that opens a line keeps the indent
     before it and takes the blanks after it. Unlike :func:`strip_citations`, which leaves a space,
-    this returns text meant to be shown, and the result has none of them left.
+    this returns text meant to be shown.
 
     :param text: The text to clean.
     :param source_numbers: The source numbers handed out this turn, one-based.
@@ -2400,8 +2381,8 @@ def _copy_prefixes(fields: Iterable[str], units: Collection[str]) -> set[str]:
 def _copy_pattern(prefixes: list[str], units: Collection[str]) -> re.Pattern[str]:
     """Build the pattern that finds copies, the longest of the given prefixes first.
 
-    The names are text of a user, so each is escaped: the pattern holds literals only, and matching
-    stays linear in the text.
+    The names are text of a user, so they go in as literals only, and matching stays linear in the
+    text.
 
     :param prefixes: Reduced fields, longest first (see :func:`_copy_prefixes`).
     :param units: Those of them that are scale units, which may follow a number.
