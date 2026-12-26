@@ -49,7 +49,7 @@ export function AssistantPrivacyCard() {
   return (
     <Card>
       <CardHeader>
-        <CardTitle>{t("privacy.title")}</CardTitle>
+        <CardTitle as="h2">{t("privacy.title")}</CardTitle>
       </CardHeader>
       <CardContent>
         <div className="flex items-start gap-2">

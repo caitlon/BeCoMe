@@ -8,9 +8,10 @@ import { LocalizedCaseStudy } from "@/hooks/useLocalizedCaseStudies";
 interface CaseStudyCardProps {
   readonly study: LocalizedCaseStudy;
   readonly showScale?: boolean;
+  readonly as?: "h2" | "h3";
 }
 
-export function CaseStudyCard({ study, showScale = false }: CaseStudyCardProps) {
+export function CaseStudyCard({ study, showScale = false, as: Title = "h3" }: CaseStudyCardProps) {
   const { t } = useTranslation("caseStudies");
   const IconComponent = study.icon;
 
@@ -23,9 +24,9 @@ export function CaseStudyCard({ study, showScale = false }: CaseStudyCardProps) 
               <IconComponent className="icon-md text-muted-foreground group-hover:text-primary transition-colors" aria-hidden="true" />
             </div>
             <div>
-              <h3 className="font-display font-medium text-lg mb-1 group-hover:text-primary transition-colors">
+              <Title className="font-display font-medium text-lg mb-1 group-hover:text-primary transition-colors">
                 {study.title}
-              </h3>
+              </Title>
               <p className="text-sm text-muted-foreground mb-3">
                 {study.description}
               </p>

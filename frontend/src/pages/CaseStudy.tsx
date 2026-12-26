@@ -102,7 +102,7 @@ const CaseStudy = () => {
               <motion.div {...fadeInUpAfter(0.1)}>
                 <Card>
                   <CardHeader>
-                    <CardTitle className="flex items-center gap-2 text-lg">
+                    <CardTitle as="h2" className="flex items-center gap-2 text-lg">
                       <Target className="icon-md" />
                       {t("common.question")}
                     </CardTitle>
@@ -125,7 +125,7 @@ const CaseStudy = () => {
               <motion.div {...fadeInUpAfter(0.2)}>
                 <Card>
                   <CardHeader>
-                    <CardTitle className="flex items-center gap-2 text-lg">
+                    <CardTitle as="h2" className="flex items-center gap-2 text-lg">
                       <Info className="icon-md" />
                       {t("common.context")}
                     </CardTitle>
@@ -148,7 +148,7 @@ const CaseStudy = () => {
               <motion.div {...fadeInUpAfter(0.3)}>
                 <Card>
                   <CardHeader>
-                    <CardTitle className="flex items-center gap-2 text-lg">
+                    <CardTitle as="h2" className="flex items-center gap-2 text-lg">
                       <Users className="icon-md" />
                       {t("common.expertOpinions")}
                     </CardTitle>
@@ -215,7 +215,7 @@ const CaseStudy = () => {
               >
                 <Card className="bg-inverse text-inverse-foreground">
                   <CardHeader>
-                    <CardTitle className="flex items-center gap-2 text-lg">
+                    <CardTitle as="h2" className="flex items-center gap-2 text-lg">
                       <BarChart3 className="icon-md" />
                       {t("common.results")}
                     </CardTitle>
@@ -251,7 +251,7 @@ const CaseStudy = () => {
 
                 <Card className="mt-6">
                   <CardHeader>
-                    <CardTitle className="text-lg">
+                    <CardTitle as="h2" className="text-lg">
                       {t("common.interpretation")}
                     </CardTitle>
                   </CardHeader>
@@ -266,7 +266,7 @@ const CaseStudy = () => {
                 {caseStudy.dataType === "interval" && (
                   <Card className="mt-6">
                     <CardHeader>
-                      <CardTitle className="text-lg">
+                      <CardTitle as="h2" className="text-lg">
                         {t("common.opinionDistribution")}
                       </CardTitle>
                     </CardHeader>

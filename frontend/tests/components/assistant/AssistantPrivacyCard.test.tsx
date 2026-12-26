@@ -71,6 +71,12 @@ describe('AssistantPrivacyCard', () => {
     expect(checkbox).toHaveAccessibleDescription(/does not show your opinions/);
   });
 
+  it('titles the card with a heading of level 2', () => {
+    renderCard(createUser());
+
+    expect(screen.getByRole('heading', { level: 2, name: 'Assistant Privacy' })).toBeInTheDocument();
+  });
+
   it('shows the control checked for a user who already objects', () => {
     renderCard(createUser({ assistant_objection: true }));
 
