@@ -561,11 +561,10 @@ class TestAStreamThatStalls:
             sources=SourceRegistry(),
             tool_outputs=[],
             current_project_id=None,
-            locale="en",
         )
 
         with (
-            captured_log_records("api.assistant.agent.service") as records,
+            captured_log_records("api.assistant.upstream") as records,
             pytest.raises(AssistantUnavailableError),
         ):
             async with asyncio.timeout(5):
@@ -581,6 +580,7 @@ _EMBEDDING_BODIES = {
     "html": _HTML,
     "error object": httpx.Response(200, json={"error": {"message": "boom"}}),
     "no data": httpx.Response(200, json={"object": "list"}),
+    "empty data": httpx.Response(200, json={"data": []}),
     "not json": httpx.Response(200, content=b"not json"),
 }
 
@@ -681,7 +681,6 @@ class TestMalformedRepliesAreAnOutage:
             sources=SourceRegistry(),
             tool_outputs=[],
             current_project_id=None,
-            locale="en",
         )
         settings = Settings(
             secret_key="test-secret-key",  # pragma: allowlist secret
@@ -692,7 +691,7 @@ class TestMalformedRepliesAreAnOutage:
         )
 
         with (
-            captured_log_records("api.assistant.agent.service") as records,
+            captured_log_records("api.assistant.upstream") as records,
             pytest.raises(AssistantUnavailableError),
         ):
             await service.answer(AssistantChatRequest(message="hi", history=[]), ctx)

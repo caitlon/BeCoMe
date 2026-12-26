@@ -51,7 +51,7 @@ from api.assistant.rate_limit import (
     get_assistant_global_throttle,
     get_assistant_throttle,
 )
-from api.assistant.upstream import UNAVAILABLE_ERRORS, role_of
+from api.assistant.upstream import UNAVAILABLE_ERRORS, unavailable_error
 from api.config import Settings, get_settings
 from api.current_user import AccessToken, CurrentUser
 from api.exceptions import ValidationError
@@ -80,9 +80,8 @@ def _outage_as_unavailable(settings: Settings) -> Iterator[None]:
     by a dependency, before the service runs, and opening its store is the one place a
     dependency reaches a backend: the model clients are built without touching the network,
     and a model server that is down is met at generation time, inside the service. The
-    record is the service's own: the event, the mode, the exception's class name and the
-    role of the server that failed (the document index unless the error was tagged at
-    another source), never its text. An error outside
+    record is the one :func:`~api.assistant.upstream.unavailable_error` writes, with the
+    document index as the role unless the error was tagged at another source. An error outside
     :data:`~api.assistant.upstream.UNAVAILABLE_ERRORS` is not touched. A failed build is not
     cached, so the next request tries again.
 
@@ -92,16 +91,7 @@ def _outage_as_unavailable(settings: Settings) -> Iterator[None]:
     try:
         yield
     except UNAVAILABLE_ERRORS as exc:
-        logger.warning(
-            "Assistant dependency unavailable",
-            extra={
-                "event": "assistant_dependency_unavailable",
-                "mode": settings.assistant_mode,
-                "reason": type(exc).__name__,
-                "role": role_of(exc, default="vector_db"),
-            },
-        )
-        raise AssistantUnavailableError("a server the assistant needs is unavailable") from None
+        raise unavailable_error(exc, settings.assistant_mode, "vector_db") from None
 
 
 @lru_cache
@@ -216,8 +206,9 @@ def _build_docs_retriever() -> tuple[DocsRetriever, PGEngine]:
 class TurnSlots:
     """Count the turns a process is answering, in all and per user, without ever waiting.
 
-    The routes call it from the event loop, so the lock is not needed there; it is kept as
-    cheap safety in case a worker thread ever calls it.
+    :meth:`acquire` and :meth:`release` run on the event loop only, from the async dependency
+    :func:`hold_turn_slot`, and hold no ``await``, so they need no lock; a caller in a worker
+    thread would need one.
 
     :param max_total: The most turns the process answers at once.
     :param max_per_user: The most turns one user has running at once.
@@ -230,8 +221,6 @@ class TurnSlots:
         self.max_total = max_total
         self.max_per_user = max_per_user
         self.holders: dict[UUID, int] = {}
-        self._total = 0
-        self._lock = threading.Lock()
 
     def acquire(self, user_id: UUID) -> Literal["process", "user"] | None:
         """Take a slot for this user if both limits leave room.
@@ -240,14 +229,12 @@ class TurnSlots:
         :return: ``None`` when the slot was taken, else the limit that refused it: the
             process-wide one is named first when both are reached.
         """
-        with self._lock:
-            if self._total >= self.max_total:
-                return "process"
-            if self.holders.get(user_id, 0) >= self.max_per_user:
-                return "user"
-            self._total += 1
-            self.holders[user_id] = self.holders.get(user_id, 0) + 1
-            return None
+        if sum(self.holders.values()) >= self.max_total:
+            return "process"
+        if self.holders.get(user_id, 0) >= self.max_per_user:
+            return "user"
+        self.holders[user_id] = self.holders.get(user_id, 0) + 1
+        return None
 
     def release(self, user_id: UUID) -> None:
         """Give back a slot this user took with :meth:`acquire`.
@@ -256,15 +243,13 @@ class TurnSlots:
 
         :param user_id: The user whose turn is done.
         """
-        with self._lock:
-            held = self.holders.get(user_id)
-            if held is None:
-                return
-            self._total -= 1
-            if held == 1:
-                del self.holders[user_id]
-            else:
-                self.holders[user_id] = held - 1
+        held = self.holders.get(user_id)
+        if held is None:
+            return
+        if held == 1:
+            del self.holders[user_id]
+        else:
+            self.holders[user_id] = held - 1
 
 
 @lru_cache
@@ -446,38 +431,21 @@ async def enforce_message_limit(
 ) -> CountedRequest:
     """Spend one message of the caller's hourly budget and of the global ceiling.
 
-    The order of the checks on a chat turn, which both routes share and which this docstring
-    states in full: the per-address limit per minute (:func:`limit_per_address`), the per-address
-    hourly cap (:func:`charge_address_turn`), the turn slot (:func:`hold_turn_slot`), the request
-    check and the retriever, then this budget, and only after it the API client and every model.
-    A request refused by an earlier step spends no message. The first three are route
-    dependencies; the rest are resolved through :func:`open_chat_turn`, which the endpoint takes
-    after them. The address cap takes its charge first, so every refusal after it gives that
-    charge back, this function's own included (see :func:`charge_address_turn`). A turn that
-    fails while the service prepares it, before the answer model is first called, gives all
-    three charges back (see :func:`open_chat_turn`); a turn that fails in the answer model call
-    or after it, or whose client goes away, keeps them.
+    Both chat routes check in this order: the per-address limit per minute
+    (:func:`limit_per_address`), the per-address hourly cap (:func:`charge_address_turn`), the
+    turn slot (:func:`hold_turn_slot`), the request check and the retriever, then this budget,
+    and only then the API client and every model. The first three are route dependencies; the
+    rest are resolved through :func:`open_chat_turn`, which the endpoint takes after them.
+    "Limits" in ``api/assistant/README.md`` says what each step refuses and gives back.
 
-    The checked request and the retriever are parameters here, which FastAPI resolves before
-    this body runs: a message that is too long or a body the schema rejects (``422``), and a
-    retriever that cannot be built because the vector database is down or not configured
-    (``503``), are refused before any message is spent. The retriever is not used here, and
+    The checked request and the retriever are parameters, so FastAPI resolves them before this
+    body runs and their refusals spend no message. The retriever is not used here, and
     :func:`open_chat_turn` reuses the same one, as FastAPI resolves each dependency once per
     request. The request is returned with the two charges, and it reaches
     :func:`open_chat_turn` only through this function: the body is declared once in the
     dependency tree, because FastAPI reports a body error once for every dependency that
     declares it, and a second path to the body would answer ``422`` with every error twice.
-
-    The trade-off is deliberate. The retriever is process-cached, so once it is built a request
-    pays nothing for it. A failed build is not cached, so on a process whose vector database is
-    down, a caller over budget drives one build attempt per request, bounded by the per-address
-    limits and the turn slots, and gets ``503`` where ``429`` came before. The user's own budget
-    comes before the ceiling, so an account with a spent budget cannot drain the shared one.
-    A message the ceiling refuses is given back: the user's charge is refunded before the refusal
-    is raised, so a ceiling the user did not reach does not spend the user's own budget. The same
-    holds when the ceiling's store cannot be reached: the turn is refused as unavailable.
-    ``charge`` is synchronous and may talk to Redis, so it runs in a worker thread, as do
-    ``retry_after``, the refund and the ceiling's calls, which are asked only after a refusal.
+    The throttle calls are synchronous and may talk to Redis, so each runs in a worker thread.
 
     :param current_user: The authenticated caller.
     :param throttle: The per-user hourly message cap.
@@ -560,20 +528,12 @@ async def charge_address_turn(
 ) -> AsyncIterator[AddressCharge]:
     """Spend one message of the client address's hourly cap, or refuse at once.
 
-    A route dependency listed after :func:`limit_per_address` and before :func:`hold_turn_slot`
-    on both chat routes, so a turn the cap refuses takes no turn slot and spends no message of
-    the user's budget or the ceiling; the order of all the checks is in
-    :func:`enforce_message_limit`. The cap is one counter per address, shared by ``/chat`` and
-    ``/chat/stream``, under :func:`~api.assistant.rate_limit.address_key` (a keyed hash, an IPv6
-    address cut to its /64). It is taken before the caller is authenticated, so a request that
-    fails after it gives its charge back, and only a turn that is charged and prepared stays
-    counted. That covers a bad token, a full turn slot, a body or retriever failure and a
-    refusal by the user's budget or the ceiling, which reach this dependency as an exception
-    thrown in at its ``yield``. Once :func:`open_chat_turn` has begun it owns the refund, and the
-    charge follows the user's and the ceiling's: given back when the turn fails before it is
-    prepared, kept after that. A refund that itself fails is logged (``assistant_refund_failed``)
-    and never replaces the error. The refusal writes no record: the handler of
-    :class:`AssistantRateLimitedError` writes the one.
+    A route dependency listed between :func:`limit_per_address` and :func:`hold_turn_slot` on
+    both chat routes. It runs before the caller is authenticated, so every later refusal or
+    failure, which reaches it as an exception thrown in at its ``yield``, gives the charge back,
+    until :func:`open_chat_turn` takes the refund over (:attr:`AddressCharge.taken_over`).
+    The refusal writes no record here: the handler of :class:`AssistantRateLimitedError` writes
+    the one.
 
     :param request: The incoming request, whose address the cap is keyed by.
     :param throttle: The per-address hourly cap.
@@ -659,8 +619,8 @@ class PreparedTurn:
     """The parsed request and the context built for it.
 
     :ivar request: The validated chat request.
-    :ivar context: The per-turn context, whose ``current_project_id`` and ``locale`` come
-        from that same request.
+    :ivar context: The per-turn context, whose ``current_project_id`` comes from that same
+        request.
     """
 
     request: AssistantChatRequest
@@ -692,42 +652,28 @@ async def open_chat_turn(
 ) -> AsyncIterator[PreparedTurn]:
     """Build the API client and the context for one chat turn, and close the client after.
 
-    The request arrives through :func:`enforce_message_limit`, the only path to the body, so the
-    body is validated once and the hourly budget is spent before this function runs; the order
-    of the checks is stated there. The route and the context share that one request. The client
-    is never cached: it carries this caller's own access token. It is closed when the response
-    is done, whether the turn answered or failed. The retriever comes in through ``Depends``, so
-    ``app.dependency_overrides`` can replace it; it is the one already resolved for the budget
-    check.
+    The request arrives through :func:`enforce_message_limit`, so the hourly budget is spent
+    before this function runs. The client is closed when the response is done, whether the turn
+    answered or failed. The retriever comes in through ``Depends``, so
+    ``app.dependency_overrides`` can replace it.
 
     A turn that raises before :meth:`~api.assistant.agent.service.AssistantService.prepare` has
-    finished gives back the three messages it spent, the caller's, the ceiling's and the
-    address's, and re-raises:
-    a project the caller cannot see, a retrieval error (the retriever's translation of the
-    query is retrieval, not the answer model), a timeout or any other error while the turn
-    is prepared. Once preparation has finished the messages stay spent, whatever happens next:
-    an error of the answer model, which in the ``agent`` mode is also where an unknown project
-    shows up, and a client that goes away, which ends the turn without an exception. Only an
-    ``Exception`` triggers the refund, so a cancellation does not. A refund that itself fails
-    is logged (``assistant_refund_failed``) and never replaces the turn's own error, and the
-    other refunds still run. Once the client and the context are built, this function owns the
-    address's charge (``address.taken_over``), so :func:`charge_address_turn` leaves it alone;
-    an error while building them leaves the charge to that dependency, which gives it back.
+    finished gives back the three messages it spent (the retriever's translation of the query is
+    retrieval, not the answer model), and re-raises. Only an ``Exception`` triggers the refund,
+    so a cancellation does not. Once the client and the context are built, this function owns
+    the address's charge (``address.taken_over``), so :func:`charge_address_turn` leaves it
+    alone; an error while building them leaves the charge to that dependency.
 
-    An exception the app has no handler for, raised after this function yields (the turn's checks
-    have passed) and before the response starts, leaves here as
-    :class:`~api.assistant.errors.AssistantTurnFailedError`. It carries the exception's type and
-    where it was raised and none of its text, so that no log record or error report holds what
-    the user or the model wrote. It does not reach an exception raised in a dependency resolved
-    before this one. One raised after a stream's response has started, which Starlette can no
-    longer answer, reaches it too, and the message of the error then carries the type and place
-    into the traceback and the error report.
+    An exception the app has no handler for leaves here as
+    :class:`~api.assistant.errors.AssistantTurnFailedError`, with its type and place and none of
+    its text, so that no log record or error report holds what the user or the model wrote.
 
     :param request: The incoming request, for its application and the caller's address.
     :param counted: The checked chat request and the two charges that paid for it.
     :param access_token: The caller's own access token, the one the authentication
         dependency checked.
-    :param retriever: The documentation retriever for this turn.
+    :param retriever: The documentation retriever for this turn, the one the budget check
+        already resolved.
     :param throttle: The per-user hourly message cap, which took the caller's charge.
     :param global_throttle: The hourly ceiling on all users together, which took the other.
     :param address: The charge of the per-address hourly cap, which this function now owns.
@@ -743,7 +689,6 @@ async def open_chat_turn(
         sources=SourceRegistry(),
         tool_outputs=[],
         current_project_id=None if data.project_id is None else str(data.project_id),
-        locale=data.locale,
     )
     address.taken_over = True
     try:

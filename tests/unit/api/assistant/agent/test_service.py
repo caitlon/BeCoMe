@@ -87,6 +87,7 @@ EXCERPTS = "<docs>\n[1] Method - Step 3\nThe compromise is the midpoint.\n</docs
 EARLIER_WRAPPER_CHARS = len("<earlier_answer>\n") + len("\n</earlier_answer>")
 _REQUEST = httpx.Request("GET", "http://localhost/x")
 SERVICE_LOGGER = "api.assistant.agent.service"
+OUTAGE_LOGGER = "api.assistant.upstream"
 
 
 def _settings(mode: str = "workflow", **overrides: Any) -> Settings:
@@ -122,7 +123,6 @@ def _ctx(
         sources=SourceRegistry(),
         tool_outputs=[],
         current_project_id=project_id,
-        locale="en",
     )
 
 
@@ -761,7 +761,7 @@ class TestFailures:
         model = _FailingModel(responses=[], error=error)
 
         with (
-            captured_log_records(SERVICE_LOGGER) as records,
+            captured_log_records(OUTAGE_LOGGER) as records,
             pytest.raises(AssistantUnavailableError) as raised,
         ):
             await AssistantService(_settings(mode), model).answer(_request(), _ctx())
@@ -788,7 +788,7 @@ class TestFailures:
         ctx.retriever.search.side_effect = error
 
         with (
-            captured_log_records(SERVICE_LOGGER) as records,
+            captured_log_records(OUTAGE_LOGGER) as records,
             pytest.raises(AssistantUnavailableError),
         ):
             await AssistantService(_settings(mode), model).answer(_request(), ctx)
@@ -819,7 +819,7 @@ class TestFailures:
         ctx.retriever.search.side_effect = error
 
         with (
-            captured_log_records(SERVICE_LOGGER) as records,
+            captured_log_records(OUTAGE_LOGGER) as records,
             pytest.raises(AssistantUnavailableError),
         ):
             await AssistantService(_settings(), _model(_say())).answer(_request(), ctx)
@@ -842,7 +842,7 @@ class TestFailures:
         )
 
         with (
-            captured_log_records(SERVICE_LOGGER) as records,
+            captured_log_records(OUTAGE_LOGGER) as records,
             pytest.raises(AssistantUnavailableError),
         ):
             await service.answer(_request(), _ctx())
@@ -1030,7 +1030,7 @@ class TestStream:
         turn = await service.prepare(_request(), _ctx())
         pieces: list[str] = []
         with (
-            captured_log_records(SERVICE_LOGGER) as records,
+            captured_log_records(OUTAGE_LOGGER) as records,
             pytest.raises(AssistantUnavailableError),
         ):
             async for item in service.stream(turn):
@@ -1077,7 +1077,7 @@ class TestStream:
         turn = await service.prepare(_request(), _ctx())
         pieces: list[str] = []
         with (
-            captured_log_records(SERVICE_LOGGER) as records,
+            captured_log_records(OUTAGE_LOGGER) as records,
             pytest.raises(AssistantUnavailableError) as raised,
         ):
             async for item in service.stream(turn):
@@ -1106,7 +1106,7 @@ class TestStream:
         turn = await service.prepare(_request(), _ctx())
         pieces: list[str] = []
         with (
-            captured_log_records(SERVICE_LOGGER) as records,
+            captured_log_records(OUTAGE_LOGGER) as records,
             pytest.raises(AssistantUnavailableError),
         ):
             async for item in service.stream(turn):

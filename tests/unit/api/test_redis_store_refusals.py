@@ -164,7 +164,7 @@ class TestSingleCommandRefusals:
         digest = assistant_rate_limit._digest(_USER_ID)
 
         # WHEN
-        throttle.refund(Charge(digest, allowed=True, in_store=True))
+        throttle.refund(Charge(digest, allowed=True))
 
         # THEN
         the_record(records(), "assistant_throttle_refund_unavailable")
@@ -203,7 +203,7 @@ class TestSingleCommandRefusals:
         digest = assistant_rate_limit._digest(_USER_ID)
 
         # WHEN
-        asyncio.run(deps._give_back(throttle, Charge(digest, allowed=True, in_store=True)))
+        asyncio.run(deps._give_back(throttle, Charge(digest, allowed=True)))
 
         # THEN
         events = [event_of(record) for record in records()]
