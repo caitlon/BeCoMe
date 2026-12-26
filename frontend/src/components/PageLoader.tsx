@@ -2,6 +2,7 @@ import { useRef } from "react";
 
 import { PageSpinner } from "@/components/PageSpinner";
 import { useFocusHandover } from "@/hooks/use-focus-handover";
+import { useTitleWait } from "@/hooks/useDocumentTitle";
 
 /**
  * The placeholder shown while a route or the session check loads. It is a
@@ -11,6 +12,7 @@ import { useFocusHandover } from "@/hooks/use-focus-handover";
 export function PageLoader() {
   const ref = useRef<HTMLElement>(null);
   useFocusHandover(ref);
+  useTitleWait(true);
 
   return (
     <main

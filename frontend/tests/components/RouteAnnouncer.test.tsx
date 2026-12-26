@@ -1,7 +1,10 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, act } from '@testing-library/react';
-import { MemoryRouter, useNavigate } from 'react-router';
+import { useState } from 'react';
+import { MemoryRouter, Route, Routes, useNavigate } from 'react-router';
 import { RouteAnnouncer } from '@/components/RouteAnnouncer';
+import { PageLoader } from '@/components/PageLoader';
+import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 
 // Shared navigate function, set by NavigateHelper inside MemoryRouter
 let navigateFn: (path: string) => void;
@@ -188,5 +191,109 @@ describe('RouteAnnouncer', () => {
 
     // Still shows old announcement, since no new one triggered
     expect(screen.getByRole('status')).toHaveTextContent('Projects - BeCoMe');
+  });
+
+  describe('when the page waits for the data of its title', () => {
+    let showPage: (title: string, ready: boolean) => void;
+
+    /** Stands after the announcer, as the pages do, so its effects run after the announcer's. */
+    function LoadingPage() {
+      const [page, setPage] = useState({ title: 'Loading...', ready: false });
+      showPage = (title, ready) => setPage({ title, ready });
+      useDocumentTitle(page.title, { ready: page.ready });
+      return null;
+    }
+
+    function PlainPage({ title }: { readonly title: string }) {
+      useDocumentTitle(title);
+      return null;
+    }
+
+    const renderPages = (initialPath: string) =>
+      render(
+        <MemoryRouter initialEntries={[initialPath]}>
+          <RouteAnnouncer />
+          <NavigateHelper />
+          <Routes>
+            <Route path="/projects" element={<PlainPage title="Projects" />} />
+            <Route path="/projects/1" element={<LoadingPage />} />
+            <Route path="/copy" element={<PlainPage title="Projects" />} />
+            <Route path="/guarded" element={<PageLoader />} />
+          </Routes>
+        </MemoryRouter>
+      );
+
+    const pass = (ms: number) => act(() => { vi.advanceTimersByTime(ms); });
+    // The first status of the document: the spinner of a placeholder is one too.
+    const announcer = () => screen.getAllByRole('status')[0];
+
+    it('says nothing until the title is known, however long that takes', () => {
+      renderPages('/projects');
+
+      act(() => { navigateFn('/projects/1'); });
+      pass(5000);
+      expect(announcer()).toBeEmptyDOMElement();
+
+      act(() => { showPage('Project: Budget', true); });
+      pass(150);
+      expect(announcer()).toHaveTextContent('Project: Budget - BeCoMe');
+    });
+
+    it('stays silent when an announced page loads again', () => {
+      renderPages('/projects');
+      act(() => { navigateFn('/projects/1'); });
+      act(() => { showPage('Project: Budget', true); });
+      pass(150);
+
+      act(() => { showPage('Project: Budget', false); });
+      act(() => { showPage('Project: New name', true); });
+      pass(150);
+
+      expect(announcer()).toHaveTextContent('Project: Budget - BeCoMe');
+    });
+
+    it('stays silent on a page opened by its address', () => {
+      renderPages('/projects/1');
+
+      act(() => { showPage('Project: Budget', true); });
+      pass(150);
+
+      expect(announcer()).toBeEmptyDOMElement();
+    });
+
+    it('announces the page a failed one returns to', () => {
+      renderPages('/projects');
+      act(() => { navigateFn('/projects/1'); });
+      pass(150);
+
+      act(() => { navigateFn('/projects'); });
+      pass(150);
+
+      expect(announcer()).toHaveTextContent('Projects - BeCoMe');
+    });
+
+    it('says nothing while a placeholder stands in for the page', () => {
+      renderPages('/projects');
+
+      act(() => { navigateFn('/guarded'); });
+      pass(5000);
+      expect(announcer()).toBeEmptyDOMElement();
+
+      act(() => { navigateFn('/copy'); });
+      pass(150);
+      expect(announcer()).toHaveTextContent('Projects - BeCoMe');
+    });
+
+    it('is emptied between two pages with one title, so that the second is heard', () => {
+      renderPages('/copy');
+      act(() => { navigateFn('/projects'); });
+      pass(150);
+      expect(announcer()).toHaveTextContent('Projects - BeCoMe');
+
+      act(() => { navigateFn('/copy'); });
+      expect(announcer()).toBeEmptyDOMElement();
+      pass(150);
+      expect(announcer()).toHaveTextContent('Projects - BeCoMe');
+    });
   });
 });

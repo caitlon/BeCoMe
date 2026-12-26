@@ -18,6 +18,7 @@ import i18n from '@/i18n';
 import { HttpError } from '@/lib/api';
 import { ForbiddenError, NetworkError, RateLimitError, ServerError } from '@/lib/errors';
 import { queryKeys } from '@/lib/queryKeys';
+import { useTitleReady } from '@/hooks/useDocumentTitle';
 import { STORAGE_PREFIX } from '@/components/assistant/history-storage';
 import { listenForProjectsLeft } from '@/components/assistant/project-left-broadcast';
 import { FakeBroadcastChannel } from '@tests/support/fake-broadcast-channel';
@@ -165,6 +166,33 @@ describe('ProjectDetail', () => {
       expect(screen.getByText('Test Project')).toBeInTheDocument();
       expect(screen.getByText('Test Description')).toBeInTheDocument();
     });
+  });
+
+  it.each([
+    ['en', 'Project: Test Project - BeCoMe', 'Page Not Found - BeCoMe'],
+    ['cs', 'Projekt: Test Project - BeCoMe', 'Stránka nenalezena - BeCoMe'],
+  ])('gives the page the title of what it shows, in %s', async (language, projectTitle, notFoundTitle) => {
+    await i18n.changeLanguage(language);
+    onTestFinished(async () => {
+      await i18n.changeLanguage('en');
+    });
+    const { unmount } = render(<ProjectDetail />);
+    await waitFor(() => expect(document.title).toBe(projectTitle));
+    unmount();
+
+    mockApi.getProject.mockResolvedValue(null);
+    render(<ProjectDetail />);
+    await waitFor(() => expect(document.title).toBe(notFoundTitle));
+  });
+
+  it('does not call its title ready after a failed load, while the redirect is on its way', async () => {
+    const Probe = () => <p>{useTitleReady() ? 'title ready' : 'title not ready'}</p>;
+    mockApi.getMembers.mockRejectedValue(new HttpError('gone', 404));
+    render(<><Probe /><ProjectDetail /></>);
+
+    await screen.findByRole('heading', { name: 'Test Project' });
+    expect(mockNavigate).toHaveBeenCalledWith('/projects');
+    expect(screen.getByText('title not ready')).toBeInTheDocument();
   });
 
   it('renders scale information', async () => {

@@ -179,7 +179,8 @@ The three calls that send a localised email, `register`, `resendVerification` an
   screen until it has focus. Its text comes from the `a11y.skipToContent` key and is updated
   when the language changes (`src/i18n/index.ts`).
 - **Route changes.** On a change of pathname, `RouteAnnouncer` scrolls to the top, moves focus
-  to `#main-content`, and announces `document.title` in a polite live region. It does nothing
+  to `#main-content`, and announces `document.title` in a polite live region, once for each path
+  and only when the title is final (see "Page titles"). It does nothing
   on the first load, so the skip link stays the first Tab stop. When the form of an
   `AuthLayout` page gives way to another screen under the same pathname, the new heading takes
   the focus and the title of the page follows it.
@@ -239,7 +240,8 @@ The three calls that send a localised email, `register`, `resendVerification` an
   session, and hands the focus on in the same way.
 - **Page titles.** `useDocumentTitle` sets the title to `<page> - BeCoMe`; the home page passes
   `suffix: false` and is titled "BeCoMe - Best Compromise Mean". Every component in `src/pages`
-  calls it.
+  calls it. A page whose title comes from its data passes `ready: false` until the data is there,
+  and a placeholder of a page calls `useTitleWait(true)`: `RouteAnnouncer` waits for both.
 - **Control names.** The close buttons of dialogs and toasts and the toast region take their
   names from the `a11y.close` and `a11y.notifications` keys (`src/components/ui/dialog.tsx`,
   `src/components/ui/alert-dialog.tsx`, `src/components/ui/toast.tsx`). The language switcher's

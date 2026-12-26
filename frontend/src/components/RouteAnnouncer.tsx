@@ -1,10 +1,13 @@
 import { useEffect, useRef, useState } from "react";
 import { useLocation } from "react-router";
+import { useTitleReady } from "@/hooks/useDocumentTitle";
 
 export function RouteAnnouncer() {
   const location = useLocation();
   const [announcement, setAnnouncement] = useState("");
   const previousPathname = useRef<string | null>(null);
+  const toAnnounce = useRef(false);
+  const titleReady = useTitleReady();
 
   useEffect(() => {
     const previous = previousPathname.current;
@@ -36,16 +39,27 @@ export function RouteAnnouncer() {
     };
     focusMain();
 
-    // Announce page change after a small delay to let the title update
-    const timeout = setTimeout(() => {
-      setAnnouncement(document.title);
-    }, 100);
+    toAnnounce.current = true;
 
     return () => {
       if (frameId !== null) cancelAnimationFrame(frameId);
-      clearTimeout(timeout);
+      // Emptied, so that a page whose title was the last one said is heard again.
+      setAnnouncement("");
     };
   }, [location.pathname]);
+
+  // Once for each path: a page may go back to loading, and its title is known by then.
+  useEffect(() => {
+    if (!titleReady || !toAnnounce.current) return;
+
+    // The delay lets the page set its title: its effects run after this one.
+    const timeout = setTimeout(() => {
+      toAnnounce.current = false;
+      setAnnouncement(document.title);
+    }, 100);
+
+    return () => clearTimeout(timeout);
+  }, [location.pathname, titleReady]);
 
   return (
     <output
