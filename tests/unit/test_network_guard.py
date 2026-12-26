@@ -12,8 +12,9 @@ from typing import Any
 
 import pytest
 
-from tests import conftest, network_guard
-from tests.network_guard import (
+from tests import conftest
+from tests.guards import network_guard
+from tests.guards.network_guard import (
     NetworkBlockedError,
     is_loopback_host,
     remote_database_host,
@@ -451,7 +452,7 @@ class TestSwallowedRefusal:
     def test_an_attempt_recorded_under_another_test_names_that_test(self, pytester):
         """GIVEN an attempt recorded by an earlier test, WHEN it lands later, THEN the label names it."""
         source = """
-            from tests import network_guard
+            from tests.guards import network_guard
 
             def test_a_late_attempt_lands_here():
                 earlier = "test_earlier.py::test_started_a_thread (call)"

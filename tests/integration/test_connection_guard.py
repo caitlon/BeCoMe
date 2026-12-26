@@ -11,7 +11,7 @@ from fastapi.testclient import TestClient
 from sqlmodel import Session
 from starlette.concurrency import run_in_threadpool
 
-from tests import connection_guard
+from tests.guards import connection_guard
 from tests.shared.database import sqlite_engine
 
 connection_guard.install()

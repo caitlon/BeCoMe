@@ -811,7 +811,7 @@ class TestConnectionFailureLabel:
 _WITHOUT_PSYCOPG3 = """
 import sys
 sys.path.insert(0, sys.argv[1])
-from tests import network_guard
+from tests.guards import network_guard
 
 network_guard.install()
 

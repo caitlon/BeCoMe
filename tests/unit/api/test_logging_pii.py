@@ -5,7 +5,7 @@ so the keys of those dict literals are the complete list of field names the drai
 ever receive. This walks the package's syntax tree and fails on a key that names a
 credential or a raw identifier, which keeps the rule from depending on a reviewer
 noticing it. ``docs/security.md`` states the rule; this enforces it with the names in
-``tests/log_field_guard.py``, which also checks every record the tests emit.
+``tests/guards/log_field_guard.py``, which also checks every record the tests emit.
 
 The keys come from more than the literal ``extra={...}``. The resolver follows
 
@@ -20,7 +20,7 @@ The keys come from more than the literal ``extra={...}``. The resolver follows
 Values are read too: a dict written inside one, at any depth, in a list, a tuple, a
 comprehension or a ``dict(...)`` call, and behind a name or a helper as above. A value that cannot
 be followed to a dict (``"context": payload``, a helper of another module, a name that a tuple
-unpacks) is not reported; ``tests/log_field_guard.py`` reads it on the emitted record.
+unpacks) is not reported; ``tests/guards/log_field_guard.py`` reads it on the emitted record.
 
 What it cannot follow it reports as unresolved: a parameter other than the ``**kwargs`` of a
 private function, an attribute, a call into another module, a comprehension, a computed key at any
@@ -40,7 +40,7 @@ from typing import NamedTuple
 
 import pytest
 
-from tests.log_field_guard import ALLOWED_KEYS, is_forbidden
+from tests.guards.log_field_guard import ALLOWED_KEYS, is_forbidden
 from tests.shared.ast_scopes import bindings, binds_name, scope_nodes
 
 API_ROOT = Path(__file__).resolve().parents[3] / "api"
@@ -348,7 +348,7 @@ class _ExtraResolver:
 
         A dict found here is read as strictly as ``extra`` itself. A value it cannot follow to one
         (``payload``, ``build()``, ``item.data``) is not reported, because most hold a number or a
-        string: ``tests/log_field_guard.py`` checks those on the emitted records.
+        string: ``tests/guards/log_field_guard.py`` checks those on the emitted records.
         """
         match value:
             case ast.Dict():
@@ -1058,7 +1058,7 @@ def test_a_nested_value_of_unknown_shape_is_left_to_the_run_time_check(tmp_path)
         loop and an attribute of a name that another call takes beside a dict
     WHEN the guard resolves the extra fields
     THEN only the names in sight are collected and nothing is reported, since
-        ``tests/log_field_guard.py`` reads such values on the emitted record
+        ``tests/guards/log_field_guard.py`` reads such values on the emitted record
     """
     # GIVEN
     module = _write(
