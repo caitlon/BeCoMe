@@ -96,6 +96,27 @@ describe('useScrollSpy', () => {
     document.body.removeChild(el);
   });
 
+  it('scrolls again to the focused heading when a section arrives above it', () => {
+    vi.spyOn(globalThis, 'scrollTo').mockImplementation(() => {});
+    const el = document.createElement('div');
+    el.id = 'section-b';
+    el.innerHTML = '<h2>Second</h2>';
+    document.body.appendChild(el);
+    const { result, rerender } = renderHook(({ ids }) => useScrollSpy(ids, 'section-b'), {
+      initialProps: { ids: ['section-b'] },
+    });
+    act(() => {
+      result.current.scrollToSection('section-b');
+    });
+    vi.mocked(globalThis.scrollTo).mockClear();
+
+    rerender({ ids: ['section-a', 'section-b'] });
+
+    expect(globalThis.scrollTo).toHaveBeenCalledOnce();
+    expect(document.activeElement).toBe(el.querySelector('h2'));
+    el.remove();
+  });
+
   it('adds and removes scroll event listener', () => {
     const addSpy = vi.spyOn(globalThis, 'addEventListener');
     const removeSpy = vi.spyOn(globalThis, 'removeEventListener');

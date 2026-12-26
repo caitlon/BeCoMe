@@ -40,6 +40,8 @@ for (const size of SIZES) {
       const contents = page.getByRole('navigation', { name: /Table of Contents|Categories/ });
       const button = contents.getByRole('button', { name: heading });
 
+      // The section of the assistant arrives after the page and would end the smooth scroll that is measured.
+      await page.waitForLoadState('networkidle');
       await button.focus();
       const frames = await pressAndRecord(page);
 
@@ -48,7 +50,8 @@ for (const size of SIZES) {
       const [end] = frames.slice(-1);
       expect(frames[1]).not.toBe(end);
       expect((await title.boundingBox())!.y).toBeGreaterThanOrEqual(65);
-      await expect(title).not.toHaveCSS('outline-style', 'none');
+      await expect(title).toBeInViewport();
+      await expect(title).toHaveCSS('outline-style', 'solid');
       await expect(button).toHaveAttribute('aria-current', 'true');
 
       await page.keyboard.press(tabKey(testInfo));

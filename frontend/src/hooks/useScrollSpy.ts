@@ -45,5 +45,13 @@ export function useScrollSpy(sectionIds: readonly string[], defaultId: string) {
     }
   }, []);
 
+  // A section that arrives late moves the ones below it, and with them the heading a press has led to.
+  useEffect(() => {
+    const focused = document.activeElement;
+    if (!(focused instanceof HTMLHeadingElement)) return;
+    const id = sectionIds.find((sectionId) => document.getElementById(sectionId)?.contains(focused));
+    if (id) scrollToSection(id);
+  }, [sectionIds, scrollToSection]);
+
   return { activeId, scrollToSection } as const;
 }

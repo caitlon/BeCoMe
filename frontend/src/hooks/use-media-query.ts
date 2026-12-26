@@ -37,6 +37,7 @@ export function useMediaQuery(query: string): boolean {
   );
 }
 
-function findMediaQueryList(query: string): MediaQueryList | undefined {
+/** The live query, or undefined where there is no matchMedia, as on the server. */
+export function findMediaQueryList(query: string): MediaQueryList | undefined {
   return typeof globalThis.matchMedia === "function" ? globalThis.matchMedia(query) : undefined;
 }
