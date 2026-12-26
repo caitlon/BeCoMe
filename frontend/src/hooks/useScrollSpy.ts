@@ -1,5 +1,7 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { scrollBehavior } from "@/hooks/scroll-behavior";
+
+const topInDocument = (element: Element) => element.getBoundingClientRect().top + globalThis.scrollY;
 
 /**
  * Tracks which section is currently visible in the viewport.
@@ -31,13 +33,15 @@ export function useScrollSpy(sectionIds: readonly string[], defaultId: string) {
     return () => globalThis.removeEventListener("scroll", handleScroll);
   }, [sectionIds]);
 
+  const ledTo = useRef<{ id: string; top: number } | null>(null);
+
   const scrollToSection = useCallback((id: string) => {
     const element = document.getElementById(id);
     if (element) {
       const offset = 100;
-      const top =
-        element.getBoundingClientRect().top + globalThis.scrollY - offset;
-      globalThis.scrollTo({ top, behavior: scrollBehavior() });
+      const top = topInDocument(element);
+      ledTo.current = { id, top };
+      globalThis.scrollTo({ top: top - offset, behavior: scrollBehavior() });
       const heading = element.querySelector("h2");
       heading?.setAttribute("tabindex", "-1");
       // A focus that scrolls would cut the smooth scroll short.
@@ -47,10 +51,9 @@ export function useScrollSpy(sectionIds: readonly string[], defaultId: string) {
 
   // A section that arrives late moves the ones below it, and with them the heading a press has led to.
   useEffect(() => {
-    const focused = document.activeElement;
-    if (!(focused instanceof HTMLHeadingElement)) return;
-    const id = sectionIds.find((sectionId) => document.getElementById(sectionId)?.contains(focused));
-    if (id) scrollToSection(id);
+    const element = ledTo.current && document.getElementById(ledTo.current.id);
+    if (!ledTo.current || !element || document.activeElement !== element.querySelector("h2")) return;
+    if (Math.abs(topInDocument(element) - ledTo.current.top) > 1) scrollToSection(ledTo.current.id);
   }, [sectionIds, scrollToSection]);
 
   return { activeId, scrollToSection } as const;
