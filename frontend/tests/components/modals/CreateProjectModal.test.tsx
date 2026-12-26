@@ -152,6 +152,56 @@ describe('CreateProjectModal', () => {
     );
   });
 
+  it('sends bounds typed with a decimal comma', async () => {
+    mockCreateProject.mockResolvedValueOnce({ id: 'new-project' });
+    const user = userEvent.setup();
+    render(<CreateProjectModal {...defaultProps} />);
+    const minimum = screen.getByRole('textbox', { name: 'Minimum' });
+    const maximum = screen.getByRole('textbox', { name: 'Maximum' });
+
+    await user.type(getNameInput(), 'Comma');
+    await user.clear(minimum);
+    await user.type(minimum, '-2,5');
+    await user.clear(maximum);
+    await user.type(maximum, '7,5');
+    await user.click(getSubmitButton());
+
+    await waitFor(() =>
+      expect(mockCreateProject).toHaveBeenCalledWith(
+        expect.objectContaining({ scale_min: -2.5, scale_max: 7.5 })
+      )
+    );
+  });
+
+  it.each([
+    ['1,000', 'A comma can stand for thousands or for decimals. Write 1234 or 1.234.'],
+    ['abc', 'This is not a number. Enter one such as 12.5.'],
+    ['-', 'This is not a number. Enter one such as 12.5.'],
+  ])('says at Maximum what is wrong with "%s" and creates nothing', async (typed, expected) => {
+    const user = userEvent.setup();
+    render(<CreateProjectModal {...defaultProps} />);
+    const maximum = screen.getByRole('textbox', { name: 'Maximum' });
+
+    await user.type(getNameInput(), 'New Project');
+    await user.clear(maximum);
+    await user.type(maximum, typed);
+    await user.click(getSubmitButton());
+
+    await waitFor(() => expect(maximum).toHaveAccessibleDescription(expected));
+    expect(maximum).toHaveValue(typed);
+    expect(screen.getByRole('textbox', { name: 'Minimum' })).toHaveAttribute('aria-invalid', 'false');
+    expect(mockCreateProject).not.toHaveBeenCalled();
+  });
+
+  // A minus is not on the decimal keypad of an iPhone.
+  it('asks for no keypad of its own at either bound', () => {
+    render(<CreateProjectModal {...defaultProps} />);
+
+    for (const name of ['Minimum', 'Maximum']) {
+      expect(screen.getByRole('textbox', { name })).not.toHaveAttribute('inputmode');
+    }
+  });
+
   it('drops the message under Maximum once Minimum is corrected', async () => {
     const user = userEvent.setup();
     render(<CreateProjectModal {...defaultProps} />);
@@ -191,7 +241,7 @@ describe('CreateProjectModal', () => {
   it('marks the invalid scale field and describes it by its error', async () => {
     const user = userEvent.setup();
     render(<CreateProjectModal {...defaultProps} />);
-    const maxInput = screen.getByRole('spinbutton', { name: 'Maximum' });
+    const maxInput = screen.getByRole('textbox', { name: 'Maximum' });
     expect(maxInput).toHaveAttribute('aria-invalid', 'false');
     expect(maxInput).not.toHaveAttribute('aria-describedby');
 
@@ -203,7 +253,7 @@ describe('CreateProjectModal', () => {
     await waitFor(() => expect(maxInput).toHaveAccessibleDescription(/max.*greater.*min/i));
     expect(maxInput).toHaveAttribute('aria-invalid', 'true');
     expect(maxInput).toHaveClass('border-destructive');
-    expect(screen.getByRole('spinbutton', { name: 'Minimum' })).toHaveAttribute('aria-invalid', 'false');
+    expect(screen.getByRole('textbox', { name: 'Minimum' })).toHaveAttribute('aria-invalid', 'false');
   });
 
   it('describes a too long unit by its error first and its hint second', async () => {
@@ -280,8 +330,8 @@ describe('CreateProjectModal', () => {
       const user = userEvent.setup();
       render(<CreateProjectModal {...defaultProps} />);
       const inputs: Record<string, HTMLElement> = {
-        Minimum: screen.getByRole('spinbutton', { name: 'Minimum' }),
-        Maximum: screen.getByRole('spinbutton', { name: 'Maximum' }),
+        Minimum: screen.getByRole('textbox', { name: 'Minimum' }),
+        Maximum: screen.getByRole('textbox', { name: 'Maximum' }),
       };
       const nameInput = getNameInput();
       const submitButton = getSubmitButton();
@@ -311,8 +361,6 @@ describe('CreateProjectModal', () => {
     }
   );
 
-  // Bounds are typed in plain digits: happy-dom takes exponent notation in a number input
-  // for bad input and never submits it.
   it.each([
     ['en', 'Maximum', '10000000000000000', 'Minimum', 'Enter a number between -10¹⁵ and 10¹⁵'],
     ['cs', 'Maximum', '10000000000000000', 'Minimum', 'Zadejte číslo od -10¹⁵ do 10¹⁵'],
@@ -323,8 +371,8 @@ describe('CreateProjectModal', () => {
     async (language, field, value, otherField, expected) => {
       const user = userEvent.setup();
       render(<CreateProjectModal {...defaultProps} />);
-      const input = screen.getByRole('spinbutton', { name: field });
-      const otherInput = screen.getByRole('spinbutton', { name: otherField });
+      const input = screen.getByRole('textbox', { name: field });
+      const otherInput = screen.getByRole('textbox', { name: otherField });
       const nameInput = getNameInput();
       const submitButton = getSubmitButton();
       await act(async () => {
@@ -378,8 +426,8 @@ describe('CreateProjectModal', () => {
       const user = userEvent.setup();
       mockCreateProject.mockResolvedValueOnce({ id: '1', name: 'Test' });
       render(<CreateProjectModal {...defaultProps} />);
-      const minInput = screen.getByRole('spinbutton', { name: 'Minimum' });
-      const maxInput = screen.getByRole('spinbutton', { name: 'Maximum' });
+      const minInput = screen.getByRole('textbox', { name: 'Minimum' });
+      const maxInput = screen.getByRole('textbox', { name: 'Maximum' });
 
       await user.type(getNameInput(), 'New Project');
       await user.clear(minInput);
@@ -592,8 +640,8 @@ describe('CreateProjectModal - a project sent wrongly', () => {
     renderOpen();
 
     expect(getName()).toBeRequired();
-    expect(screen.getByRole('spinbutton', { name: 'Minimum' })).toBeRequired();
-    expect(screen.getByRole('spinbutton', { name: 'Maximum' })).toBeRequired();
+    expect(screen.getByRole('textbox', { name: 'Minimum' })).toBeRequired();
+    expect(screen.getByRole('textbox', { name: 'Maximum' })).toBeRequired();
     expect(screen.getByLabelText('Description')).not.toBeRequired();
     expect(screen.getByLabelText('Unit')).not.toBeRequired();
     expect(screen.getByText('Fields marked * are required.')).toBeInTheDocument();
@@ -620,7 +668,7 @@ describe('CreateProjectModal - a project sent wrongly', () => {
   it('counts a cleared end of the scale with the missing name, each error with its icon', async () => {
     const user = userEvent.setup();
     renderOpen();
-    const minimum = screen.getByRole('spinbutton', { name: 'Minimum' });
+    const minimum = screen.getByRole('textbox', { name: 'Minimum' });
     await user.clear(minimum);
 
     await user.click(getCreate());

@@ -43,7 +43,7 @@ describe('StepEnterOpinion', () => {
     expect(container.querySelector('polygon')).toHaveAttribute('data-initial', initial);
   });
 
-  it('renders 3 number inputs', () => {
+  it('renders 3 fields', () => {
     render(<StepEnterOpinion />);
 
     expect(screen.getByLabelText(/lower|dolní/i)).toBeInTheDocument();
@@ -54,9 +54,9 @@ describe('StepEnterOpinion', () => {
   it('displays default values (30, 50, 70)', () => {
     render(<StepEnterOpinion />);
 
-    expect(screen.getByLabelText(/lower|dolní/i)).toHaveValue(30);
-    expect(screen.getByLabelText(/peak|vrchol/i)).toHaveValue(50);
-    expect(screen.getByLabelText(/upper|horní/i)).toHaveValue(70);
+    expect(screen.getByLabelText(/lower|dolní/i)).toHaveValue('30');
+    expect(screen.getByLabelText(/peak|vrchol/i)).toHaveValue('50');
+    expect(screen.getByLabelText(/upper|horní/i)).toHaveValue('70');
   });
 
   it('renders triangle preview SVG with aria-labelledby', () => {
@@ -132,6 +132,45 @@ describe('StepEnterOpinion', () => {
     expect(values).toEqual(['30', '50', '70']);
   });
 
+  it('reads a decimal comma and leaves the field as typed', async () => {
+    const user = userEvent.setup();
+    render(<StepEnterOpinion />);
+    const lower = screen.getByLabelText(/lower|dolní/i);
+
+    await user.clear(lower);
+    await user.type(lower, '30,5');
+
+    const svg = screen.getByLabelText(/triangle preview/i);
+    const values = [...svg.querySelectorAll('text[font-weight="bold"]')].map(
+      (el) => el.textContent
+    );
+    expect(values).toEqual(['30.5', '50', '70']);
+    expect(lower).toHaveValue('30,5');
+  });
+
+  // Each of them begins with digits or a sign that would still draw, read in part or as empty.
+  it.each(['-', 'abc', '1,234', '30x'])('draws no triangle for "%s"', async (typed) => {
+    const user = userEvent.setup();
+    render(<StepEnterOpinion />);
+    const lower = screen.getByLabelText(/lower|dolní/i);
+
+    await user.clear(lower);
+    await user.type(lower, typed);
+
+    const svg = screen.getByLabelText(/triangle preview/i);
+    expect(screen.getByText('Your triangle will appear here')).toBeInTheDocument();
+    expect(svg.querySelector('polygon')).toBeNull();
+    expect(svg.outerHTML).not.toContain('NaN');
+  });
+
+  it('asks for the decimal keypad, as no value here is below zero', () => {
+    render(<StepEnterOpinion />);
+
+    for (const label of [/lower|dolní/i, /peak|vrchol/i, /upper|horní/i]) {
+      expect(screen.getByLabelText(label)).toHaveAttribute('inputmode', 'decimal');
+    }
+  });
+
   it('draws two decimals at most of a long number and leaves the field as typed', async () => {
     const user = userEvent.setup();
     render(<StepEnterOpinion />);
@@ -151,7 +190,7 @@ describe('StepEnterOpinion', () => {
       (el) => el.textContent
     );
     expect(values).toEqual(['33.33', '50.01', '66.67']);
-    expect(screen.getByLabelText(/lower|dolní/i)).toHaveValue(33.333333);
+    expect(screen.getByLabelText(/lower|dolní/i)).toHaveValue('33.333333');
   });
 
   it.each([
@@ -192,6 +231,6 @@ describe('StepEnterOpinion', () => {
     await user.clear(upperInput);
     await user.type(upperInput, '90');
 
-    expect(upperInput).toHaveValue(90);
+    expect(upperInput).toHaveValue('90');
   });
 });

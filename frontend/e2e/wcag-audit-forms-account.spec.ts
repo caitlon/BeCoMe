@@ -36,7 +36,7 @@ const FORMS = [
     path: '/projects',
     open: async (page: Page) => {
       await openDialog(page, 'New Project');
-      await page.getByRole('spinbutton', { name: 'Minimum' }).fill('');
+      await page.getByRole('textbox', { name: 'Minimum' }).fill('');
     },
     button: 'Create Project',
     fields: '2 fields',

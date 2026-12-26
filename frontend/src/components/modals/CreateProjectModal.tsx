@@ -18,11 +18,15 @@ import { FieldMessage } from "@/components/forms/FieldMessage";
 import { Form } from "@/components/forms/Form";
 import { FieldIcon, FormField, FormTextarea } from "@/components/forms/FormField";
 import { FormProblem } from "@/components/forms/FormProblem";
+import { NumberField } from "@/components/forms/NumberField";
+import { NUMBER_FAULT_TEXTS } from "@/components/forms/numberFaultTexts";
 import { RequiredNote } from "@/components/forms/RequiredNote";
 import { SubmitButton } from "@/components/forms/SubmitButton";
+import { useNumberReader } from "@/components/forms/useNumberReader";
 import { useRefusal } from "@/components/forms/useRefusal";
 import { api } from "@/lib/api";
-import { describeError } from "@/lib/errorMessages";
+import { describeError, type Translate } from "@/lib/errorMessages";
+import type { NumberReading } from "@/lib/readNumber";
 import { useFocusAfter } from "@/hooks/use-focus-after";
 import { useSubmitOnce } from "@/hooks/use-submit-once";
 import { useToast } from "@/hooks/use-toast";
@@ -41,12 +45,18 @@ type CreateProjectFormData = {
   scale_unit: string;
 };
 
-// An empty input holds "", which Number() alone would read as 0.
-const scaleBound = (required: string, outOfRange: string) =>
-  z.preprocess(
-    (value) => (value === "" ? undefined : value),
-    z.coerce.number(required).min(-SCALE_BOUND_MAX, outOfRange).max(SCALE_BOUND_MAX, outOfRange)
-  );
+const scaleBound = (t: Translate, read: (text: string) => NumberReading) => {
+  const outOfRange = t("create.validation.numberOutOfRange");
+  return z
+    .string()
+    .transform((text, ctx) => {
+      const { value, fault } = read(text);
+      if (!fault) return value;
+      ctx.addIssue({ code: "custom", message: t(NUMBER_FAULT_TEXTS[fault]) });
+      return z.NEVER;
+    })
+    .pipe(z.number().min(-SCALE_BOUND_MAX, outOfRange).max(SCALE_BOUND_MAX, outOfRange));
+};
 
 interface CreateProjectModalProps {
   readonly open: boolean;
@@ -61,23 +71,26 @@ interface ScaleFieldProps extends React.ComponentProps<"input"> {
   readonly label: string;
   readonly hint?: string;
   readonly error?: React.ComponentProps<typeof FieldMessage>["error"];
+  /** A bound of the scale, which may be below zero. */
+  readonly isNumber?: boolean;
 }
 
-function ScaleField({ id, label, hint, error, ...inputProps }: Readonly<ScaleFieldProps>) {
+function ScaleField({ id, label, hint, error, isNumber, ...inputProps }: Readonly<ScaleFieldProps>) {
   const errorId = `${id}-error`;
   const hintId = `${id}-hint`;
   const describedBy = [error && errorId, hint && hintId].filter(Boolean).join(" ") || undefined;
+  const control = {
+    id,
+    ...inputProps,
+    className: cn(error && "border-destructive pr-10"),
+    "aria-invalid": !!error,
+    "aria-describedby": describedBy,
+  };
 
   return (
     <div className="relative">
       <Label htmlFor={id} className="sr-only">{label}</Label>
-      <Input
-        id={id}
-        {...inputProps}
-        className={cn(error && "border-destructive pr-10")}
-        aria-invalid={!!error}
-        aria-describedby={describedBy}
-      />
+      {isNumber ? <NumberField {...control} mayBeNegative /> : <Input {...control} />}
       <span className="text-xs text-muted-foreground mt-1 block" aria-hidden="true">
         {label}{inputProps.required && " *"}
       </span>
@@ -109,6 +122,7 @@ export function CreateProjectModal({
   const refusal = useRefusal((error) => describeError(error, tCommon, t("toast.createFailed")));
   const scaleId = useId();
   const afterSuccess = useFocusAfter(focusAfter);
+  const read = useNumberReader();
 
   const createProjectSchema = useMemo(
     () =>
@@ -126,14 +140,8 @@ export function CreateProjectModal({
               t("create.validation.descriptionMaxLength", { max: DESCRIPTION_MAX_LENGTH })
             )
             .optional(),
-          scale_min: scaleBound(
-            t("create.validation.numberRequired"),
-            t("create.validation.numberOutOfRange")
-          ),
-          scale_max: scaleBound(
-            t("create.validation.numberRequired"),
-            t("create.validation.numberOutOfRange")
-          ),
+          scale_min: scaleBound(t, read),
+          scale_max: scaleBound(t, read),
           scale_unit: z
             .string()
             .max(50, t("create.validation.unitMaxLength")),
@@ -142,7 +150,7 @@ export function CreateProjectModal({
           error: t("create.validation.maxGreaterMin"),
           path: ["scale_max"],
         }),
-    [t]
+    [t, read]
   );
 
   const { register, handleSubmit, reset, trigger, formState } = useForm<z.input<typeof createProjectSchema>, unknown, CreateProjectFormData>({
@@ -150,8 +158,8 @@ export function CreateProjectModal({
     mode: "onTouched",
     shouldFocusError: false,
     defaultValues: {
-      scale_min: 0,
-      scale_max: 100,
+      scale_min: "0",
+      scale_max: "100",
       scale_unit: "",
     },
   });
@@ -233,8 +241,7 @@ export function CreateProjectModal({
               <ScaleField
                 id={`${scaleId}-min`}
                 label={t("create.scaleMin")}
-                type="number"
-                step="any"
+                isNumber
                 placeholder={t("create.scaleMinPlaceholder")}
                 error={errors.scale_min}
                 required
@@ -249,8 +256,7 @@ export function CreateProjectModal({
               <ScaleField
                 id={`${scaleId}-max`}
                 label={t("create.scaleMax")}
-                type="number"
-                step="any"
+                isNumber
                 placeholder={t("create.scaleMaxPlaceholder")}
                 error={errors.scale_max}
                 required

@@ -2,9 +2,10 @@ import { useState } from "react";
 import { m as motion } from "framer-motion";
 import { useTranslation } from "react-i18next";
 import { PenLine } from "lucide-react";
+import { NumberField } from "@/components/forms/NumberField";
+import { useNumberReader } from "@/components/forms/useNumberReader";
 import { useMotionLoaded } from "@/components/Motion";
 import { Card, CardContent } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
   centreWithin,
@@ -30,11 +31,6 @@ const PEAK_Y = 24;
 /** Where the name that runs up the axis ends: no number starts left of it. */
 const NAME_EDGE = 18;
 
-const parseOrFallback = (value: string, fallback: number) => {
-  const parsed = Number.parseFloat(value);
-  return Number.isNaN(parsed) ? fallback : parsed;
-};
-
 // Two longer numbers do not fit side by side in the drawing of a narrow screen.
 const asDrawn = (value: number) => Math.round(value * 100) / 100;
 
@@ -44,10 +40,16 @@ export function StepEnterOpinion() {
   const [peak, setPeak] = useState("50");
   const [upper, setUpper] = useState("70");
 
-  // Fallback values form a valid triangle (0, 50, 100) when inputs are empty or not numeric
-  const lowerNum = parseOrFallback(lower, 0);
-  const peakNum = parseOrFallback(peak, 50);
-  const upperNum = parseOrFallback(upper, 100);
+  const read = useNumberReader();
+  // NaN for a text that is no number, and no triangle is drawn then.
+  const numberOr = (text: string, ifEmpty: number) => {
+    const { value, fault } = read(text);
+    return fault === "empty" ? ifEmpty : value;
+  };
+  // Fallback values form a valid triangle (0, 50, 100) when inputs are empty
+  const lowerNum = numberOr(lower, 0);
+  const peakNum = numberOr(peak, 50);
+  const upperNum = numberOr(upper, 100);
 
   const isValid =
     lowerNum >= RANGE.scaleMin &&
@@ -109,14 +111,12 @@ export function StepEnterOpinion() {
                   <Label htmlFor={`${name}-input`} className="text-xs">
                     {t(`steps.enterOpinion.fields.${name}`)}
                   </Label>
-                  <Input
+                  <NumberField
                     id={`${name}-input`}
-                    type="number"
+                    mayBeNegative={false}
                     value={value}
                     onChange={(e) => onChange(e.target.value)}
                     className="mt-1 font-mono"
-                    min={RANGE.scaleMin}
-                    max={RANGE.scaleMax}
                   />
                   <p className="text-xs text-muted-foreground mt-1">
                     {t(`steps.enterOpinion.fields.${name}Hint`)}

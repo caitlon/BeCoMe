@@ -4,9 +4,10 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { useTranslation } from "react-i18next";
 import { z } from "zod";
 
+import { NUMBER_FAULT_TEXTS } from "@/components/forms/numberFaultTexts";
 import { useNumberReader } from "@/components/forms/useNumberReader";
 import { Translate } from "@/lib/errorMessages";
-import type { NumberFault, NumberReading } from "@/lib/readNumber";
+import type { NumberReading } from "@/lib/readNumber";
 import { Opinion, ProjectWithRole } from "@/types/api";
 
 // Mirrors max_length on the position field in api/schemas/opinion.py.
@@ -15,12 +16,6 @@ const POSITION_MAX_LENGTH = 255;
 export const ESTIMATE_FIELDS = ["lower", "peak", "upper"] as const;
 export type EstimateField = (typeof ESTIMATE_FIELDS)[number];
 const FIELDS = ["position", ...ESTIMATE_FIELDS] as const;
-
-const FAULT_TEXTS: Record<NumberFault, string> = {
-  empty: "create.validation.numberRequired",
-  notANumber: "detail.notANumber",
-  maybeThousands: "detail.maybeThousands",
-};
 
 const buildOpinionSchema = (
   t: Translate,
@@ -50,7 +45,7 @@ const buildOpinionSchema = (
       for (const name of ESTIMATE_FIELDS) {
         const reading = read(data[name]);
         numbers[name] = reading.value;
-        if (reading.fault) fault(name, t(FAULT_TEXTS[reading.fault]));
+        if (reading.fault) fault(name, t(NUMBER_FAULT_TEXTS[reading.fault]));
       }
 
       const { lower, peak, upper } = numbers;

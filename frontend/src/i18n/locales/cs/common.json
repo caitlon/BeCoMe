@@ -185,6 +185,11 @@
     "logoutFailedTitle": "Odhlášení selhalo",
     "logoutFailed": "Odhlášení neproběhlo. Relace může být stále aktivní. Zkuste to prosím znovu."
   },
+  "number": {
+    "required": "Zadejte číslo",
+    "notANumber": "Tohle není číslo. Zadejte ho například jako 12.5.",
+    "maybeThousands": "Tisíce neoddělujte čárkou, napište například 1234.5."
+  },
   "form": {
     "requiredNote": "Pole označená * jsou povinná.",
     "stopped_one": "Formulář zatím nelze odeslat. Zkontrolujte pole označené výše.",
