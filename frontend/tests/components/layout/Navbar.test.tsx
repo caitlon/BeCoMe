@@ -316,6 +316,69 @@ describe('Navbar - Mobile Menu (authenticated)', () => {
   });
 });
 
+describe('Navbar - Keys of the open mobile menu', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockPathname.value = '/';
+    // jsdom has no layout, so every element would count as not rendered.
+    vi.spyOn(Element.prototype, 'getClientRects').mockReturnValue([{}] as unknown as DOMRectList);
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  // The page's buttons stand around the header: after it for Tab, before it for Shift+Tab.
+  const openMenu = async () => {
+    const user = userEvent.setup();
+    render(
+      <>
+        <button type="button">Before</button>
+        <Navbar />
+        <button type="button">After</button>
+        <button type="button">Further</button>
+      </>
+    );
+    await user.click(screen.getByRole('button', { name: /open menu/i }));
+    const controls = screen.getByRole('navigation').querySelectorAll<HTMLElement>('a[href], button');
+    return { user, first: controls[0], last: controls[controls.length - 1] };
+  };
+
+  it.each([
+    { keys: '{Tab}', from: 'last', to: 'first' },
+    { keys: '{Shift>}{Tab}{/Shift}', from: 'first', to: 'last' },
+  ] as const)('$keys on the $from control goes to the $to one', async ({ keys, from, to }) => {
+    const menu = await openMenu();
+    const scrollTo = vi.spyOn(globalThis, 'scrollTo').mockImplementation(() => {});
+    menu[from].focus();
+
+    await menu.user.keyboard(keys);
+
+    expect(menu[to]).toHaveFocus();
+    expect(scrollTo).toHaveBeenCalledWith({ top: 0, behavior: 'instant' });
+  });
+
+  it('leaves Tab alone when it is pressed on the page', async () => {
+    const { user } = await openMenu();
+    screen.getByRole('button', { name: 'After' }).focus();
+
+    await user.keyboard('{Tab}');
+
+    expect(screen.getByRole('button', { name: 'Further' })).toHaveFocus();
+  });
+
+  it('Escape closes the menu, goes back to its button and is used up', async () => {
+    const { user } = await openMenu();
+    const seen = vi.fn();
+    globalThis.addEventListener('keydown', (e) => seen(e.defaultPrevented), { once: true });
+
+    await user.keyboard('{Escape}');
+
+    expect(screen.getByRole('button', { name: /open menu/i })).toHaveFocus();
+    expect(seen).toHaveBeenCalledWith(true);
+  });
+});
+
 describe('Navbar - Logout Outcome', () => {
   const originalLocation = window.location;
 
