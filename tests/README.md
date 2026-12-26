@@ -168,7 +168,7 @@ tests/
 │       └── services/        # user cache, account tokens, the example project
 ├── e2e/                 # end-to-end API workflow tests
 ├── performance/         # Locust load test, not collected by pytest
-├── guards/              # what watches every run, installed by the conftests
+├── guards/              # installed by the conftests: sockets and log fields for every test, the rest for the API tests
 │   ├── api_answer_guard.py   # each answer of a route against the OpenAPI document
 │   ├── connection_guard.py   # a worker-thread call that keeps its database connection
 │   ├── log_field_guard.py    # the field names of every record of an api logger
