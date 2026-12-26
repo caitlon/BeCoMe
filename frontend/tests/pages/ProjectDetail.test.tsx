@@ -1113,6 +1113,8 @@ describe('ProjectDetail - Remove Member', () => {
     defaultSetup();
     mockApi.getMembers.mockResolvedValue([john, jane, max]);
     mockApi.removeMember.mockResolvedValue(undefined);
+    // Their rows follow the members', and the only control there takes an invitation back.
+    mockApi.getProjectInvitations.mockResolvedValue([createProjectInvitation({ id: 'inv-9' })]);
   });
 
   const press = async (user: ReturnType<typeof userEvent.setup>, button: HTMLElement) => {
@@ -1185,6 +1187,7 @@ describe('ProjectDetail - Remove Member', () => {
     const user = userEvent.setup();
     mockApi.removeMember.mockRejectedValue(new Error('Remove failed'));
     await askToRemove(user, 'Jane Smith');
+    const reads = mockApi.getMembers.mock.calls.length;
 
     await press(user, screen.getByRole('button', { name: 'Remove member' }));
 
@@ -1198,6 +1201,22 @@ describe('ProjectDetail - Remove Member', () => {
       );
     });
     expect(screen.getByRole('alertdialog')).toHaveAccessibleName('Remove from the project?');
+    await waitFor(() => expect(mockApi.getMembers.mock.calls.length).toBeGreaterThan(reads));
+  });
+
+  it('closes the question when the member has left already', async () => {
+    const user = userEvent.setup();
+    mockApi.removeMember.mockRejectedValue(new HttpError('Member not found', 404));
+    await askToRemove(user, 'Jane Smith');
+    mockApi.getMembers.mockResolvedValue([john, max]);
+
+    await press(user, screen.getByRole('button', { name: 'Remove member' }));
+
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'View profile of Max Weber' })).toHaveFocus(),
+    );
+    expect(mockToast).toHaveBeenCalledWith(expect.objectContaining({ variant: 'destructive' }));
   });
 });
 

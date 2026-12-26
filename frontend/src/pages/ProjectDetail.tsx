@@ -294,13 +294,16 @@ const ProjectDetail = () => {
       await api.removeMember(projectId, removeTarget.user_id);
       toast({ title: t("toast.memberRemoved") });
       setRemoveModalOpen(false);
-      invalidateProject();
-    } catch {
+    } catch (error) {
       toast({
         title: t("toast.error"),
         description: t("toast.removeMemberFailed"),
         variant: "destructive",
       });
+      if (error instanceof HttpError && error.status === 404) setRemoveModalOpen(false);
+    } finally {
+      // Refetch on failure too: a 404 means the member has left already, so the row is stale.
+      invalidateProject();
     }
   };
 
@@ -589,7 +592,12 @@ const ProjectDetail = () => {
         onConfirm={handleRemoveMember}
         confirmText={t("removeMember.confirm")}
         loadingText={t("removeMember.removing")}
-        focusAfter={() => neighbourControl(document.getElementById(`member-${removeTarget?.user_id}`))}
+        focusAfter={() =>
+          neighbourControl(
+            document.getElementById(`member-${removeTarget?.user_id}`),
+            '[id^="member-"]',
+          )
+        }
       />
 
       <DeleteConfirmModal

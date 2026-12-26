@@ -20,6 +20,10 @@ describe('neighbourControl', () => {
     expect(neighbourControl(list()('last'))?.textContent).toBe('Two');
   });
 
+  it('passes over a next item that is not among those that count', () => {
+    expect(neighbourControl(list()('middle'), '#first')?.getAttribute('href')).toBe('/one');
+  });
+
   it('gives nothing for an item with no neighbour, or for no item', () => {
     const alone = document.createElement('li');
 

@@ -191,7 +191,7 @@
   },
   "removeMember": {
     "title": "Odebrat z projektu?",
-    "description": "Uživatel {{name}} ztratí přístup k projektu. Pokud zadal svůj názor, bude odstraněn a výsledek se přepočítá bez něj.",
+    "description": "Uživatel {{name}} ztratí přístup k projektu. Jeho názor, pokud ho zadal, se odstraní a výsledek se přepočítá bez něj.",
     "confirm": "Odebrat člena",
     "removing": "Odebírání..."
   },
