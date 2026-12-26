@@ -5,7 +5,9 @@ import {
   type Breadcrumb,
   type BrowserOptions,
   type ErrorEvent,
+  type EventHint,
 } from "@sentry/react";
+import { describeFailure, knownText, REDACTED } from "@/lib/error-text";
 
 /**
  * Query parameters that carry a credential and must never reach the error tracker.
@@ -15,8 +17,6 @@ import {
  * breadcrumbs would otherwise carry it verbatim.
  */
 const SENSITIVE_PARAMS = ["token", "access_token", "refresh_token"];
-
-const REDACTED = "[redacted]";
 
 /**
  * Replace the value of every credential-bearing query parameter in a URL.
@@ -46,17 +46,27 @@ export function scrubUrl(raw: string): string {
 }
 
 /**
- * Strip credentials from the URL an event reports, stop the lookup of the sender's city, and drop
- * what the SDK copies beside the error.
+ * Strip an event of credentials and of what a person or the server wrote.
  *
- * Sentry looks up the city of the connection's address even when it does not store the
- * address, unless the event brings a `geo` of its own. `extra` holds only the SDK's own copies, of an
- * object thrown in place of an error and of the arguments of a callback that threw. They quote an
- * element with its labels, and no option of the SDK masks them there.
+ * - The text of every error in it, a `cause` included, is rebuilt from known texts.
+ * - Sentry looks up the city of the connection's address even when it does not store the address,
+ *   unless the event brings a `geo` of its own.
+ * - `extra` holds only the SDK's own copies, of an object thrown in place of an error and of the
+ *   arguments of a callback that threw. They quote an element with its labels, and no option of
+ *   the SDK masks them there.
  */
-export function scrubEvent(event: ErrorEvent): ErrorEvent {
-  event.user = { ...event.user, geo: {} };
+export function scrubEvent(event: ErrorEvent, hint: EventHint = {}): ErrorEvent {
+  const errors = event.exception?.values ?? [];
+  for (const [index, error] of errors.entries()) {
+    // The error that was caught is the last one, after its causes.
+    const caught = index === errors.length - 1 ? hint.originalException : undefined;
+    error.value = describeFailure(caught, error.value ?? "");
+  }
+  if (event.message) event.message = knownText(event.message);
+  delete event.logentry;
   delete event.extra;
+
+  event.user = { ...event.user, geo: {} };
   if (event.request?.url) {
     event.request.url = scrubUrl(event.request.url);
   }

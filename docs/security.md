@@ -921,8 +921,14 @@ The breadcrumbs of the browser's events leave out what people wrote (`scrubBread
 `aria-label` or `title`, arrives as `[redacted]`. From the console it gets the text of the
 app's own log lines with the fields `status` and `requestId`, and the class of an error that
 is logged on its own. An earlier report is named by its id. Addresses stay without their
-tokens: the app puts no text of a person into them. The message of the error itself is sent as
-it is, and the extra data the SDK puts beside it is dropped (`scrubEvent`).
+tokens: the app puts no text of a person into them.
+
+The message of an error is rebuilt from the texts that `frontend/src/lib/error-text.ts` lists:
+what the browsers, the libraries and the app itself write, without the value they put beside
+it. A failed `JSON.parse` arrives as `Unexpected token [...] is not valid JSON`, a refused
+request as its status, and a message with no known text as `[redacted]`. The class of the
+error, its stack and its causes stay, and the extra data the SDK puts beside it is dropped
+(`scrubEvent`).
 
 Retention depends on the provider, not on this code. Better Stack keeps log records for 3
 days, a setting on each of the two backend sources. The backend also writes those records to
