@@ -11,7 +11,8 @@ export interface NumberReading {
 const SIGN = /^[-+\u2212]/;
 /** Groups of three after a comma, as thousands are written in English. */
 const COMMA_GROUPS = /^[1-9]\d{0,2}((?:,\d{3})+)(\.\d*)?$/;
-const PLAIN = /^(?:\d+|\d{1,3}(?:[ \u00a0\u202f]\d{3})+)?(?:[.,]\d*)?$/;
+const PLAIN = /^\d*(?:[.,]\d*)?$/;
+const SPACED = /^\d{1,3}(?:[ \u00a0\u202f]\d{3})+(?:[.,]\d*)?$/;
 /** Only as `String()` writes a small number, which is how a saved value comes into its field. */
 const SMALL = /^\d(?:\.\d+)?e-\d+$/;
 const SPACES = /[ \u00a0\u202f]/g;
@@ -37,7 +38,7 @@ export function readNumber(text: string, language: SupportedLanguage): NumberRea
 
   const digits = typed.replace(SIGN, "");
   if (isMaybeThousands(digits, language)) return faulty("maybeThousands");
-  const isNumber = (PLAIN.test(digits) && /\d/.test(digits)) || SMALL.test(digits);
+  const isNumber = [PLAIN, SPACED, SMALL].some((form) => form.test(digits)) && /\d/.test(digits);
   if (!isNumber) return faulty("notANumber");
 
   const size = Number(digits.replace(SPACES, "").replace(",", "."));

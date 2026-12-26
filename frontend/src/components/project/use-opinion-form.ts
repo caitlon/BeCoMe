@@ -46,7 +46,7 @@ const buildOpinionSchema = (
         ctx.addIssue({ code: "custom", path: [path], message });
 
       // NaN where a field holds no number: it is then neither off the scale nor out of order.
-      const numbers: Record<EstimateField, number> = { lower: NaN, peak: NaN, upper: NaN };
+      const numbers = { lower: Number.NaN, peak: Number.NaN, upper: Number.NaN };
       for (const name of ESTIMATE_FIELDS) {
         const reading = read(data[name]);
         numbers[name] = reading.value;
