@@ -28,7 +28,7 @@ from langsmith import run_helpers
 from api.assistant import deps
 from api.assistant.agent import tracing
 from api.assistant.agent.prompt import SYSTEM_PROMPT
-from api.assistant.rag.retrieval import RetrievedChunk, retrieval_config
+from api.assistant.rag.retrieval import retrieval_config
 from api.assistant.rate_limit import (
     get_assistant_address_throttle,
     get_assistant_global_throttle,
@@ -38,11 +38,13 @@ from api.auth.jwt import TokenError, decode_token
 from api.auth.revocation_store import get_revocation_store
 from api.config import get_settings
 from tests.integration.api.conftest import create_project, register_and_login, stored_accounts
+from tests.shared.assistant_builders import make_chunk
 from tests.shared.assistant_fakes import (
     DEFAULT_USAGE,
     ScriptedToolCallingModel,
     StaticDocsRetriever,
 )
+from tests.shared.assistant_fakes import scripted_answers as _scripted
 from tests.shared.scripts import load_script
 
 OWN_PROJECT = "Quince Harbour Tally"
@@ -107,24 +109,8 @@ def tracing_setting_on(monkeypatch):
     _enable_tracing_setting(monkeypatch)
 
 
-def _scripted(*answers: str) -> ScriptedToolCallingModel:
-    return ScriptedToolCallingModel(responses=[AIMessage(content=text) for text in answers])
-
-
 def _shown(model: ScriptedToolCallingModel) -> str:
     return "\n".join(message.text for call in model.seen for message in call)
-
-
-def _chunk(url: str | None, words: str) -> RetrievedChunk:
-    return RetrievedChunk(
-        text="x",
-        title="Guide",
-        section="Part",
-        url=url,
-        layer="public",
-        score=1.0,
-        chunk_text=words,
-    )
 
 
 def _setup(client, model, chunks=()):
@@ -184,7 +170,7 @@ class TestRunEval:
         THEN each gets a row with the listed fields, no credentials, and the product prompt hash
         """
         # GIVEN
-        chunks = [_chunk("https://example.test/g", "First."), _chunk(None, "Second.")]
+        chunks = [make_chunk("First.", url="https://example.test/g"), make_chunk("Second.")]
         fixtures = _setup(client, _scripted("It combines two.", "Zadne."), chunks)
         questions = [
             {"id": "q1", "question": "What does BeCoMe combine?", "lang": "en"},

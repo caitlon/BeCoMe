@@ -6,20 +6,21 @@ from api.assistant.agent import service as service_module
 from api.assistant.agent.prompt import clean_text
 from api.assistant.agent.service import AssistantService
 from api.assistant.errors import AssistantNotFoundError
-from api.assistant.views import OpinionView, ProjectBrief
+from api.assistant.views import ProjectBrief
+from tests.shared.assistant_builders import PROJECT_ID
+from tests.shared.assistant_builders import make_chunk as _chunk
+from tests.shared.assistant_builders import make_opinion as _expert
+from tests.shared.assistant_builders import make_project as _project
+from tests.shared.assistant_builders import make_result as _result
+from tests.shared.assistant_builders import tool_call as _call
+from tests.shared.assistant_fakes import scripted_model as _model
 from tests.shared.helpers import captured_log_records
 from tests.unit.api.assistant.agent.test_service import (
     PLANTED,
-    PROJECT_ID,
     SERVICE_LOGGER,
-    _call,
-    _chunk,
     _ctx,
     _drain,
-    _model,
-    _project,
     _request,
-    _result,
     _say,
     _settings,
 )
@@ -47,13 +48,6 @@ def _briefs(names: list[str]) -> list[ProjectBrief]:
 
 
 _BRIEFS, _FIFTY_ONE = _briefs([NAME, "Roads 2028"]), _briefs(_NAMES)
-
-
-def _expert(name: str, position: str = "Hydrologist") -> OpinionView:
-    """Build an opinion whose four values are 37, 42, 47 and 42."""
-    return OpinionView(
-        expert_name=name, position=position, lower_bound=37, peak=42, upper_bound=47, centroid=42
-    )
 
 
 async def _answer(mode: str, answer: str, **given):

@@ -2,7 +2,6 @@
 
 import random
 import re
-from datetime import UTC, datetime
 
 import pytest
 
@@ -26,52 +25,15 @@ from api.assistant.agent.prompt import (
     result_values,
 )
 from api.assistant.rag.chunkers import _heading_path
-from api.assistant.rag.retrieval import RetrievedChunk
-from api.assistant.views import FuzzyView, ResultView
 from api.db.models import Project
 from api.services.agreement_level import derive_agreement
 from src.calculators.become_calculator import BeCoMeCalculator
 from src.interpreters.agreement_level import AgreementLevel
 from src.models.expert_opinion import ExpertOpinion
 from src.models.fuzzy_number import FuzzyTriangleNumber
+from tests.shared.assistant_builders import make_chunk as _chunk
+from tests.shared.assistant_builders import make_result as _result
 from tests.shared.opinions import make_opinions
-
-
-def _chunk(
-    chunk_text: str = "The best compromise is the midpoint.",
-    *,
-    title: str = "Method",
-    section: str = "Step 3",
-    text: str | None = None,
-) -> RetrievedChunk:
-    return RetrievedChunk(
-        text=text if text is not None else chunk_text,
-        title=title,
-        section=section,
-        url=None,
-        layer="public",
-        score=0.5,
-        chunk_text=chunk_text,
-    )
-
-
-def _result(
-    *,
-    max_error: float = 5.974358974358974,
-    likert_value: int | None = None,
-    likert_decision: str | None = None,
-) -> ResultView:
-    return ResultView(
-        best_compromise=FuzzyView(lower=11.54, peak=14.19, upper=17.19, centroid=14.31),
-        arithmetic_mean=FuzzyView(lower=17.08, peak=20.38, upper=23.38, centroid=20.28),
-        median=FuzzyView(lower=6.0, peak=8.0, upper=11.0, centroid=8.33),
-        max_error=max_error,
-        num_experts=13,
-        agreement_level="moderate",
-        likert_value=likert_value,
-        likert_decision=likert_decision,
-        calculated_at=datetime(2026, 9, 1, tzinfo=UTC),
-    )
 
 
 class TestSystemPrompt:

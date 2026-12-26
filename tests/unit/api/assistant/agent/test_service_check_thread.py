@@ -23,17 +23,19 @@ from api.assistant.agent.service import AssistantService
 from api.logging_config import ContextFilter
 from api.logging_context import set_request_id, set_user_id
 from api.schemas.assistant import AssistantChatResponse
+from tests.shared.assistant_fakes import scripted_model as _model
 from tests.shared.helpers import captured_log_records
 from tests.unit.api.assistant.agent.test_service import (
     SERVICE_LOGGER,
     _ctx,
     _drain,
     _FakeRun,
-    _model,
     _request,
     _say,
     _settings,
 )
+
+pytestmark = pytest.mark.usefixtures("no_dotenv")
 
 # How long a held check waits to be let go. A check that runs on the event loop holds up the
 # coroutine that would let it go, so it waits this long and the test fails instead of hanging.
@@ -42,12 +44,6 @@ _HOLD_SECONDS = 20.0
 _CHECK_NUMBERS = service_module._check_numbers
 _BARE_RECORD = frozenset(vars(logging.makeLogRecord({})))
 _COST = ("input_tokens", "output_tokens", "total_tokens", "llm_calls", "usage_complete")
-
-
-@pytest.fixture(autouse=True)
-def _no_dotenv(monkeypatch, tmp_path):
-    """Keep Settings away from the repository's own .env file."""
-    monkeypatch.chdir(tmp_path)
 
 
 @pytest.fixture

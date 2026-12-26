@@ -11,6 +11,7 @@ from langchain_core.vectorstores import InMemoryVectorStore
 
 from api.assistant.rag.retrieval import DocsRetriever, RetrievalConfig, RetrievedChunk
 from api.config import Settings
+from tests.shared.assistant_builders import make_chunk
 from tests.shared.assistant_fakes import stub_rankings, verbatim_query_model
 from tests.shared.git_repo import track_files
 from tests.shared.scripts import load_script
@@ -20,9 +21,7 @@ ev = load_script("scripts/assistant/eval_retrieval.py")
 
 def _chunk(title: str) -> RetrievedChunk:
     """A RetrievedChunk with only the field the metrics care about (title)."""
-    return RetrievedChunk(
-        text="x", title=title, section="", url=None, layer="public", score=1.0, chunk_text="x"
-    )
+    return make_chunk(title=title)
 
 
 class TestNdcgAt5:
