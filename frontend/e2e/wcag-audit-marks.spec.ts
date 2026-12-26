@@ -52,19 +52,28 @@ for (const theme of ['light', 'dark'] as const) {
 
     test('the selected tab and the row of a menu on the projects page', async ({ page }) => {
       await registerUser(page, `marks-tabs-${theme}-${uniqueId()}@test.com`, 'Mark', 'Reader');
+      const expectRowMark = async (row: Locator) => {
+        await expect(row).toBeFocused();
+        await settled(row);
+        const { left, midY } = await boxOf(row);
+        expect(await paintedContrast(page, { x: left + 0.5, y: midY }, { x: left + 4, y: midY })).toBeGreaterThanOrEqual(MARK);
+      };
       const selected = await boxOf(page.getByRole('tab', { selected: true }));
       const other = await boxOf(page.getByRole('tab', { selected: false }));
       const line = { x: selected.midX, y: selected.bottom - 1 };
       expect(await paintedContrast(page, line, { x: selected.midX, y: selected.bottom - 5 })).toBeGreaterThanOrEqual(MARK);
       expect(await paintedContrast(page, line, { x: other.midX, y: other.bottom - 1 })).toBeGreaterThanOrEqual(MARK);
 
-      await page.getByRole('button', { name: /Mark/ }).focus();
+      // By mouse first: once a key has opened the menu, the browser treats every row as reached by keyboard
+      const account = page.getByRole('button', { name: /Mark/ });
+      await account.click();
+      await page.getByRole('menuitem').last().hover();
+      await expectRowMark(page.getByRole('menuitem').last());
+      await page.keyboard.press('Escape');
+
+      await account.focus();
       await page.keyboard.press('Enter');
-      const row = page.getByRole('menuitem').first();
-      await expect(row).toBeFocused();
-      await settled(row);
-      const { left, midY } = await boxOf(row);
-      expect(await paintedContrast(page, { x: left + 0.5, y: midY }, { x: left + 4, y: midY })).toBeGreaterThanOrEqual(MARK);
+      await expectRowMark(page.getByRole('menuitem').first());
     });
 
     test('the selected chart, and a badge that does not answer the mouse', async ({ page }) => {
