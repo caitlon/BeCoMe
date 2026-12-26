@@ -43,8 +43,10 @@ import {
   RevokeInvitationQuestion,
   useOpinionForm,
 } from "@/components/project";
+import { useRefusal } from "@/components/forms/useRefusal";
 import { api, HttpError } from "@/lib/api";
 import { queryKeys } from "@/lib/queryKeys";
+import { describeError } from "@/lib/errorMessages";
 import { fullName } from "@/lib/names";
 import { Member, ProjectInvitation } from "@/types/api";
 import { useAuth } from "@/contexts/AuthContext";
@@ -52,6 +54,7 @@ import { useErrorToast } from "@/hooks/use-error-toast";
 import { useToast } from "@/hooks/use-toast";
 import { useDocumentTitle } from "@/hooks/useDocumentTitle";
 import { useMediaQuery } from "@/hooks/use-media-query";
+import { useSubmitOnce } from "@/hooks/use-submit-once";
 import { useFocusAfterRetry } from "./projects-focus";
 
 // The 404 answers already acted on. Outside the component: the query cache keeps the error
@@ -61,6 +64,17 @@ const forgottenErrors = new WeakSet<Error>();
 // Projects deleted or left whose cache a page still has to drop. Outside the component: the page
 // can be left and opened anew while the request runs.
 const goneProjects = new WeakMap<QueryClient, Set<string>>();
+
+/** The answer to a save that was refused, for the opinion `shownOpinion` names and no other. */
+function useSaveRefusal(shownOpinion: string, describe: (error: unknown) => string) {
+  const refusal = useRefusal(describe);
+  const [refusedOpinion, setRefusedOpinion] = useState(shownOpinion);
+  if (refusedOpinion !== shownOpinion) {
+    setRefusedOpinion(shownOpinion);
+    refusal.clear();
+  }
+  return refusal;
+}
 
 const ProjectDetail = () => {
   // The API takes an id typed in capitals too. The assistant compares ids, so the page has one form.
@@ -214,6 +228,10 @@ const ProjectDetail = () => {
 
   const myOpinion = opinions.find((o) => o.user_id === user?.id);
   const opinionForm = useOpinionForm(project, myOpinion);
+  // A refused save is about one opinion of one project: with either gone, it is out of date.
+  const saveRefusal = useSaveRefusal(`${projectId}:${!!myOpinion}`, (error) =>
+    describeError(error, tCommon, t("toast.saveFailed")),
+  );
   const otherOpinions = opinions.filter((o) => o.user_id !== user?.id);
   const profileOpinion = profileMember
     ? opinions.find((o) => o.user_id === profileMember.user_id) ?? null
@@ -231,6 +249,15 @@ const ProjectDetail = () => {
     forgetAssistantProject(projectId);
   };
 
+  // The project whose page is on screen, null once the page has gone.
+  const shownProject = useRef<string | null>(null);
+  useEffect(() => {
+    shownProject.current = projectId;
+    return () => {
+      shownProject.current = null;
+    };
+  }, [projectId]);
+
   const saveOpinion = useMutation({
     mutationFn: (values: OpinionFormOutput) =>
       api.createOrUpdateOpinion(projectId, {
@@ -239,20 +266,31 @@ const ProjectDetail = () => {
         peak: values.peak,
         upper_bound: values.upper,
       }),
+    // Taken as the save starts: the callbacks of a running save are those of the latest render.
+    onMutate: () => projectId,
     onSuccess: () => {
       toast({ title: t("toast.opinionSaved") });
       invalidateProject();
     },
-    onError: (error) => {
-      showError(error, t("toast.error"), t("toast.saveFailed"));
+    // This runs after the page has gone too. A toast tells what no strip on screen can: the page
+    // left, or the form behind another tab.
+    onError: (error, _values, savedProject) => {
+      const onPage = shownProject.current === savedProject;
+      if (onPage) saveRefusal.refuse(error);
+      if (!onPage || (!isDesktop && openTab !== "opinions")) {
+        showError(error, t("toast.error"), t("toast.saveFailed"));
+      }
     },
   });
 
-  const handleSaveOpinion = async (values: OpinionFormOutput) => {
-    await saveOpinion.mutateAsync(values).catch(() => {
-      // errors are surfaced via the mutation's onError toast
-    });
-  };
+  // Holds back a second press that lands before the first one has been drawn.
+  const { isLoading: isSaving, run: handleSaveOpinion } = useSubmitOnce(
+    async (values: OpinionFormOutput) => {
+      await saveOpinion.mutateAsync(values).catch(() => {
+        // The mutation's onError tells it.
+      });
+    },
+  );
 
   const handleDeleteProject = async () => {
     try {
@@ -330,7 +368,8 @@ const ProjectDetail = () => {
         form={opinionForm}
         project={project}
         myOpinion={myOpinion}
-        isSaving={saveOpinion.isPending}
+        isSaving={isSaving}
+        refusal={saveRefusal}
         onSubmit={handleSaveOpinion}
         onDelete={() => setDeleteOpinionModalOpen(true)}
       />

@@ -23,7 +23,7 @@ export const DeleteOpinionQuestion = ({ projectId, ...dialog }: DeleteOpinionQue
       loadingText={t("deleteOpinion.deleting")}
       removedText={t("toast.opinionDeleted")}
       failedText={t("toast.deleteOpinionFailed")}
-      // The delete link leaves with the opinion, and Save is off for the emptied form.
+      // The delete link leaves with the opinion.
       focusAfter={() => document.getElementById("your-opinion")}
     />
   );
