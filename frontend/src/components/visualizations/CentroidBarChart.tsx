@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { Fragment, useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { getNiceTickValues } from "recharts";
 import { useElementWidth } from "@/hooks/use-element-width";
@@ -12,7 +12,7 @@ const INSET = 20;
 const PLOT_HEIGHT = 44;
 /** The dot is smaller than the button around it, which a finger can still hit. */
 const TARGET = 24;
-const DETAILS_WIDTH = 330;
+const DETAILS_WIDTH = 360;
 
 interface CentroidBarChartProps {
   readonly opinions: Opinion[];
@@ -147,7 +147,14 @@ function OpinionDots({ opinions, label, toX, y, width }: OpinionDotsProps) {
                   <div className="font-medium">{name}</div>
                   {opinion.position && <div className="text-muted-foreground">{opinion.position}</div>}
                   <div className="mt-1.5 space-y-0.5 font-mono">
-                    <div>{values.join(" | ")}</div>
+                    <div>
+                      {values.map((value, position) => (
+                        <Fragment key={value}>
+                          {position > 0 && " | "}
+                          <span className="whitespace-nowrap">{value}</span>
+                        </Fragment>
+                      ))}
+                    </div>
                     <div className="font-medium">{centroid}</div>
                   </div>
                 </div>
