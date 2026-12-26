@@ -79,7 +79,8 @@ pieces of about 500 characters with a 10% overlap. Every passage keeps its headi
 Twenty-two ways of cutting were measured on development questions, and nine of them tied on how
 often the right passage was among the first five. Cutting at headings was chosen among the nine
 because it is the one that keeps the section name. Cutting where the meaning shifts came last: it
-made few large passages and found the right one in about half of the questions.
+made few large passages and found the right one in about half of the questions. On this page a
+passage counts as the right one when it comes from the right document.
 
 Before a passage is indexed, a caption of one or two sentences is put in front of it, together with
 the document's title. The caption says what the passage is about in plain English, so a passage that
@@ -251,9 +252,9 @@ questions that are about the documentation, putting the whole public documentati
 input instead of three passages was not better either, and it used about 50 times as many tokens.
 
 The measurements also show where the limit lies. On the held-out questions, the search with the
-deployed translator puts the right passage in front of the model for 95% of them. On the separate
-sealed set, the answers carried 47% of the expected facts. The model that writes the answer is the
-weak step, not the search.
+deployed translator puts a passage of the right document in front of the model for 95% of them. On
+the separate sealed set, the answers carried 47% of the expected facts. The model that writes the
+answer is the weak step, not the search.
 
 ## How citations and numbers are checked
 
