@@ -14,7 +14,7 @@ export function StepViewResults() {
   const { t } = useTranslation("onboarding");
 
   return (
-    <div className="flex flex-col items-center px-6 py-8">
+    <div className="flex flex-col items-center px-6 py-8 low:py-2">
       <StepHeader
         icon={BarChart3}
         titleKey="steps.viewResults.title"

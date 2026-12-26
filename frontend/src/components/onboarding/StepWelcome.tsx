@@ -7,12 +7,12 @@ export function StepWelcome() {
   const { t } = useTranslation("onboarding");
 
   return (
-    <div className="flex flex-col items-center justify-center text-center px-6 py-12">
+    <div className="flex flex-col items-center justify-center text-center px-6 py-12 low:py-2">
       <motion.div
         initial={{ scale: 0, rotate: -180 }}
         animate={{ scale: 1, rotate: 0 }}
         transition={{ type: "spring", duration: 0.8 }}
-        className="w-16 h-16 rounded-full bg-primary/10 flex items-center justify-center mb-8"
+        className="w-16 h-16 rounded-full bg-primary/10 flex items-center justify-center mb-8 low:hidden"
       >
         <Sparkles className="icon-lg text-primary" />
       </motion.div>
