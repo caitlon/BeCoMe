@@ -7,6 +7,7 @@ import type { AssistantMessage } from '@/components/assistant/useAssistantChat';
 import { AssistantUIProvider, useAssistantUI } from '@/contexts/AssistantUIContext';
 import { STORAGE_PREFIX } from '@/components/assistant/history-storage';
 import '@/components/assistant/i18n';
+import { setLanguage } from '@tests/support/reader-settings';
 
 // The Czech texts hold the assistant's only in a build that has it.
 vi.stubEnv('VITE_ASSISTANT_ENABLED', 'true');
@@ -174,13 +175,46 @@ describe('AssistantFeed', () => {
         observer.disconnect();
       });
 
-      it('is silent again once the answer has arrived', () => {
-        const { rerender } = renderFeed({ messages: waiting, isPending: true, mode: 'hybrid' });
-        expect(status()).toHaveTextContent(/^Searching the documentation$/);
+      it.each([
+        ['en', 'done', 'Answer ready'],
+        ['en', 'cancelled', 'Stopped'],
+        ['cs', 'done', 'Odpověď je hotová'],
+        ['cs', 'cancelled', 'Zastaveno'],
+      ] as const)('tells in %s how a turn ended: %s', async (language, ending, text) => {
+        await setLanguage(language);
+        const { rerender } = renderFeed({ messages: waiting, isPending: true });
 
-        rerender({ messages: [waiting[0], answer('A.')], isPending: false, mode: 'hybrid' });
+        rerender({ messages: [waiting[0], answer('A.', { status: ending })], isPending: false });
+
+        expect(status()).toHaveTextContent(new RegExp(`^${text}$`));
+      });
+
+      it('leaves a failed turn to its alert', () => {
+        const { rerender } = renderFeed({ messages: waiting, isPending: true });
+
+        rerender({ messages: [waiting[0], failure(503)], isPending: false });
+
+        expect(screen.getByRole('alert')).toBeInTheDocument();
+        expect(status()).toBeEmptyDOMElement();
+      });
+
+      it('says nothing about a stopped turn that was there before', () => {
+        renderFeed({ messages: [user('Q'), answer('A.', { status: 'cancelled' })] });
 
         expect(status()).toBeEmptyDOMElement();
+      });
+
+      it('tells the end of each of two turns', () => {
+        const first = [waiting[0], answer('A.')];
+        const { rerender } = renderFeed({ messages: waiting, isPending: true });
+        rerender({ messages: first, isPending: false });
+        expect(status()).toHaveTextContent(/^Answer ready$/);
+
+        rerender({ messages: [...first, user('Q2'), answer('', { status: 'pending' })], isPending: true });
+        expect(status()).toHaveTextContent(/^Answering$/);
+
+        rerender({ messages: [...first, user('Q2'), answer('A2.')], isPending: false });
+        expect(status()).toHaveTextContent(/^Answer ready$/);
       });
     });
 

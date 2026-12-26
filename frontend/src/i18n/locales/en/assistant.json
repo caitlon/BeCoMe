@@ -49,6 +49,8 @@
     "older": "Older messages are no longer sent with new questions."
   },
   "message": {
+    "you": "You",
+    "ready": "Answer ready",
     "sources": "Sources",
     "localCopy": "Local copy",
     "localHint": "From the thesis and articles, which have no public page.",

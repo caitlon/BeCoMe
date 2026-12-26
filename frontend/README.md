@@ -204,6 +204,9 @@ The three calls that send a localised email, `register`, `resendVerification` an
   page, and the end of the page leads back into it. The panel lies over the right 440 px. Escape
   pressed on the page closes it and uncovers the control that has the focus; a running answer goes on. On
   a phone the panel is modal.
+- **The conversation of the assistant.** Each message starts with its author in hidden text. The log is
+  busy while an answer comes, and a screen reader may skip what arrives in that time: `AssistantPendingStatus`
+  says "Answer ready" or "Stopped", and a failure has its alert.
 - **Small targets.** The checkbox is drawn at 16 px and takes a press on 24 by a pseudo-element. A link in
   the lists of the footer reaches 24 px by its padding.
 - **Names of repeated buttons.** The buttons of a project card and of an invitation go on with the name

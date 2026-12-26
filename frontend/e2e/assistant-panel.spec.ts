@@ -100,6 +100,12 @@ test.describe('Assistant panel', () => {
     await expect(feed).toContainText('The best compromise is the midpoint of the mean and the median');
     await expect(feed.getByRole('button', { name: /Reading the result/ })).toBeVisible();
     await expect(box(page)).toHaveValue('');
+    await expect(feed).toMatchAriaSnapshot(`
+      - log "Conversation":
+        - text: "/^You: ${QUESTION.replace('?', '\\\\?')} Assistant:$/"
+        - paragraph: /The best compromise is the midpoint/
+    `);
+    await expect(page.getByRole('dialog').getByRole('status')).toHaveText('Answer ready');
 
     await feed.getByRole('button', { name: /Reading the result/ }).click();
     await expect(feed.getByText(SOURCE.snippet)).toBeVisible();
@@ -129,7 +135,8 @@ test.describe('Assistant panel', () => {
 
     await stop.click();
     expect((await aborted).failure()?.errorText).toMatch(/abort|cancel/i);
-    await expect(page.getByText('Stopped')).toBeVisible();
+    await expect(page.getByRole('log').getByText('Stopped')).toBeVisible();
+    await expect(dialog.getByRole('status')).toHaveText('Stopped');
     await expect(page.getByRole('button', { name: 'Send' })).toBeVisible();
 
     // With nothing running the same key closes the panel, so it is one the panel acts on.
@@ -388,6 +395,11 @@ test.describe('Assistant panel', () => {
     expect((await requestSent).postDataJSON()).toMatchObject({ locale: 'cs' });
     await expect(dialog.getByRole('log', { name: 'Konverzace' })).toContainText('is the midpoint of the mean and the median');
     await expect(dialog.getByRole('button', { name: /Reading the result/ })).toBeVisible();
+    await expect(dialog.getByRole('log')).toMatchAriaSnapshot(`
+      - log:
+        - text: "/^Vy: ${QUESTION.replace('?', '\\\\?')} Asistent:$/"
+    `);
+    await expect(dialog.getByRole('status')).toHaveText('Odpověď je hotová');
   });
 
   test('draws the whole conversation in the dark theme', async ({ page }) => {
