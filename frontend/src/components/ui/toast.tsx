@@ -48,7 +48,7 @@ function Toast({
     <ToastPrimitives.Root
       className={cn(toastVariants({ variant }), className)}
       // Inline, because a modal layer that opens over the toast writes `pointer-events: none`
-      // on it inline, which no class can override.
+      // on it inline, which a plain class cannot override.
       style={{ pointerEvents: "auto", ...style }}
       {...props}
     />
