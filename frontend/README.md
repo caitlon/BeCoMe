@@ -203,9 +203,8 @@ The three calls that send a localised email, `register`, `resendVerification` an
   page, and the end of the page leads back into it. The panel lies over the right 440 px. Escape
   pressed on the page closes it and uncovers the control that has the focus; a running answer goes on. On
   a phone the panel is modal.
-- **Small targets.** A control drawn under 24 px takes a press on 24, as the checkbox does by a
-  pseudo-element and a link in the lists of the footer by its padding, or stands clear of its
-  neighbours, as WCAG 2.5.8 allows.
+- **Small targets.** The checkbox is drawn at 16 px and takes a press on 24 by a pseudo-element. A link in
+  the lists of the footer reaches 24 px by its padding.
 - **Names of repeated buttons.** The buttons of a project card and of an invitation go on with the name
   of the project for a screen reader.
 - **Dialogs.** Closing a dialog or a sheet gives the focus back to what opened it, the menu's
