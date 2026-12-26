@@ -18,7 +18,7 @@ from html.entities import html5
 from typing import NamedTuple
 
 from api.assistant.agent.inline_markup import read_paragraphs
-from api.assistant.agent.list_numbering import literal_ranges
+from api.assistant.agent.list_numbering import LITERAL_BLOCKS, block_ranges
 from api.assistant.agent.reference_characters import REFERENCE, REPLACEMENT, decode_reference
 from api.utils.invisible import strip_invisible
 
@@ -181,13 +181,8 @@ def _literal_ranges(text: str) -> Iterator[tuple[int, int]]:
     :return: ``(start, end)`` ranges: the blocks of code and HTML, then for each paragraph and
         heading an escaped ``&``, the code spans, the tags and the autolinks.
     """
-    try:
-        blocks = literal_ranges(text)
-        paragraphs = read_paragraphs(text).markup
-    except ValueError:  # a lone surrogate
-        return
-    yield from blocks
-    for paragraph in paragraphs:
+    yield from block_ranges(text, LITERAL_BLOCKS)
+    for paragraph in read_paragraphs(text).markup:
         for piece in paragraph:
             if piece.kind in ("literal", "autolink"):
                 yield piece.start, piece.end

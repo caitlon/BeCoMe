@@ -277,6 +277,17 @@ class TestReferencesAfterAnOpenBlockOfHtml:
         """
         assert "55" in find_ungrounded_numbers(answer, [])
 
+    def test_a_far_quote_under_a_definition_alone_is_read_as_written_too(self):
+        """
+        GIVEN an answer that is one definition for the parser, whose title goes on in a line with quote
+              marks four columns in
+        WHEN the numbers are checked
+        THEN the reference is read decoded and as written, though the answer has no block
+        """
+        answer = "[a]: /u '\n    > > <!x &#55;000'"
+
+        assert find_ungrounded_numbers(answer, []) == ["7000", "55", "000"]
+
     def test_a_grounded_one_is_quiet(self):
         """
         GIVEN such a block with a reference, and a source with its number in both forms

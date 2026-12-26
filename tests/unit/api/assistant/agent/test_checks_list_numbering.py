@@ -680,12 +680,45 @@ class TestNumberingIsReadInLinearTime:
         assert_linear_time(build, size, read)
 
 
+class TestTheSourcesOfATurnAreReadOnce:
+    """The checks of one turn share what they read from the sources."""
+
+    def test_a_second_answer_against_the_same_sources_reads_none_again(self):
+        """
+        GIVEN two answers and the same sources in lists of their own, one source twice
+        WHEN both are checked, and a third answer against other sources
+        THEN the sources are read once for the first two, and each answer gets its own report
+        """
+        clear_text_caches()
+
+        first = find_ungrounded_numbers("5 and 7", ["5 of 9", "5 of 9"])
+        second = find_ungrounded_numbers("9 and 8", ["5 of 9", "5 of 9"])
+        third = find_ungrounded_numbers("5", ["7"])
+
+        assert (first, second, third) == (["7"], ["8"], ["5"])
+        assert (checks._grounding.cache_info().hits, checks._grounding.cache_info().misses) == (
+            1,
+            2,
+        )
+
+
 # A surrogate pair split in two: in a Python string, two lone surrogates.
 _SURROGATES = chr(0xD83D) + chr(0xDE00)
 
 
 class TestAnAnswerTheReaderCannotRead:
     """An answer that makes the markdown parser raise is checked as plain text."""
+
+    def test_a_source_the_parser_cannot_read_still_supports_a_number(self):
+        """
+        GIVEN a source with a quote and a lone surrogate, which the parser cannot read
+        WHEN an answer with its number is checked against it
+        THEN the source supports the number, as it is not one with too many quotes
+        """
+        source = f"> The total is 7000 {_SURROGATES}"
+
+        assert find_ungrounded_numbers("It is 7000.", [source]) == []
+        assert find_ungrounded_numbers("It is 7001.", [source]) == ["7001"]
 
     @pytest.mark.parametrize(
         "answer",
