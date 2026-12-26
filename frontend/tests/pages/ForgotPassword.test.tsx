@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { render } from '@tests/utils';
+import { deferred } from '@tests/support/deferred';
 import { listenToTheFocus } from '@tests/support/focus';
 import { mockTurnstileReset } from '@tests/support/turnstile-field';
 import i18n from '@/i18n';
@@ -224,6 +225,46 @@ describe('ForgotPassword', () => {
     expect(screen.queryByText(/reset link is on its way/i)).not.toBeInTheDocument();
     expect(getEmailInput()).toBeInTheDocument();
     expect(getSubmitButton()).toBeInTheDocument();
+  });
+
+  describe('an answer that comes after the page has gone', () => {
+    const sendAndLeave = async () => {
+      const user = userEvent.setup();
+      const answer = deferred<void>();
+      mockForgotPassword.mockReturnValueOnce(answer.promise);
+      const { unmount } = render(<ForgotPassword />);
+      await user.type(getEmailInput(), 'user@example.com');
+      await user.click(getSubmitButton());
+      await waitFor(() => expect(mockForgotPassword).toHaveBeenCalled());
+      unmount();
+      return answer;
+    };
+
+    it('says a limit in a toast', async () => {
+      const answer = await sendAndLeave();
+
+      await act(async () => answer.reject(new RateLimitError('Too many requests', 45)));
+
+      expect(mockToast).toHaveBeenCalledExactlyOnceWith({
+        description: 'Too many attempts. Please try again in 45s.',
+        variant: 'destructive',
+      });
+    });
+
+    // A failure can be specific to a registered address, so it must not be told apart from
+    // a success even here.
+    it.each([
+      ['a success', undefined],
+      ['a 400', new HttpError('Refused', 400)],
+      ['a 500', new ServerError()],
+      ['a lost connection', new NetworkError()],
+    ])('says nothing of %s', async (_case, error) => {
+      const answer = await sendAndLeave();
+
+      await act(async () => (error ? answer.reject(error) : answer.resolve()));
+
+      expect(mockToast).not.toHaveBeenCalled();
+    });
   });
 
   it('shows a loading state during submission', async () => {

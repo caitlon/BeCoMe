@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { render } from '@tests/utils';
+import { deferred } from '@tests/support/deferred';
 import { listenToTheFocus } from '@tests/support/focus';
 import { mockTurnstileReset } from '@tests/support/turnstile-field';
 import i18n from '@/i18n';
@@ -426,6 +427,24 @@ describe('Register', () => {
 
     expect(mockNavigate).not.toHaveBeenCalled();
     expect(screen.queryByRole('button', { name: /create account/i })).not.toBeInTheDocument();
+  });
+
+  it('says a refusal in a toast when the answer comes after the page has gone', async () => {
+    const user = userEvent.setup();
+    const answer = deferred<void>();
+    mockApiRegister.mockReturnValueOnce(answer.promise);
+    const { unmount } = render(<Register />);
+    await fillValidForm(user);
+    await user.click(getSubmitButton());
+    await waitFor(() => expect(mockApiRegister).toHaveBeenCalled());
+
+    unmount();
+    await act(async () => answer.reject(new HttpError('Refused', 409)));
+
+    expect(mockToast).toHaveBeenCalledExactlyOnceWith({
+      description: 'Failed to create account',
+      variant: 'destructive',
+    });
   });
 
   describe('the answer to a refused registration', () => {

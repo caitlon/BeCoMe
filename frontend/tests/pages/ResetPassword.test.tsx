@@ -1,7 +1,8 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { fireEvent, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { render } from '@tests/utils';
+import { deferred } from '@tests/support/deferred';
 import { listenToTheFocus } from '@tests/support/focus';
 import ResetPassword from '@/pages/ResetPassword';
 import { HttpError, NetworkError, RateLimitError, ServerError } from '@/lib/errors';
@@ -206,6 +207,25 @@ describe('ResetPassword', () => {
     finishProbe();
 
     await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith('/login'));
+  });
+
+  it('says a bad link in a toast when the answer comes after the page has gone', async () => {
+    const user = userEvent.setup();
+    const answer = deferred<void>();
+    mockResetPassword.mockReturnValueOnce(answer.promise);
+    const { unmount } = render(<ResetPassword />);
+    await user.type(getPasswordInput(), 'BrandNewPass456!');
+    await user.type(getConfirmInput(), 'BrandNewPass456!');
+    await user.click(getSubmitButton());
+    await waitFor(() => expect(mockResetPassword).toHaveBeenCalled());
+
+    unmount();
+    await act(async () => answer.reject(new HttpError('Invalid or expired reset token', 400)));
+
+    expect(mockToast).toHaveBeenCalledExactlyOnceWith({
+      description: 'This reset link is invalid or has expired.',
+      variant: 'destructive',
+    });
   });
 
   describe('when the reset is refused', () => {

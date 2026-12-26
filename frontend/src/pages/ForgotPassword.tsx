@@ -85,7 +85,8 @@ const ForgotPassword = () => {
       // whether or not the address exists, mirroring the backend's 202-always answer.
       // That includes a 5xx or a dropped connection, since the registered-address
       // branch does writes the unknown-address one skips, so a server fault can be
-      // specific to real accounts.
+      // specific to real accounts. For the same reason a page the person has left says
+      // nothing of it (no `tellIfGone`): a success says nothing there either.
       setSubmitted(true);
     }
   });
