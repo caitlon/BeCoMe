@@ -461,3 +461,50 @@
     scroll-behavior: auto !important;
   }
 }
+
+/*
+  Windows high contrast. The system repaints the page: it drops fills and shadows and shows transparent
+  borders. So the focus gets an outline here, and what speaks by its fill gets `solid-mark` or
+  `outlined-mark`. Outside every layer, so the rules win over the utilities of a component.
+*/
+@media (forced-colors: active) {
+  .solid-mark {
+    background-color: CanvasText;
+  }
+
+  .outlined-mark {
+    outline: 1px solid CanvasText;
+    outline-offset: -1px;
+  }
+
+  [role='tab'][aria-selected='true'] {
+    border-color: Highlight;
+  }
+
+  [role='tab'][aria-selected='false'] {
+    border-color: Canvas;
+  }
+
+  /* A drawing keeps its own colours in this mode, which can be black on black */
+  svg [stroke^='hsl'],
+  svg [stroke^='var'] {
+    stroke: CanvasText;
+  }
+
+  svg [fill^='hsl'],
+  svg [fill^='var'] {
+    fill: CanvasText;
+  }
+
+  :focus-visible:not(main),
+  [role='menuitem']:focus,
+  [role='option']:focus {
+    outline: 2px solid Highlight;
+    outline-offset: 2px;
+  }
+
+  [role='menuitem']:focus,
+  [role='option']:focus {
+    outline-offset: -2px;
+  }
+}

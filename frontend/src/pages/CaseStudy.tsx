@@ -318,11 +318,11 @@ function OpinionDistribution({ caseStudy }: { readonly caseStudy: IntervalCaseSt
         aria-hidden="true"
       >
         <div className="flex items-center gap-1.5">
-          <div className="w-2 h-2 rounded-full bg-primary" />
+          <div className="solid-mark w-2 h-2 rounded-full bg-primary" />
           <span>{t("common.bestProposal")}</span>
         </div>
         <div className="flex items-center gap-1.5">
-          <div className="w-4 h-2 rounded-full bg-primary/50" />
+          <div className="outlined-mark w-4 h-2 rounded-full bg-primary/50" />
           <span>{t("common.opinionRange")}</span>
         </div>
       </div>
@@ -343,14 +343,14 @@ function OpinionDistribution({ caseStudy }: { readonly caseStudy: IntervalCaseSt
             </div>
             <div className="relative h-2 rounded-full bg-primary/10">
               <div
-                className="absolute h-2 bg-primary/50 rounded-full"
+                className="outlined-mark absolute h-2 bg-primary/50 rounded-full"
                 style={{
                   left: `${percent(opinion.lowerLimit)}%`,
                   width: `${percent(opinion.upperLimit) - percent(opinion.lowerLimit)}%`,
                 }}
               />
               <div
-                className="absolute w-2 h-2 -translate-x-1/2 bg-primary rounded-full"
+                className="solid-mark absolute w-2 h-2 -translate-x-1/2 bg-primary rounded-full"
                 style={{ left: `${percent(opinion.bestProposal)}%` }}
               />
             </div>

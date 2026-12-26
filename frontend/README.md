@@ -204,6 +204,9 @@ The three calls that send a localised email, `register`, `resendVerification` an
   page: the ring of the buttons on the black bands, the row of a menu, the selected tab and the dots
   of the tour. `TabsList` draws an underline for the tabs of a page and, with
   `variant="segmented"`, a bordered segment for a switch inside a card.
+- **Windows high contrast.** The system drops fills and shadows, so the last block of `src/index.css`
+  draws the focus as an outline. An element that speaks by its fill takes the class `solid-mark` or
+  `outlined-mark`. `e2e/wcag-audit-forced-colours.spec.ts` checks both in Chromium's emulation.
 - **Audit.** `e2e/wcag-audit.spec.ts` runs axe-core with the WCAG 2.0 and 2.1 A and AA tags. It
   covers the landing, about, docs, FAQ, privacy, terms, case studies, case study, login, register and
   404 pages, the landing and login pages in the dark theme, and the projects, onboarding and
