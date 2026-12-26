@@ -35,6 +35,19 @@ function createMatchMediaMock(matches: boolean) {
   return { mql, listeners };
 }
 
+/**
+ * Puts a storage that refuses every read in place of localStorage. happy-dom 21 binds the
+ * methods of its storage at their first use, so a spy on Storage.prototype that comes
+ * later is never called.
+ */
+function blockStorageReads() {
+  const getItem = vi.fn(() => {
+    throw new DOMException('storage blocked', 'SecurityError');
+  });
+  vi.stubGlobal('localStorage', { getItem });
+  return getItem;
+}
+
 describe('ThemeProvider', () => {
   beforeEach(() => {
     localStorage.clear();
@@ -255,9 +268,7 @@ describe('ThemeProvider', () => {
   });
 
   it('falls back to defaultTheme when localStorage cannot be read', () => {
-    vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
-      throw new Error('storage blocked');
-    });
+    const getItem = blockStorageReads();
 
     render(
       <ThemeProvider defaultTheme="light">
@@ -265,6 +276,7 @@ describe('ThemeProvider', () => {
       </ThemeProvider>
     );
 
+    expect(getItem).toHaveBeenCalledWith('vite-ui-theme');
     expect(screen.getByTestId('theme')).toHaveTextContent('light');
   });
 
@@ -368,15 +380,14 @@ describe('ThemeProvider', () => {
       expect(seen.every((entry) => entry.startsWith('system/'))).toBe(true);
     });
 
-    it('keeps the default when nothing is stored or storage cannot be read', async () => {
+    it('keeps the default when nothing is stored or storage cannot be read', () => {
       const seen = renderRecording('light');
       expect(seen[seen.length - 1]).toBe('light/light');
 
-      vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
-        throw new Error('storage blocked');
-      });
+      const getItem = blockStorageReads();
       const blocked = renderRecording('light');
-      await waitFor(() => expect(blocked[blocked.length - 1]).toBe('light/light'));
+      expect(getItem).toHaveBeenCalledWith('vite-ui-theme');
+      expect(blocked[blocked.length - 1]).toBe('light/light');
     });
   });
 });
