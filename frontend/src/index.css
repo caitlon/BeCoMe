@@ -365,6 +365,16 @@
     @apply bg-background text-foreground font-sans antialiased;
   }
 
+  /* A control that gets the focus from the keyboard, or a target of a jump, stops clear of the fixed
+     header (4rem and its border) and of the edge below, with room for its ring. The tour has two bars more. */
+  html {
+    scroll-padding-block: 4.75rem 0.75rem;
+  }
+
+  html:has([data-tour-bar]) {
+    scroll-padding-block: 9.25rem 5.25rem;
+  }
+
   a:focus-visible {
     outline: 2px solid hsl(var(--ring));
     outline-offset: 2px;
@@ -379,7 +389,7 @@
 
   /* Skip to content link */
   .skip-to-content {
-    position: absolute;
+    position: fixed;
     left: -9999px;
     top: 0;
     z-index: 9999;
