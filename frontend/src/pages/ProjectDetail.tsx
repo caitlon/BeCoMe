@@ -242,6 +242,15 @@ const ProjectDetail = () => {
     forgetAssistantProject(projectId);
   };
 
+  // The project whose page is on screen, null once the page has gone.
+  const shownProject = useRef<string | null>(null);
+  useEffect(() => {
+    shownProject.current = projectId;
+    return () => {
+      shownProject.current = null;
+    };
+  }, [projectId]);
+
   const saveOpinion = useMutation({
     mutationFn: (values: OpinionFormOutput) =>
       api.createOrUpdateOpinion(projectId, {
@@ -250,18 +259,24 @@ const ProjectDetail = () => {
         peak: values.peak,
         upper_bound: values.upper,
       }),
+    // Taken as the save starts: the callbacks of a running save are those of the latest render.
+    onMutate: () => projectId,
     onSuccess: () => {
       toast({ title: t("toast.opinionSaved") });
       invalidateProject();
     },
-    onError: (error) => saveRefusal.refuse(error),
+    // This runs after the page has gone too, where no strip could be seen.
+    onError: (error, _values, savedProject) => {
+      if (shownProject.current === savedProject) saveRefusal.refuse(error);
+      else showError(error, t("toast.error"), t("toast.saveFailed"));
+    },
   });
 
   // Holds back a second press that lands before the first one has been drawn.
   const { isLoading: isSaving, run: handleSaveOpinion } = useSubmitOnce(
     async (values: OpinionFormOutput) => {
       await saveOpinion.mutateAsync(values).catch(() => {
-        // The answer is the form's to show, through the mutation's onError.
+        // The mutation's onError tells it.
       });
     },
   );

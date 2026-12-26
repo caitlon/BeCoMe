@@ -877,6 +877,39 @@ describe('ProjectDetail - Opinion Save', () => {
     expect(screen.queryByText(text)).not.toBeInTheDocument();
   });
 
+  // On the page the strip alone says it, which the tests above hold.
+  it.each([
+    ['left the page', (page: ReturnType<typeof render>) => page.unmount()],
+    [
+      'gone to another project',
+      (page: ReturnType<typeof render>) => {
+        address.id = 'project-2';
+        page.rerender(<ProjectDetail />);
+      },
+    ],
+  ])('says by a toast that a save failed after the person has %s', async (_, leave) => {
+    onTestFinished(() => {
+      address.id = 'project-1';
+    });
+    const save = deferred<void>();
+    mockApi.createOrUpdateOpinion.mockReturnValue(save.promise);
+    const page = render(<ProjectDetail />);
+    await saveOpinion();
+    await waitFor(() => expect(mockApi.createOrUpdateOpinion).toHaveBeenCalled());
+
+    leave(page);
+    await act(async () => save.reject(new ServerError('Broken', 500)));
+
+    await waitFor(() =>
+      expect(mockToast).toHaveBeenCalledExactlyOnceWith({
+        title: 'Error',
+        description: UNAVAILABLE,
+        variant: 'destructive',
+      }),
+    );
+    expect(screen.queryByText(UNAVAILABLE)).not.toBeInTheDocument();
+  });
+
   it('keeps the refusal and what was typed when the layout changes, without saying it again', async () => {
     mockApi.createOrUpdateOpinion.mockRejectedValue(new ServerError('Broken', 500));
     const { rerender } = render(<ProjectDetail />);
