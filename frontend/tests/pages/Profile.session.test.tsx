@@ -15,6 +15,7 @@ vi.mock('@/lib/api', () => ({
     getCurrentUser: vi.fn(),
     updateCurrentUser: vi.fn(),
     uploadPhoto: vi.fn(),
+    deletePhoto: vi.fn(),
     setOnSessionExpired: vi.fn(),
     sessionChanged: vi.fn(),
   },
@@ -147,4 +148,34 @@ describe('Profile - a write leaves the page standing', () => {
     await user.keyboard('{Enter}');
     expect(await screen.findByRole('alertdialog')).toBeInTheDocument();
   });
+
+  it.each(['the name', 'the deletion'])(
+    'keeps a new name and a deleted photo when %s is answered first',
+    async (first) => {
+      const user = userEvent.setup();
+      const signedIn = signedInUser({ photo_url: 'https://example.com/old.jpg' });
+      const saved = deferred<User>();
+      const deleted = deferred<void>();
+      vi.mocked(api.updateCurrentUser).mockReturnValueOnce(saved.promise);
+      vi.mocked(api.deletePhoto).mockReturnValueOnce(deleted.promise);
+      await openProfile(user, signedIn);
+      await user.clear(screen.getByLabelText('First Name'));
+      await user.type(screen.getByLabelText('First Name'), 'Jane');
+      await user.click(screen.getByRole('button', { name: 'Save Changes' }));
+      await user.click(screen.getByRole('button', { name: 'Delete photo' }));
+      await user.click(await screen.findByRole('button', { name: 'Delete' }));
+
+      // The name was written while the photo was still there, so its answer names it.
+      const answers = [
+        () => saved.resolve({ ...signedIn, first_name: 'Jane' }),
+        () => deleted.resolve(),
+      ];
+      if (first === 'the deletion') answers.reverse();
+      for (const answer of answers) await act(async () => answer());
+
+      expect(await screen.findByRole('heading', { name: 'Jane Doe' })).toBeInTheDocument();
+      expect(screen.getByLabelText('First Name')).toHaveValue('Jane');
+      expect(screen.queryByRole('button', { name: 'Delete photo' })).not.toBeInTheDocument();
+    }
+  );
 });

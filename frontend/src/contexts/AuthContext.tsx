@@ -34,12 +34,12 @@ interface AuthContextType {
   readonly logout: () => Promise<void>;
   readonly refreshUser: () => Promise<void>;
   /**
-   * Replaces the signed-in user with a fresh copy the caller already holds (the
-   * response of a write), without refreshUser's status flip to 'loading', which
-   * makes ProtectedRoute swap the whole page for a loader and remount it. A write that
-   * answers with nothing passes a function, which gets the user held at that moment.
+   * Updates the signed-in user with what the caller already holds (the response of a
+   * write), without refreshUser's status flip to 'loading', which
+   * makes ProtectedRoute swap the whole page for a loader and remount it. Fields left out
+   * stay as they are, so of two writes that overlap neither takes back what the other wrote.
    */
-  readonly setCurrentUser: (next: User | ((held: User) => User)) => void;
+  readonly setCurrentUser: (written: Pick<User, 'id'> & Partial<User>) => void;
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
@@ -357,13 +357,13 @@ export function AuthProvider({ children }: { readonly children: React.ReactNode 
   // response arrived after a sign-out or a switch of account, and it must not undo either.
   // The epoch stays: a profile write must not discard a session check in flight, which may
   // be about to show another account.
-  const setCurrentUser = useCallback((next: User | ((held: User) => User)) => {
+  const setCurrentUser = useCallback((written: Pick<User, 'id'> & Partial<User>) => {
     const held = userRef.current;
-    if (held === null) return;
-    const written = typeof next === 'function' ? next(held) : next;
-    if (written.id !== held.id) return;
+    if (held === null || held.id !== written.id) {
+      return;
+    }
     profileWriteSeqRef.current += 1;
-    updateUser(written);
+    updateUser({ ...held, ...written });
     setStatus((current) => (current === 'loading' ? 'authenticated' : current));
   }, [updateUser]);
 

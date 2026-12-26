@@ -148,8 +148,8 @@ const Profile = () => {
 
     setIsUploadingPhoto(true);
     try {
-      const { photo_url } = await api.uploadPhoto(file);
-      setCurrentUser((held) => ({ ...held, photo_url }));
+      const { id, photo_url } = await api.uploadPhoto(file);
+      setCurrentUser({ id, photo_url });
       toast({ title: t("toast.photoUpdated") });
     } catch (error) {
       showError(error, t("toast.error"), t("toast.photoFailed"));
@@ -161,9 +161,11 @@ const Profile = () => {
   };
 
   const handleDeletePhoto = async () => {
+    /* v8 ignore next -- defensive guard: only a signed-in page asks */
+    if (!user) return;
     try {
       await api.deletePhoto();
-      setCurrentUser((held) => ({ ...held, photo_url: null }));
+      setCurrentUser({ id: user.id, photo_url: null });
       setPhotoModalOpen(false);
       toast({ title: t("toast.photoDeleted") });
     } catch {
@@ -182,12 +184,8 @@ const Profile = () => {
         first_name: data.firstName,
         last_name: data.lastName || undefined,
       });
-      // Only what this form writes: a photo deleted meanwhile is in `held`, not in this answer.
-      setCurrentUser((held) => ({
-        ...held,
-        first_name: saved.first_name,
-        last_name: saved.last_name,
-      }));
+      // Only what this form writes: the answer can be older than a photo changed meanwhile.
+      setCurrentUser({ id: saved.id, first_name: saved.first_name, last_name: saved.last_name });
       // The page is not mounted anew, so the form has to be given what the server kept.
       profileForm.reset({ firstName: saved.first_name, lastName: saved.last_name ?? "" });
       toast({ title: t("toast.profileUpdated") });

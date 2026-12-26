@@ -155,7 +155,7 @@ describe('AuthContext', () => {
     expect(result.current.status).toBe('authenticated')
   })
 
-  it('setCurrentUser gives a function the user held at that moment', async () => {
+  it('setCurrentUser leaves the fields it is not given as they are', async () => {
     vi.mocked(api.getCurrentUser).mockResolvedValue(createUser({ id: '1', first_name: 'Old' }))
     const { result } = renderHook(() => useAuth(), {
       wrapper: AuthTestProviders,
@@ -164,7 +164,8 @@ describe('AuthContext', () => {
 
     act(() => {
       result.current.setCurrentUser(createUser({ id: '1', first_name: 'New' }))
-      result.current.setCurrentUser((held) => ({ ...held, photo_url: null }))
+      result.current.setCurrentUser({ id: '1', photo_url: null })
+      result.current.setCurrentUser({ id: '2', first_name: 'Stranger' })
     })
 
     expect(result.current.user).toMatchObject({ first_name: 'New', photo_url: null })

@@ -191,7 +191,11 @@ describe('Profile - Edit Profile', () => {
 
     await waitFor(() => expect(screen.getByLabelText('First Name')).toHaveValue('Jane'));
     expect(screen.getByLabelText('Last Name')).toHaveValue('');
-    expect(mockSetCurrentUser).toHaveBeenCalledExactlyOnceWith(saved);
+    expect(mockSetCurrentUser).toHaveBeenCalledExactlyOnceWith({
+      id: saved.id,
+      first_name: saved.first_name,
+      last_name: saved.last_name,
+    });
     expect(mockRefreshUser).not.toHaveBeenCalled();
   });
 
@@ -446,7 +450,10 @@ describe('Profile - Photo Upload', () => {
 
     await waitFor(() => {
       expect(mockApi.uploadPhoto).toHaveBeenCalledWith(validFile);
-      expect(mockSetCurrentUser).toHaveBeenCalledExactlyOnceWith(saved);
+      expect(mockSetCurrentUser).toHaveBeenCalledExactlyOnceWith({
+        id: saved.id,
+        photo_url: saved.photo_url,
+      });
       expect(mockToast).toHaveBeenCalledWith(
         expect.objectContaining({ title: 'Profile photo updated' })
       );
@@ -617,7 +624,7 @@ describe('Profile - Photo Delete', () => {
     );
     expect(screen.queryByRole('button', { name: 'Delete photo' })).not.toBeInTheDocument();
     expect(mockApi.deletePhoto).toHaveBeenCalledTimes(1);
-    expect(mockSetCurrentUser).toHaveBeenCalledExactlyOnceWith({ ...mockUser, photo_url: null });
+    expect(mockSetCurrentUser).toHaveBeenCalledExactlyOnceWith({ id: mockUser.id, photo_url: null });
     // Its loading status would swap the whole page for a loader.
     expect(mockRefreshUser).not.toHaveBeenCalled();
     expect(mockToast).toHaveBeenCalledWith({ title: 'Profile photo removed' });
