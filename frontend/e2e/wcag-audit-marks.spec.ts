@@ -64,7 +64,7 @@ for (const theme of ['light', 'dark'] as const) {
       await expect(row).toBeFocused();
       await settled(row);
       const { left, midY } = await boxOf(row);
-      expect(await paintedContrast(page, { x: left + 1, y: midY }, { x: left + 4, y: midY })).toBeGreaterThanOrEqual(MARK);
+      expect(await paintedContrast(page, { x: left + 0.5, y: midY }, { x: left + 4, y: midY })).toBeGreaterThanOrEqual(MARK);
     });
 
     test('the selected chart, and a badge that does not answer the mouse', async ({ page }) => {
