@@ -5,7 +5,9 @@ import {
   type Breadcrumb,
   type BrowserOptions,
   type ErrorEvent,
+  type EventHint,
 } from "@sentry/react";
+import { knownText, REDACTED, reportText } from "@/lib/error-text";
 
 /**
  * Query parameters that carry a credential and must never reach the error tracker.
@@ -15,8 +17,6 @@ import {
  * breadcrumbs would otherwise carry it verbatim.
  */
 const SENSITIVE_PARAMS = ["token", "access_token", "refresh_token"];
-
-const REDACTED = "[redacted]";
 
 /**
  * Replace the value of every credential-bearing query parameter in a URL.
@@ -46,17 +46,38 @@ export function scrubUrl(raw: string): string {
 }
 
 /**
- * Strip credentials from the URL an event reports, stop the lookup of the sender's city, and drop
- * what the SDK copies beside the error.
+ * Strip an event of credentials and of what a person or the server wrote.
  *
- * Sentry looks up the city of the connection's address even when it does not store the
- * address, unless the event brings a `geo` of its own. `extra` holds only the SDK's own copies, of an
- * object thrown in place of an error and of the arguments of a callback that threw. They quote an
- * element with its labels, and no option of the SDK masks them there.
+ * - The text of every error in it, a `cause` included, is rebuilt from known texts.
+ * - Sentry looks up the city of the connection's address even when it does not store the address,
+ *   unless the event brings a `geo` of its own.
+ * - `extra` holds only the SDK's own copies, of an object thrown in place of an error and of the
+ *   arguments of a callback that threw. They quote an element with its labels, and no option of
+ *   the SDK masks them there.
  */
-export function scrubEvent(event: ErrorEvent): ErrorEvent {
-  event.user = { ...event.user, geo: {} };
+export function scrubEvent(event: ErrorEvent, hint: EventHint = {}): ErrorEvent {
+  for (const error of event.exception?.values ?? []) {
+    const message = error.value ?? "";
+    error.value = reportText(message, hint.originalException);
+    // Chromium writes the message into the stack, and the SDK takes a line of it for a frame when it
+    // looks like one. It knows the first line by a name that ends in `Error`. After any other line
+    // only the files of this site count as frames.
+    const isReadAsStack = message.includes("\n") || !String(error.type).endsWith("Error");
+    if (isReadAsStack && error.stacktrace?.frames) {
+      error.stacktrace.frames = error.stacktrace.frames.filter(
+        ({ filename }) => filename?.startsWith(window.location.origin) && !message.includes(filename),
+      );
+    }
+    // An error that names no file is given the address of the page.
+    for (const frame of error.stacktrace?.frames ?? []) {
+      if (frame.filename) frame.filename = scrubUrl(frame.filename);
+    }
+  }
+  if (event.message) event.message = knownText(event.message);
+  delete event.logentry;
   delete event.extra;
+
+  event.user = { ...event.user, geo: {} };
   if (event.request?.url) {
     event.request.url = scrubUrl(event.request.url);
   }
