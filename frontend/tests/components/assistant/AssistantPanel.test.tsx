@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query';
 import { useState, type ReactNode } from 'react';
@@ -562,6 +562,115 @@ describe('AssistantPanel', () => {
 
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     expect(elsewhere).toHaveFocus();
+  });
+
+  describe('Tab past an end of the panel', () => {
+    function PageHarness() {
+      const [open, setOpen] = useState(false);
+      return (
+        <>
+          <button onClick={() => setOpen(true)}>header opener</button>
+          <main id="main-content" tabIndex={-1}>
+            <button onClick={() => setOpen(true)}>page opener</button>
+          </main>
+          <AssistantPanel open={open} onOpenChange={setOpen} projectId={null} userId="u1" mode="workflow" />
+        </>
+      );
+    }
+
+    function focusLast() {
+      const last = within(screen.getByRole('dialog')).getByRole('button', { name: /^(Send|Stop)$/ });
+      act(() => last.focus());
+      return last;
+    }
+
+    async function openFrom(name: string) {
+      render(
+        <QueryClientProvider client={new QueryClient()}>
+          <PageHarness />
+        </QueryClientProvider>
+      );
+      await userEvent.click(screen.getByRole('button', { name }));
+      await waitFor(() => expect(screen.getByRole('textbox', { name: 'Your question' })).toHaveFocus());
+      return focusLast();
+    }
+
+    it.each([
+      ['the control on the page that opened it', 'page opener', () => screen.getByRole('button', { name: 'page opener' })],
+      ['the page itself for an opener outside it', 'header opener', () => screen.getByRole('main')],
+    ])('goes to %s', async (_target, opener, target) => {
+      await openFrom(opener);
+
+      await userEvent.tab();
+
+      expect(target()).toHaveFocus();
+    });
+
+    it('goes to a button that was clicked without getting the focus, as in Safari', async () => {
+      render(
+        <QueryClientProvider client={new QueryClient()}>
+          <PageHarness />
+        </QueryClientProvider>
+      );
+      act(() => screen.getByRole('main').focus());
+      const opener = screen.getByRole('button', { name: 'page opener' });
+      fireEvent.click(opener);
+      await waitFor(() => expect(screen.getByRole('textbox', { name: 'Your question' })).toHaveFocus());
+      focusLast();
+
+      await userEvent.tab();
+
+      expect(opener).toHaveFocus();
+    });
+
+    it('goes to the page backwards from the first control', async () => {
+      await openFrom('header opener');
+      screen.getByRole('button', { name: 'Close' }).focus();
+
+      await userEvent.tab({ shift: true });
+
+      expect(screen.getByRole('main')).toHaveFocus();
+    });
+
+    it('goes to the page with Option held, as Safari users press it', async () => {
+      const last = await openFrom('header opener');
+
+      fireEvent.keyDown(last, { key: 'Tab', altKey: true });
+
+      expect(screen.getByRole('main')).toHaveFocus();
+    });
+
+    it('keeps the panel open on Escape while an answer runs and nothing has the focus', async () => {
+      chat = makeChat({ messages: [answered[0]], isPending: true });
+      const last = await openFrom('header opener');
+      act(() => last.blur());
+
+      await userEvent.keyboard('{Escape}');
+
+      expect(screen.getByRole('dialog')).toBeInTheDocument();
+    });
+
+    it('stays in the panel on a phone', async () => {
+      mockIsDesktop = false;
+      const last = await openFrom('page opener');
+
+      await userEvent.tab();
+
+      expect(screen.getByRole('dialog')).toContainElement(document.activeElement as HTMLElement);
+      expect(last).not.toHaveFocus();
+    });
+
+    it('goes round in the panel on a phone with Option held', async () => {
+      mockIsDesktop = false;
+      const last = await openFrom('page opener');
+      const close = screen.getByRole('button', { name: 'Close' });
+
+      fireEvent.keyDown(last, { key: 'Tab', altKey: true });
+      expect(close).toHaveFocus();
+      fireEvent.keyDown(close, { key: 'Tab', altKey: true, shiftKey: true });
+
+      expect(last).toHaveFocus();
+    });
   });
 
   it('is a bottom sheet below the md breakpoint', () => {

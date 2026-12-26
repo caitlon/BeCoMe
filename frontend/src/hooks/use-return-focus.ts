@@ -16,7 +16,8 @@ if (typeof document !== "undefined") {
   );
 }
 
-function findOpener(): HTMLElement | null {
+/** The control that opens what is about to take the focus. */
+export function findOpener(): HTMLElement | null {
   const focused = document.activeElement;
   const opener = lastPressed && focused?.contains(lastPressed) ? lastPressed : focused;
   if (!(opener instanceof HTMLElement) || opener === document.body) return null;

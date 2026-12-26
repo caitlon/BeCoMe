@@ -1,10 +1,11 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { Sparkles, Trash2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetClose, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import { useMediaQuery } from "@/hooks/use-media-query";
+import { findOpener } from "@/hooks/use-return-focus";
 import { api } from "@/lib/api";
 import { queryKeys } from "@/lib/queryKeys";
 import { useReloadHold } from "@/lib/reload-hold";
@@ -130,6 +131,7 @@ export function AssistantPanel({ open, onOpenChange, projectId, userId, mode }: 
   useReloadHold(isPending || (open && chat.draft.trim() !== ""));
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const clearButtonRef = useRef<HTMLButtonElement>(null);
+  const openerRef = useRef<HTMLElement | null>(null);
   // The confirmation belongs to one conversation: another one, or none, does not inherit it.
   const conversationKey = `${userId}:${projectId ?? "general"}`;
   const [confirmingFor, setConfirmingFor] = useState<string | null>(null);
@@ -160,14 +162,38 @@ export function AssistantPanel({ open, onOpenChange, projectId, userId, mode }: 
   }
 
   // Esc backs out of the confirmation first, and never closes the sheet while a turn is
-  // running: Stop is the only way to cancel one.
+  // running: Stop is the only way to cancel one. Pressed on the page beside the sheet it uncovers what
+  // has the focus there, and a running turn goes on.
   function handleEscape(event: KeyboardEvent) {
+    const focused = document.activeElement;
+    if (isDesktop && focused !== document.body && !focused?.closest('[role="dialog"]')) return;
     if (isPending) {
       event.preventDefault();
     } else if (confirming) {
       event.preventDefault();
       handleCancelClear();
     }
+  }
+
+  // Beside a page that stays in use, Tab past either end of the panel goes to the page. On a phone, and
+  // while the menu of the header covers the page, it goes round. Radix goes round by itself, though not
+  // with Option held, which Safari needs to reach a button; it compares the focus after this has run.
+  function handleTab(event: ReactKeyboardEvent<HTMLDivElement>) {
+    if (event.key !== "Tab" || event.ctrlKey || event.metaKey || event.nativeEvent.isComposing) return;
+    const controls = [
+      ...event.currentTarget.querySelectorAll<HTMLElement>("a[href], button:not(:disabled), textarea"),
+    ];
+    if (event.shiftKey) controls.reverse();
+    if (document.activeElement !== controls[controls.length - 1]) return;
+
+    const main = document.getElementById("main-content");
+    const opener = main?.contains(openerRef.current) ? openerRef.current : null;
+    const isPageInUse = isDesktop && !document.getElementById("mobile-menu");
+    const target = isPageInUse ? (opener ?? main) : controls[0];
+    if (!target) return;
+    event.preventDefault();
+    // The start of the content is the whole page: a scroll to it would lose the place.
+    target.focus({ preventScroll: target === main });
   }
 
   return (
@@ -179,14 +205,16 @@ export function AssistantPanel({ open, onOpenChange, projectId, userId, mode }: 
         onOpenAutoFocus={(event) => {
           // The question box, not the first button of the header: the panel is opened to ask.
           event.preventDefault();
+          openerRef.current = findOpener();
           textareaRef.current?.focus();
         }}
+        onKeyDown={handleTab}
         className={cn(
-          "flex flex-col gap-0 p-0",
+          "flex flex-col gap-0 p-0 low:overflow-y-auto",
           isDesktop ? "w-full sm:max-w-[440px]" : "h-[94dvh] rounded-t-2xl",
         )}
       >
-        <header className="flex items-center gap-2.5 border-b px-4 pb-2.5 pt-3.5">
+        <header className="flex items-center gap-2.5 border-b px-4 pb-2.5 pt-3.5 low:py-1">
           <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-muted">
             <Sparkles className="icon-sm" aria-hidden="true" />
           </span>
@@ -218,21 +246,24 @@ export function AssistantPanel({ open, onOpenChange, projectId, userId, mode }: 
 
         {confirming && <ClearConfirm onConfirm={handleConfirmClear} onCancel={handleCancelClear} />}
 
-        {messages.length === 0 ? (
-          <EmptyState scoped={scoped} onSuggestion={handleSuggestion} />
-        ) : (
-          <AssistantFeed
-            key={conversationKey}
-            messages={messages}
-            historyWindowStart={chat.historyWindowStart}
-            isPending={isPending}
-            pendingSeconds={chat.pendingSeconds}
-            mode={mode}
-            onRetry={chat.retry}
-            onAskWithout={chat.takeDraftToGeneral}
-            projectId={projectId}
-          />
-        )}
+        {/* A window too low for all of the panel scrolls it, and the talk keeps room to be read. */}
+        <div className="flex min-h-0 flex-1 flex-col low:min-h-30 low:shrink-0">
+          {messages.length === 0 ? (
+            <EmptyState scoped={scoped} onSuggestion={handleSuggestion} />
+          ) : (
+            <AssistantFeed
+              key={conversationKey}
+              messages={messages}
+              historyWindowStart={chat.historyWindowStart}
+              isPending={isPending}
+              pendingSeconds={chat.pendingSeconds}
+              mode={mode}
+              onRetry={chat.retry}
+              onAskWithout={chat.takeDraftToGeneral}
+              projectId={projectId}
+            />
+          )}
+        </div>
 
         <AssistantComposer
           value={chat.draft}
