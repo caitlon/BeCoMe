@@ -89,7 +89,12 @@ export function Navbar() {
     };
 
     listen("keydown", (e) => {
-      if (e.key === "Tab") tab = { backward: e.shiftKey, scrollY: globalThis.scrollY };
+      if (e.key === "Tab") {
+        // From a field of the page, a dialog or a toast the person goes on where they are.
+        const from = document.activeElement;
+        const isInHeader = from === document.body || navRef.current?.contains(from);
+        tab = isInHeader ? { backward: e.shiftKey, scrollY: globalThis.scrollY } : null;
+      }
       // A dialog or a dropdown over the menu has already used a prevented Escape.
       if (e.key !== "Escape" || e.defaultPrevented) return;
       e.preventDefault();
@@ -101,8 +106,6 @@ export function Navbar() {
     listen("focusin", (e) => {
       const nav = navRef.current;
       if (!tab || !nav || nav.contains(e.target as Node)) return;
-      // From a field of the page, a dialog or a toast the person goes on where they are.
-      if (e.relatedTarget && !nav.contains(e.relatedTarget as Node)) return;
       // The wide-layout row is in the DOM too, but not rendered.
       const inHeader = Array.from(nav.querySelectorAll<HTMLElement>("a[href], button")).filter(
         (element) => element.getClientRects().length > 0
