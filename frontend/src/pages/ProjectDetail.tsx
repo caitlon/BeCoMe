@@ -48,7 +48,7 @@ import { api, HttpError } from "@/lib/api";
 import { queryKeys } from "@/lib/queryKeys";
 import { describeError } from "@/lib/errorMessages";
 import { fullName } from "@/lib/names";
-import { Member, ProjectInvitation } from "@/types/api";
+import { Member, ProjectInvitation, ProjectWithRole } from "@/types/api";
 import { useAuth } from "@/contexts/AuthContext";
 import { useErrorToast } from "@/hooks/use-error-toast";
 import { useToast } from "@/hooks/use-toast";
@@ -74,6 +74,13 @@ function useSaveRefusal(shownOpinion: string, describe: (error: unknown) => stri
     refusal.clear();
   }
   return refusal;
+}
+
+/** Names the page after its project. `ready` is false while it loads, and after a failed load until the redirect. */
+function useProjectTitle(project: ProjectWithRole | null, ready: boolean) {
+  const { t } = useTranslation();
+  const withoutProject = ready ? t("pageTitle.notFound") : t("common.loading");
+  useDocumentTitle(project ? t("pageTitle.projectDetail", { name: project.name }) : withoutProject, { ready });
 }
 
 const ProjectDetail = () => {
@@ -213,13 +220,7 @@ const ProjectDetail = () => {
     }
   }, [projectError, projectId, forgetAssistantProject]);
 
-  // After a failed load the page only waits for the redirect below.
-  const titleReady = !isLoading && !hasLoadError;
-  const titleWithoutProject = titleReady ? tCommon("pageTitle.notFound") : tCommon("common.loading");
-  useDocumentTitle(
-    project ? tCommon("pageTitle.projectDetail", { name: project.name }) : titleWithoutProject,
-    { ready: titleReady },
-  );
+  useProjectTitle(project, !isLoading && !hasLoadError);
 
   useEffect(() => {
     if (hasLoadError) {
