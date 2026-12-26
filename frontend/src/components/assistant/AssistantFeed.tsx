@@ -92,8 +92,8 @@ export interface AssistantFeedProps {
 
 /**
  * The conversation. A log that is marked busy while a turn runs, so a screen reader
- * does not read out every token. What is announced is how the turn that has just run
- * ended: a failure by the alert role of its block, an answer or a stop by the status below.
+ * does not read out every token. How the turn that has just run ended is announced apart from
+ * it: a failure by the alert role of its block, an answer or a stop by the status below.
  */
 export function AssistantFeed({
   messages,
@@ -164,13 +164,14 @@ export function AssistantFeed({
 
   return (
     <>
+      {/* `relative` keeps the hidden names of the authors inside the log, so that they do not lengthen the sheet. */}
       <div
         ref={scrollRef}
         role="log"
         aria-label={t("feed.label")}
         aria-busy={isPending}
         onScroll={handleScroll}
-        className="flex-1 overflow-y-auto break-words px-4 py-4"
+        className="relative flex-1 overflow-y-auto break-words px-4 py-4"
       >
         <div className="flex flex-col gap-3">
           {messages.map((message, index) => {

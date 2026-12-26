@@ -204,13 +204,17 @@ describe('AssistantFeed', () => {
         expect(status()).toBeEmptyDOMElement();
       });
 
-      it('falls silent when the conversation is cleared', () => {
+      it('tells the end of each of two turns', () => {
+        const first = [waiting[0], answer('A.')];
         const { rerender } = renderFeed({ messages: waiting, isPending: true });
-        rerender({ messages: [waiting[0], answer('A.')], isPending: false });
+        rerender({ messages: first, isPending: false });
+        expect(status()).toHaveTextContent(/^Answer ready$/);
 
-        rerender({ messages: [], isPending: false });
+        rerender({ messages: [...first, user('Q2'), answer('', { status: 'pending' })], isPending: true });
+        expect(status()).toHaveTextContent(/^Answering$/);
 
-        expect(status()).toBeEmptyDOMElement();
+        rerender({ messages: [...first, user('Q2'), answer('A2.')], isPending: false });
+        expect(status()).toHaveTextContent(/^Answer ready$/);
       });
     });
 

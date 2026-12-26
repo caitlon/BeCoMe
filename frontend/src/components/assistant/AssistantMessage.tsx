@@ -236,7 +236,7 @@ function AssistantAnswer({ message, onRetry, notFound, projectScoped, announce, 
 
   return (
     <div className="text-sm">
-      <span className="sr-only">{t("panel.title")}: </span>
+      <span className="sr-only select-none">{t("panel.title")}: </span>
       {hasText && (
         // schema.org microdata that tells software an AI wrote the text. The link stays outside the
         // text's element, whose last child draws the streaming cursor.
@@ -292,7 +292,7 @@ function UserQuestion({ content }: { readonly content: string }) {
 
   return (
     <div className="ml-auto max-w-[80%] whitespace-pre-wrap rounded-xl rounded-br-sm bg-primary px-3 py-2 text-sm text-primary-foreground">
-      <span className="sr-only">{t("message.you")}: </span>
+      <span className="sr-only select-none">{t("message.you")}: </span>
       {content}
     </div>
   );

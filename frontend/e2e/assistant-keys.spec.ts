@@ -1,5 +1,5 @@
 import { test, expect, type Locator, type Page, type Route, type TestInfo } from '@playwright/test';
-import { mockApp, openPanel, QUESTION, sse } from './assistant-app';
+import { mockApp, openPanel, QUESTION, sse, USER } from './assistant-app';
 import { mockProject } from './project-app';
 import { tabKey } from './tab-key';
 
@@ -308,5 +308,24 @@ for (const [width, clearing] of [[320, false], [320, true], [1280, false]] as co
     await page.keyboard.press('End');
     await expectWhole(page, panel(page).getByText('The assistant can be wrong. Check the result page.'));
     expect(await panel(page).evaluate((dialog) => dialog.scrollWidth <= dialog.clientWidth)).toBe(true);
+  });
+}
+
+for (const [width, height] of [[844, 390], [640, 360]]) {
+  test(`a long conversation is scrolled in its own part of the panel at ${width}x${height}`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    const turns = Array.from({ length: 20 }, (_, turn) => [
+      { id: `q${turn}`, role: 'user', content: `Question ${turn}`, status: 'done', createdAt: turn },
+      { id: `a${turn}`, role: 'assistant', content: `Answer ${turn}`, status: 'done', createdAt: turn },
+    ]).flat();
+    await page.addInitScript(
+      ([key, stored]) => sessionStorage.setItem(key, stored),
+      [`assistant-chat:v1:${USER.id}:general`, JSON.stringify(turns)],
+    );
+    await mockApp(page, answered);
+    await openPanel(page);
+    await expect(page.getByRole('log')).toContainText('Answer 19');
+
+    expect(await panel(page).evaluate((sheet) => sheet.scrollHeight - sheet.clientHeight)).toBe(0);
   });
 }

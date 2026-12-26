@@ -52,7 +52,7 @@ export interface AssistantPendingStatusProps extends AssistantPendingProps {
  * runs, so the visible indicator inside it is not read out; this one lives outside it
  * and its text changes only when the phase does, which is when it is announced. The
  * closing ellipsis is left off: some screen readers say it aloud. The end of the turn is
- * told here too, because the text of the answer came while the conversation was busy.
+ * told here too: what came while the conversation was busy may never be read out.
  */
 export function AssistantPendingStatus({ active, ended, mode, seconds, hasProject }: AssistantPendingStatusProps) {
   const { t } = useTranslation("assistant");
