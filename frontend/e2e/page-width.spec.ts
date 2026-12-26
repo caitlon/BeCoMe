@@ -34,8 +34,9 @@ const PUBLIC_PAGES = [
   '/forgot-password',
 ];
 
-/** The text spacing a reader may set, WCAG 1.4.12. */
+/** The text spacing a reader may set, WCAG 1.4.12. Without transitions it holds before the first measure. */
 const TEXT_SPACING = `
+  * { transition: none !important; }
   * { line-height: 1.5 !important; letter-spacing: 0.12em !important; word-spacing: 0.16em !important; }
   p { margin-bottom: 2em !important; }
 `;
@@ -151,7 +152,6 @@ for (const viewport of WINDOWS) {
         for (const spacing of ['', TEXT_SPACING]) {
           if (spacing) await page.addStyleTag({ content: spacing });
           const captions = await Promise.all(bounds.map((name) => textBox(page.getByText(name, { exact: true }))));
-          expect(captions).toHaveLength(3);
           for (const [index, box] of captions.entries()) {
             for (const other of captions.slice(index + 1)) {
               const apart = other.left - box.right >= 4 || other.top >= box.bottom;

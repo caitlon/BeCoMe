@@ -152,7 +152,7 @@ export const ResultsSection = ({
             </div>
             <AssistantResultSlot projectId={project.id} />
           </div>
-          {/* Equal columns, until a caption needs more than its share: then the last one goes below. */}
+          {/* The columns give way to a long word of a caption. When the three cannot stand side by side, the last goes below. */}
           <div className="flex flex-wrap gap-x-4 gap-y-2 text-center border-t pt-4 max-[24rem]:gap-x-2">
             <div className="flex-1">
               <div className="text-xs text-muted-foreground">{tFuzzy("fuzzy.lowerDesc")}</div>
