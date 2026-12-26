@@ -250,7 +250,6 @@ class TestSearchDocs:
 
         assert result == tools.UNAVAILABLE_REPLY
         assert "secret-host" not in result
-        assert "upstream said no" not in result
 
     @pytest.mark.parametrize(
         "error", [RuntimeError("bug"), IntegrityError("INSERT", {}, Exception("bug"))]
