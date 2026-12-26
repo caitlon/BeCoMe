@@ -46,7 +46,13 @@ async function openMenu(page: Page, { path, button, last, size }: (typeof MENUS)
   await page.goto(path);
   await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
   if (path === '/projects/p1') await page.getByRole('tab', { name: 'Results' }).click();
-  await page.getByRole('button', { name: button }).press('Enter');
+  // In the middle of the window the room above and below the button is the same on every run.
+  await page.getByRole('button', { name: button }).evaluate((element) => {
+    const { top, height } = element.getBoundingClientRect();
+    window.scrollBy(0, top + height / 2 - window.innerHeight / 2);
+    element.focus({ preventScroll: true });
+  });
+  await page.keyboard.press('Enter');
   const menu = page.getByRole('menu');
   await expect(menu).toBeVisible();
   return { menu, last: menu.getByRole('menuitem', { name: last }) };
