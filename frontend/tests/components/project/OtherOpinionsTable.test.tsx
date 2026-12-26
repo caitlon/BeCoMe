@@ -63,6 +63,8 @@ describe('OtherOpinionsTable - Pending Members', () => {
     expect(screen.getByText('Awaiting response')).toBeInTheDocument();
     // Verify Anna specifically appears as pending
     expect(screen.getByText('Anna Lee')).toBeInTheDocument();
+    // Half opacity takes the small text of the row under the contrast it needs
+    expect(screen.getByText('Anna Lee').closest('tr')).not.toHaveClass('opacity-50');
   });
 
   it('does not show current user as pending member', () => {

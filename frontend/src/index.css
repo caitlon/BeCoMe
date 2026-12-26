@@ -69,6 +69,7 @@
 
   --color-border: hsl(var(--border));
   --color-input: hsl(var(--input));
+  --color-button-outline: hsl(var(--button-outline));
   --color-ring: hsl(var(--ring));
   --color-background: hsl(var(--background));
   --color-foreground: hsl(var(--foreground));
@@ -81,6 +82,9 @@
 
   --color-destructive: hsl(var(--destructive));
   --color-destructive-foreground: hsl(var(--destructive-foreground));
+  /* Read before --color-* by the text utilities alone, so `text-destructive` is readable text and
+     `bg-destructive` stays the fill under white text. */
+  --text-color-destructive: hsl(var(--destructive-text));
 
   --color-muted: hsl(var(--muted));
   --color-muted-foreground: hsl(var(--muted-foreground));
@@ -99,6 +103,7 @@
 
   --color-success: hsl(var(--success));
   --color-success-foreground: hsl(var(--success-foreground));
+  --text-color-success: hsl(var(--success-text));
 
   --color-error: hsl(var(--error));
   --color-error-foreground: hsl(var(--error-foreground));
@@ -251,6 +256,7 @@
     /* Status Colors */
     --success: 122 39% 34%;
     --success-foreground: 0 0% 100%;
+    --success-text: 122 39% 34%;
     --error: 0 65% 47%;
     --error-foreground: 0 0% 100%;
     /* 37% lightness gives white text 4.83:1, above the 4.5:1 that small text needs */
@@ -263,9 +269,12 @@
 
     --destructive: 0 65% 47%;
     --destructive-foreground: 0 0% 100%;
+    --destructive-text: 0 65% 47%;
     
     --border: 0 0% 90%;
-    --input: 0 0% 95%;
+    /* Borders of fields and outline buttons: 3:1 against --background, --card and --muted */
+    --input: 0 0% 54%;
+    --button-outline: 0 0% 54%;
     --ring: 0 0% 0%;
 
     --radius: 0.5rem;
@@ -312,6 +321,8 @@
     
     --success: 122 39% 34%;
     --success-foreground: 0 0% 100%;
+    /* The two text colours keep 4.5:1 on --background, --card and --muted; the fills do not */
+    --success-text: 122 39% 54%;
     --error: 0 65% 51%;
     --error-foreground: 0 0% 100%;
     /* Brighter warning with black text: readable on the badge and against the dark bg */
@@ -323,9 +334,11 @@
 
     --destructive: 0 65% 51%;
     --destructive-foreground: 0 0% 100%;
+    --destructive-text: 0 85% 70%;
     
     --border: 0 0% 17%;
-    --input: 0 0% 15%;
+    --input: 0 0% 45%;
+    --button-outline: 0 0% 45%;
     --ring: 0 0% 100%;
     
     --sidebar-background: 0 0% 10%;
