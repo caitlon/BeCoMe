@@ -49,6 +49,53 @@ describe('useScrollSpy', () => {
     document.body.removeChild(el);
   });
 
+  it('scrollToSection jumps for a person who asked for less motion', () => {
+    vi.spyOn(globalThis, 'scrollTo').mockImplementation(() => {});
+    vi.spyOn(globalThis, 'matchMedia').mockReturnValue({ matches: true } as MediaQueryList);
+
+    const el = document.createElement('div');
+    el.id = 'section-a';
+    document.body.appendChild(el);
+
+    const { result } = renderHook(() =>
+      useScrollSpy(['section-a'], 'section-a')
+    );
+
+    act(() => {
+      result.current.scrollToSection('section-a');
+    });
+
+    expect(globalThis.scrollTo).toHaveBeenCalledWith(
+      expect.objectContaining({ behavior: 'auto' })
+    );
+
+    document.body.removeChild(el);
+  });
+
+  it('scrollToSection focuses the heading of the section without scrolling to it', () => {
+    vi.spyOn(globalThis, 'scrollTo').mockImplementation(() => {});
+
+    const el = document.createElement('div');
+    el.id = 'section-a';
+    el.innerHTML = '<h2>First</h2><h2>Second</h2>';
+    document.body.appendChild(el);
+    const heading = el.querySelector('h2')!;
+    const focus = vi.spyOn(heading, 'focus');
+
+    const { result } = renderHook(() =>
+      useScrollSpy(['section-a'], 'section-a')
+    );
+
+    act(() => {
+      result.current.scrollToSection('section-a');
+    });
+
+    expect(document.activeElement).toBe(heading);
+    expect(focus).toHaveBeenCalledWith({ preventScroll: true });
+
+    document.body.removeChild(el);
+  });
+
   it('adds and removes scroll event listener', () => {
     const addSpy = vi.spyOn(globalThis, 'addEventListener');
     const removeSpy = vi.spyOn(globalThis, 'removeEventListener');

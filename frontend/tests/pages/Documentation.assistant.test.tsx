@@ -122,6 +122,17 @@ describe('Documentation assistant section', () => {
       expect(consoleError).toHaveBeenCalledWith('[ERROR] React rendering error', expect.anything());
     });
 
+    it('moves the focus to the heading of the section from its TOC button', async () => {
+      vi.stubEnv('VITE_ASSISTANT_ENABLED', 'true');
+      vi.spyOn(globalThis, 'scrollTo').mockImplementation(() => {});
+
+      await renderDocumentation();
+      await guideChunk.settle();
+      tocButtons()[4].click();
+
+      expect(document.activeElement).toBe(screen.getByRole('heading', { level: 2, name: 'Assistant' }));
+    });
+
     it('puts the section between visualization and the glossary', async () => {
       vi.stubEnv('VITE_ASSISTANT_ENABLED', 'true');
 

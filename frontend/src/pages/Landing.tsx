@@ -13,6 +13,7 @@ import { ArrowRight, Users, Calculator, Target } from "lucide-react";
 import { useAuth } from "@/contexts/AuthContext";
 import { useLocalizedCaseStudies } from "@/hooks/useLocalizedCaseStudies";
 import { useDocumentTitle } from "@/hooks/useDocumentTitle";
+import { scrollBehavior } from "@/hooks/scroll-behavior";
 import { fadeInUp, revealInView, stagger } from "@/lib/motion";
 
 const Landing = () => {
@@ -29,7 +30,7 @@ const Landing = () => {
       const element = document.getElementById(id);
       if (element) {
         const timeoutId = setTimeout(() => {
-          element.scrollIntoView({ behavior: "smooth", block: "center" });
+          element.scrollIntoView({ behavior: scrollBehavior(), block: "center" });
         }, 100);
         return () => clearTimeout(timeoutId);
       }
