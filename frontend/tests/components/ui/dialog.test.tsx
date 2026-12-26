@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { useEffect, useRef, useState, type ComponentProps } from 'react';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -81,7 +81,15 @@ function Page({ from = 'button', movesFocusOnClose, onCloseAutoFocus }: PageProp
           </DropdownMenu>
         ) : (
           opener !== 'removed' && (
-            <button type="button" disabled={opener === 'disabled'} onClick={() => setOpen(true)}>
+            <button
+              type="button"
+              disabled={opener === 'disabled'}
+              onClick={(event) => {
+                event.stopPropagation();
+                setOpen(true);
+              }}
+              onKeyDown={(event) => event.key === 'o' && setOpen(true)}
+            >
               opener
             </button>
           )
@@ -139,6 +147,22 @@ describe('DialogContent focus after closing', () => {
     await escape(user);
 
     await waitFor(() => expect(opener).toHaveFocus());
+  });
+
+  it('goes back without scrolling, and not to a control pressed earlier', async () => {
+    const user = userEvent.setup();
+    render(<Page />);
+    const opener = screen.getByRole('button', { name: 'opener' });
+    await user.click(screen.getByRole('button', { name: 'elsewhere' }));
+    opener.focus();
+    await user.keyboard('o');
+    await screen.findByRole('dialog');
+    const focus = vi.spyOn(opener, 'focus');
+
+    await escape(user);
+
+    await waitFor(() => expect(opener).toHaveFocus());
+    expect(focus).toHaveBeenCalledWith({ preventScroll: true });
   });
 
   it('goes back to the menu trigger when a menu row opened it', async () => {
