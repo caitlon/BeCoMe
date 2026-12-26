@@ -1,4 +1,4 @@
-import { test, expect, type Locator, type Page } from '@playwright/test';
+import { test, expect, type Locator } from '@playwright/test';
 
 import { contrastWithin, contrastAround, settled } from './contrast';
 import { createProjectAndNavigate, registerUser, uniqueId } from './helpers';
@@ -13,6 +13,7 @@ const TEXT = 4.5;
 
 async function expectBorder(control: Locator) {
   await settled(control);
+  await expect(control).toHaveCSS('border-top-width', '1px');
   expect(await contrastWithin(control, 'borderTopColor'), 'border against the inside').toBeGreaterThanOrEqual(MARK);
   expect(await contrastAround(control, 'borderTopColor'), 'border against the outside').toBeGreaterThanOrEqual(MARK);
 }
@@ -22,18 +23,15 @@ async function expectText(text: Locator) {
   expect(await contrastWithin(text, 'color')).toBeGreaterThanOrEqual(TEXT);
 }
 
-async function setTheme(page: Page, theme: string) {
-  await page.addInitScript((value) => localStorage.setItem('become-theme', value), theme);
-}
-
 for (const theme of ['light', 'dark'] as const) {
   test.describe(`Contrast: ${theme} theme`, () => {
     test.beforeEach(async ({ page }) => {
-      await setTheme(page, theme);
+      await page.addInitScript((value) => localStorage.setItem('become-theme', value), theme);
     });
 
     test('the fields, the error and the met requirement of the registration', async ({ page }) => {
       await page.goto('/register');
+      await expect(page.locator('html')).toHaveClass(theme);
       const email = page.getByPlaceholder('you@example.com');
       await expectBorder(email);
 
@@ -56,6 +54,22 @@ for (const theme of ['light', 'dark'] as const) {
 
       await createProjectAndNavigate(page, 'Contrast');
       await expectBorder(page.getByLabel('Position').first());
+    });
+
+    test('the note in the drawing of the tour when its three values do not fit', async ({ page }) => {
+      await registerUser(page, `contrast-tour-${theme}-${uniqueId()}@test.com`);
+      await page.goto('/onboarding');
+      await page.getByRole('button', { name: 'Go to step 4' }).click();
+      const note = page.locator('main svg text.fill-current');
+      await page.locator('main input[type="number"]').first().fill('99');
+      await expect(note).toBeVisible();
+      // The step fades in from JavaScript, which `settled` does not see
+      await expect.poll(() => contrastWithin(note, 'fill')).toBeGreaterThanOrEqual(TEXT);
+    });
+
+    test('the outline button on the band of the about page', async ({ page }) => {
+      await page.goto('/about');
+      await expectBorder(page.locator('.bg-inverse').getByRole('link').last());
     });
   });
 }

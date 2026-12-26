@@ -111,7 +111,7 @@ export const OtherOpinionsTable = ({
                       <div className="font-medium">
                         {name}
                       </div>
-                      <div className="text-xs text-muted-foreground italic">
+                      <div className="text-xs italic">
                         {t("detail.awaitingResponse")}
                       </div>
                     </div>

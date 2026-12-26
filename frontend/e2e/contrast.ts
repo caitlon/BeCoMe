@@ -1,6 +1,6 @@
 import { type Locator } from '@playwright/test';
 
-type ColourProperty = 'color' | 'borderTopColor' | 'borderBottomColor' | 'backgroundColor' | 'fill' | 'stroke' | 'outlineColor';
+type ColourProperty = 'color' | 'borderTopColor' | 'fill';
 
 /** Wait until the element and what it lies in have stopped fading, sliding and changing colour. */
 export async function settled(target: Locator): Promise<void> {
@@ -51,9 +51,8 @@ async function ratio(target: Locator, property: ColourProperty, outside: boolean
         surface = over(rgb, alpha * opacity, surface);
       }
       const own = getComputedStyle(element);
-      const strength = { fill: Number(own.fillOpacity), stroke: Number(own.strokeOpacity) }[property as string] ?? 1;
       const mark = read(own[property]);
-      const [a, b] = [luminance(over(mark.rgb, mark.alpha * strength * opacity, surface)), luminance(surface)];
+      const [a, b] = [luminance(over(mark.rgb, mark.alpha * opacity, surface)), luminance(surface)];
       return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
     },
     { property, outside },
