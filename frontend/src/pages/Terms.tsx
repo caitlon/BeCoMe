@@ -62,11 +62,7 @@ const Terms = () => {
             <motion.div {...fadeInUp}>
               <h2 className="text-section-title mb-4">{t("privacy.heading")}</h2>
               <p className="text-muted-foreground leading-relaxed">{t("privacy.body")}</p>
-              <Button
-                variant="secondary"
-                className="mt-6 h-auto min-h-10 max-w-full whitespace-normal text-center"
-                asChild
-              >
+              <Button variant="secondary" className="mt-6 h-auto min-h-10 whitespace-normal text-center" asChild>
                 <Link to="/privacy">{t("privacy.link")}</Link>
               </Button>
             </motion.div>

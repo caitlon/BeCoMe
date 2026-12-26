@@ -18,12 +18,12 @@ export function PageHeader({ title, description, children }: PageHeaderProps) {
     <motion.div
       initial={{ opacity: 0, y: 20 }}
       animate={{ opacity: 1, y: 0 }}
-      className="mb-8"
+      className="mb-8 wrap-anywhere"
     >
-      <h1 className={cn("text-app-title wrap-anywhere", description || children ? "mb-2" : undefined)}>
+      <h1 className={cn("text-app-title", description || children ? "mb-2" : undefined)}>
         {title}
       </h1>
-      {description && <p className="text-muted-foreground mb-4 wrap-anywhere">{description}</p>}
+      {description && <p className="text-muted-foreground mb-4">{description}</p>}
       {children}
     </motion.div>
   );

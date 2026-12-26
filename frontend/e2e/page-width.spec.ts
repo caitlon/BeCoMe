@@ -43,9 +43,16 @@ async function expectNoSideScroll(page: Page, what: string) {
     .toBe(0);
 }
 
-async function expectTermsButtonOnScreen(page: Page) {
+/** The last button of the terms: on the screen, and grown with a text of two lines. */
+async function expectTermsButtonWhole(page: Page) {
   const button = page.getByRole('main').locator('a[href="/privacy"]');
-  const { x, width } = (await button.boundingBox())!;
+  const { x, width, height } = (await button.boundingBox())!;
+  const text = await button.evaluate((element) => {
+    const range = document.createRange();
+    range.selectNodeContents(element);
+    return range.getBoundingClientRect().height;
+  });
+  expect.soft(height - text).toBeGreaterThanOrEqual(12);
   expect.soft(x).toBeGreaterThanOrEqual(0);
   expect.soft(x + width).toBeLessThanOrEqual(page.viewportSize()!.width);
 }
@@ -94,12 +101,13 @@ for (const viewport of WINDOWS) {
         for (const path of PUBLIC_PAGES) {
           await page.goto(path);
           await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+          await expect(page.locator('html')).toHaveAttribute('lang', language);
           await page.evaluate(() => document.fonts.ready);
           await expectNoSideScroll(page, path);
           if (viewport.width > 320) continue;
           await page.addStyleTag({ content: TEXT_SPACING });
           await expectNoSideScroll(page, `${path} with text spacing`);
-          if (path === '/terms') await expectTermsButtonOnScreen(page);
+          if (path === '/terms') await expectTermsButtonWhole(page);
         }
       });
 
