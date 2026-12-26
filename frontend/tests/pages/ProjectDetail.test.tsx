@@ -1310,6 +1310,11 @@ describe('ProjectDetail - Revoke Invitation', () => {
     expect(question).toHaveAccessibleDescription(
       'Sophie Wagner will no longer be able to join the project with it. You can invite them again.',
     );
+    // Every id of the attribute names an element: there are no consequences to read here.
+    for (const id of question.getAttribute('aria-describedby')?.split(' ') ?? []) {
+      expect(document.getElementById(id)).toBeInTheDocument();
+    }
+    expect(within(question).getByRole('button', { name: 'Keep invitation' })).toHaveFocus();
     expect(within(question).queryByText(CANNOT_UNDO)).not.toBeInTheDocument();
     expect(mockApi.revokeInvitation).not.toHaveBeenCalled();
   });
