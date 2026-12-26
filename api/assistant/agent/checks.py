@@ -21,9 +21,10 @@ from typing import Literal, NamedTuple
 from api.assistant.agent.character_references import Reference, find_references
 from api.assistant.agent.inline_markup import Markup, read_paragraphs
 from api.assistant.agent.list_numbering import (
+    FLOWING_BLOCKS,
+    block_ranges,
     break_ranges,
     definition_labels,
-    flowing_ranges,
     has_too_many_quotes,
     may_read_otherwise,
     open_html_start,
@@ -570,22 +571,13 @@ def _read_spaced(text: str) -> list[list[Decimal]]:
     return readings
 
 
-def _read_grouped(text: str) -> list[list[Decimal]]:
-    """Read ``1,234.56``: comma-grouped thousands with a dot decimal.
+def _read_one(text: str) -> list[list[Decimal]]:
+    """Read ``14``, ``14.19`` or ``1,234.56``: one number, its thousands grouped with commas.
 
     :param text: The matched text.
     :return: The one reading.
     """
     return [[Decimal(text.replace(",", ""))]]
-
-
-def _read_dotted(text: str) -> list[list[Decimal]]:
-    """Read ``1.000,50``: dot-grouped thousands with a decimal comma.
-
-    :param text: The matched text.
-    :return: The one reading.
-    """
-    return [[Decimal(text.replace(".", "").replace(",", "."))]]
 
 
 def _read_dotgroup(text: str) -> list[list[Decimal]]:
@@ -646,15 +638,6 @@ def _read_fraction(text: str) -> list[list[Decimal]]:
     return [[Decimal(re.sub(_SPACE, "", text[:-1]) + str(part)[1:])]]
 
 
-def _read_plain(text: str) -> list[list[Decimal]]:
-    """Read ``14`` or ``14.19``.
-
-    :param text: The matched text.
-    :return: The one reading.
-    """
-    return [[Decimal(text)]]
-
-
 # The forms of a number, tried in this order at each position (the first that matches
 # wins): the pattern of each, and the function that reads what it matched.
 _NUMBER_FORMS: dict[str, tuple[str, Callable[[str], list[list[Decimal]]]]] = {
@@ -668,11 +651,12 @@ _NUMBER_FORMS: dict[str, tuple[str, Callable[[str], list[list[Decimal]]]]] = {
     ),
     "grouped": (
         r"\d{1,3}(?:,\d{3})+\.\d+",
-        _read_grouped,
+        _read_one,
     ),
     "dotted": (
         r"[1-9]\d{0,2}(?:\.\d{3})+,\d+(?!\d|[.,]\d)",
-        _read_dotted,
+        # Dot-grouped thousands with a decimal comma.
+        lambda text: _read_one(text.replace(".", "").replace(",", ".")),
     ),
     "commas": (
         r"\d+(?:\.\d+)?(?:,\d+(?:\.\d+)?)+",
@@ -684,7 +668,7 @@ _NUMBER_FORMS: dict[str, tuple[str, Callable[[str], list[list[Decimal]]]]] = {
     ),
     "plain": (
         r"\d+(?:\.\d+)?",
-        _read_plain,
+        _read_one,
     ),
 }
 _NUMBER = re.compile(
@@ -1119,10 +1103,7 @@ def _link_parts(read: _Reading) -> dict[int, tuple[int, bool]]:
     """
     if read.links == "none":
         return {}
-    try:
-        paragraphs = read_paragraphs(read.written, read.links == "doubted").markup
-    except ValueError:  # a lone surrogate, which ``_list_breaks`` logs
-        return {}
+    paragraphs = read_paragraphs(read.written, read.links == "doubted").markup
     spans: list[tuple[int, int, bool]] = []
     for kind, start, end, text_end in (piece for markup in paragraphs for piece in markup):
         if kind == "link":
@@ -1196,10 +1177,7 @@ def _emphasis_runs(text: str, every: bool) -> dict[int, tuple[int, bool]]:
         in the text that :func:`_decode` gives.
     """
     read = _decode(text, every)
-    try:
-        unmarked, paragraphs = read_paragraphs(text, read.links == "doubted")
-    except ValueError:  # a lone surrogate, which ``_list_breaks`` logs
-        return {}
+    unmarked, paragraphs = read_paragraphs(text, read.links == "doubted")
     return {
         read.at(end): (read.at(start), makes_sign)
         for markup in paragraphs
@@ -1566,19 +1544,6 @@ def _signs(
             yield minus, number.digit
 
 
-@lru_cache(maxsize=32)
-def _paragraph_ranges(text: str) -> tuple[tuple[int, int], ...]:
-    """Find the blocks of a text whose line breaks the panel shows as spaces, for all its minuses.
-
-    :param text: The text, with the invisible characters already removed.
-    :return: The range of each, in order, and none for a text the parser cannot read.
-    """
-    try:
-        return tuple(flowing_ranges(text))
-    except ValueError:  # a lone surrogate, which ``_list_breaks`` logs
-        return ()
-
-
 def _in_one_paragraph(read: _Reading, minus: int, digit: int) -> bool:
     """Tell whether a minus and the number after it stand in one paragraph, heading or HTML block.
 
@@ -1589,7 +1554,7 @@ def _in_one_paragraph(read: _Reading, minus: int, digit: int) -> bool:
     """
     if "\n" not in read.text[minus:digit]:
         return True
-    blocks = _paragraph_ranges(read.written)
+    blocks = block_ranges(read.written, FLOWING_BLOCKS)
     at = bisect_left(blocks, (read.index[minus] + 1,)) - 1
     return at >= 0 and read.index[digit] < blocks[at][1]
 
@@ -1667,17 +1632,8 @@ def _take_out_marks(
         cut is an insertion in front of the character at its position, which it leaves in place.
     :return: The new text and its index; a filler maps to where its cut started.
     """
-    pieces: list[str] = []
-    origins: list[int] = []
-    position = 0
-    for first, last, filler in cuts:
-        start, end = bisect_left(index, first), bisect_left(index, last)
-        pieces += [text[position:start], filler]
-        origins += [*index[position:start], *[index[start]] * len(filler)]
-        position = end
-    pieces.append(text[position:])
-    origins += index[position:]
-    return "".join(pieces), origins
+    placed = [(bisect_left(index, first), bisect_left(index, last), f) for first, last, f in cuts]
+    return _replace_mapped(text, index, placed)
 
 
 def strip_citations(text: str) -> str:
@@ -1729,7 +1685,6 @@ class _DropStep(NamedTuple):
     """One drop the plain scan makes before it reads a word.
 
     :ivar find: Finds the ranges to drop in the text the step before left.
-    :ivar filler: What stands for each range.
     :ivar is_drop: Whether the range is a citation or a date (what a copy that overlaps one must
         leave as written).
     :ivar reads: ``markup``, for the citations, and ``address`` look at the text as it is written,
@@ -1738,7 +1693,6 @@ class _DropStep(NamedTuple):
     """
 
     find: Callable[[str], list[tuple[int, int]]]
-    filler: str
     is_drop: bool
     reads: Literal["markup", "address", "shown"]
 
@@ -1746,19 +1700,10 @@ class _DropStep(NamedTuple):
 # The drops, in order. ``_strip_answer`` runs the steps and ``_drop_marks`` follows them to the
 # text; the ordinals that come after them are marked by ``_drop_marks`` as well.
 _DROP_STEPS = (
-    _DropStep(
-        lambda text: [m.span() for m in _BARE_URL.finditer(text)], _DROPPED, False, "address"
-    ),
-    _DropStep(
-        lambda text: [(start, end) for start, end, _numbers in _citation_spans(text)],
-        _DROPPED,
-        True,
-        "markup",
-    ),
-    _DropStep(lambda text: [m.span() for m in _DATE_ISO.finditer(text)], _DROPPED, True, "shown"),
-    _DropStep(
-        lambda text: [m.span() for m in _DATE_DOTTED.finditer(text)], _DROPPED, True, "shown"
-    ),
+    _DropStep(lambda text: [m.span() for m in _BARE_URL.finditer(text)], False, "address"),
+    _DropStep(lambda text: [span[:2] for span in _citation_spans(text)], True, "markup"),
+    _DropStep(lambda text: [m.span() for m in _DATE_ISO.finditer(text)], True, "shown"),
+    _DropStep(lambda text: [m.span() for m in _DATE_DOTTED.finditer(text)], True, "shown"),
 )
 
 
@@ -2333,7 +2278,7 @@ def _mask_copies(
             if i % 2 == 0:
                 ranges += _ranges_outside_drops(part, marks, offset)
             offset += len(part)
-    return *_replace_mapped(text, index, ranges, _DROPPED), words
+    return *_replace_mapped(text, index, _filled(ranges, _DROPPED)), words
 
 
 def _ranges_outside_drops(part: str, marks: bytearray, start: int) -> list[tuple[int, int]]:
@@ -2410,10 +2355,10 @@ def _drop_marks(read: _Reading) -> _PlainScan:
         ranges = _step_ranges(step, read, text, index)
         if step.is_drop:
             _mark_spans(marks, index, ranges)
-        text, index = _replace_mapped(text, index, ranges, step.filler)
+        text, index = _replace_mapped(text, index, _filled(ranges, _DROPPED))
     drops = _word_drops(text)
     words = [(index[start], index[end - 1] + 1) for start, end in drops]
-    text, index = _replace_mapped(text, index, drops, _DROPPED)
+    text, index = _replace_mapped(text, index, _filled(drops, _DROPPED))
     _mark_spans(marks, index, [found.span() for found in _ORDINAL.finditer(text)])
     # A number glued to a letter before it (``Q3``) is not read, whatever follows it.
     numbers = [
@@ -2479,23 +2424,30 @@ def _replace_ranges(text: str, ranges: list[tuple[int, int]], filler: str) -> st
 
 
 def _replace_mapped(
-    text: str, index: list[int], ranges: list[tuple[int, int]], filler: str
+    text: str, index: list[int], cuts: Iterable[tuple[int, int, str]]
 ) -> tuple[str, list[int]]:
-    """Replace ranges of a text by a filler, and keep the map of each character to its origin.
+    """Replace ranges of a text by fillers, and keep the map of each character to its origin.
 
     :param text: The text to change.
     :param index: For each character of ``text``, the position it came from in the first text.
-    :param ranges: ``(start, end)`` pairs in ``text``, in order and apart.
-    :param filler: What stands in place of each range.
+    :param cuts: ``(start, end, filler)`` for each range of ``text``, in order and apart.
     :return: The new text and its index; a filler character maps to where its range started.
     """
+    pieces: list[str] = []
     origins: list[int] = []
     position = 0
-    for start, end in ranges:
+    for start, end, filler in cuts:
+        pieces += [text[position:start], filler]
         origins += [*index[position:start], *[index[start]] * len(filler)]
         position = end
+    pieces.append(text[position:])
     origins += index[position:]
-    return _replace_ranges(text, ranges, filler), origins
+    return "".join(pieces), origins
+
+
+def _filled(ranges: Iterable[tuple[int, int]], filler: str) -> list[tuple[int, int, str]]:
+    """Give each range the same filler."""
+    return [(start, end, filler) for start, end in ranges]
 
 
 def _copy_prefixes(fields: Iterable[str], units: Collection[str]) -> set[str]:
@@ -2684,10 +2636,10 @@ def _strip_answer(
     # The scan reads the text the panel shows, so the marks are taken out after the copies are
     # masked and before the breaks, which are mapped on the index that is left.
     text, index = _take_out_marks(text, index, cuts)
-    text, index = _replace_mapped(text, index, _moved(breaks, index), _BREAK)
+    text, index = _replace_mapped(text, index, _filled(_moved(breaks, index), _BREAK))
     for step in _DROP_STEPS:
         ranges = _step_ranges(step, read, text, index)
-        text, index = _replace_mapped(text, index, ranges, step.filler)
+        text, index = _replace_mapped(text, index, _filled(ranges, _DROPPED))
     return _drop_names(text, _moved(words, index))
 
 
@@ -2765,7 +2717,7 @@ class _Grounding:
         """
         cleaned = (
             way
-            for text in filter(_is_source, map(strip_invisible, texts))
+            for text in filter(_is_source, dict.fromkeys(map(strip_invisible, texts)))
             for way in dict.fromkeys((text, _with_open_html(text)))
         )
         unmarked = (
@@ -2827,6 +2779,12 @@ class _Grounding:
         if token.parts and self._holds(token.parts[-1]):
             return [part.written for part in token.parts if not self._holds(part)]
         return [token.written]
+
+
+@lru_cache(maxsize=4)
+def _grounding(texts: tuple[str, ...], every: bool) -> _Grounding:
+    """Read the grounding texts once for all the readings of a turn, which check the same ones."""
+    return _Grounding(texts, every)
 
 
 # Stands for the ``&`` of a reference that is read as written: a sign as well, but it starts none.
@@ -3042,8 +3000,8 @@ def find_ungrounded_numbers(
         masked, found, of_scale = (
             [each.replace("]:", colon) for each in fields] for fields in (copies, kept, units)
         )
-        grounds = (strip_invisible(each).replace("]:", colon) for each in grounding_texts)
-        grounding = _Grounding(grounds, every)
+        grounds = tuple(strip_invisible(each).replace("]:", colon) for each in grounding_texts)
+        grounding = _grounding(grounds, every)
         stripped = _strip_answer(text, masked, found, of_scale, every, written, cites)
         for token in _scan_numbers(stripped):
             ungrounded.update(dict.fromkeys(grounding.missing(token)))
