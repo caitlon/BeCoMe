@@ -2679,6 +2679,13 @@ class TestSizeMarks:
             ("Stoj\u00ed to 7,5 mld. K\u010d.", "7,5", "7500000000"),
             ("O 60 miliard\u00e1ch K\u010d.", "60", "60000000000"),
             ("Stoj\u00ed to 3 biliony K\u010d.", "3", "3000000000000"),
+            ("It costs 3 mio EUR.", "3", "3000000"),
+            ("It costs 3 mln z\u0142.", "3", "3000000"),
+            ("It costs 3 bn CZK.", "3", "3000000000"),
+            ("It costs 3 mrd CZK.", "3", "3000000000"),
+            ("It costs **75** mil. K\u010d.", "75", "75000000"),
+            ("It costs 75 **million** CZK.", "75", "75000000"),
+            ("It costs __75__ million CZK.", "75", "75000000"),
         ],
     )
     def test_a_word_of_size_after_a_blank_counts_too(self, answer: str, reported: str, value: str):
@@ -2703,6 +2710,17 @@ class TestSizeMarks:
             ("5 a\u017e 60 miliard K\u010d", ["5000000000", "60000000000"], ["5", "60"]),
             ("between 5 and 60 million CZK", ["5000000", "60000000"], ["5", "60"]),
             ("mezi 5 a 60 mil. K\u010d", ["5000000", "60000000"], ["5", "60"]),
+            ("5\u201460 million CZK", ["5000000", "60000000"], ["5", "60"]),
+            ("5\u221260 million CZK", ["5000000", "60000000"], ["5", "60"]),
+            ("5\u201560 million CZK", ["5000000", "60000000"], ["5", "60"]),
+            ("5 or 60 million CZK", ["5000000", "60000000"], ["5", "60"]),
+            ("5 nebo 60 milion\u016f K\u010d", ["5000000", "60000000"], ["5", "60"]),
+            ("-5 to -3 million CZK", ["-5000000", "-3000000"], ["-5", "-3"]),
+            ("$5-$60 million", ["5000000", "60000000"], ["5", "60"]),
+            ("\u20ac5 to \u20ac60 million", ["5000000", "60000000"], ["5", "60"]),
+            ("CZK 5 to CZK 60 million", ["5000000", "60000000"], ["5", "60"]),
+            ("**5**\u2013**60** million CZK", ["5000000", "60000000"], ["5", "60"]),
+            ("**$5** to **$60** million", ["5000000", "60000000"], ["5", "60"]),
         ],
     )
     def test_the_first_number_of_a_range_shares_the_size(
@@ -2718,20 +2736,21 @@ class TestSizeMarks:
         assert find_ungrounded_numbers(answer, values[1:]) == reported[:1]
 
     @pytest.mark.parametrize(
-        ("answer", "values"),
+        ("answer", "reported"),
         [
-            ("5% to 60 million", ["5000000", "60"]),
-            ("5, 60 million", ["5000000", "60"]),
-            ("5k-60 million", ["5000000", "60"]),
+            ("5% to 60 million", "5"),
+            ("5, 60 million", "5"),
+            ("5k-60 million", "5k"),
+            ("5 K\u010d to 60 million", "5"),
         ],
     )
-    def test_a_number_outside_a_range_keeps_its_own_size(self, answer: str, values: list[str]):
+    def test_a_number_outside_a_range_keeps_its_own_size(self, answer: str, reported: str):
         """
         GIVEN a number with a unit, a comma or a size of its own before one with a size
         WHEN the data holds the first number only as multiplied by the size of the second
         THEN it is reported
         """
-        assert len(find_ungrounded_numbers(answer, values)) == 1
+        assert find_ungrounded_numbers(answer, ["5000000", "60"]) == [reported]
 
     @pytest.mark.parametrize(
         "answer",
@@ -2756,6 +2775,18 @@ class TestSizeMarks:
 
         assert find_ungrounded_numbers(answer, ["3", "40", "60"]) == [zero]
         assert find_ungrounded_numbers(answer, ["0", "60"]) == []
+
+    def test_a_scale_unit_that_starts_with_a_size_keeps_it(self):
+        """
+        GIVEN a scale unit that starts with a word of size and holds a number, repeated in an answer
+        WHEN the answer is checked with the unit as a copy against the value written out
+        THEN the value supports the number, and the number of the unit is not reported
+        """
+        unit = "mil. K\u010d 2027"
+        answer = f"Rozpo\u010det je 75 {unit}."
+
+        assert find_ungrounded_numbers(answer, ["75000000"], copies=[unit], units=[unit]) == []
+        assert find_ungrounded_numbers(answer, [], copies=[unit], units=[unit]) == ["75"]
 
     def test_a_source_with_a_word_of_size_states_both(self):
         """

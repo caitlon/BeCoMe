@@ -423,11 +423,12 @@ The same abbreviations but `k` and `M`, and the words thousand, million and bill
 Czech, also count one space after a number, in any case (`_SIZE_WORDS`). The data supports `75 mil.
 Kč` when it holds 75 or 75 000 000, and a source that writes `7.5 billion` states 7.5 and
 7 500 000 000. The Czech `bilion` is a million millions. The first number of a range shares the size
-of the second, also when that one is glued to it: in `200-250k`, `5 až 60 miliard` and `between 5
-and 60 million` the data may hold either number as written or multiplied out. A number with a size
-or a unit of its own does not share it (`5% to 60 million`). A zero stays a zero whatever its size,
-so only a zero supports the first number of `0 to 100 billion`. The warning names the number without
-the word.
+of the second, also when that one is glued to it: in `200-250k`, `5 až 60 miliard` and `$5 to $60
+million` the data may hold either number as written or multiplied out. Any two numbers with a dash,
+"to", "and", "or" or their Czech words between them are read as such a range, so the 2 of `Expert 2 -
+5 million` may be 2 million as well. A number with a size or a unit of its own shares none (`5% to 60
+million`). A zero takes no size, because every small number rounds to zero million. The warning names
+the number without the word.
 
 After a word, a hyphen and digits, two or more groups of thousands may be one number with those
 digits or a number of their own, as in `gpt-4 128 000`. Either reading may support it, in the answer

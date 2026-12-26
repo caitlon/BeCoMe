@@ -326,9 +326,10 @@ _SIZE_BEHIND = re.compile(
     rf"(?:{'|'.join(_SIZES)})(?:(?!{_WORD_CHAR})|(?={_CURRENCY_BESIDE}(?!{_PURE_LETTER}|\d)))"
     rf"|x(?=[^\S\n]+{_PURE_LETTER})"
 )
-# The words and abbreviations of size that may also stand one blank after a number (``75 mil.``), in
-# any case, by the power of ten each stands for. A letter alone is none there: ``5 m`` is a length,
-# and ``5 k 10`` is Czech for 5 to 10. The Czech ``bilion`` is a million millions.
+# The words and abbreviations of size that may also stand one blank after a number (``75 mil.``,
+# ``**75** mil.``), in any case, by the power of ten each stands for. A letter alone is none there:
+# ``5 m`` is a length, and ``5 k 10`` is Czech for 5 to 10. The Czech ``bilion`` is a million
+# millions.
 _SIZE_ENDING = (
     r"(?:[aeiuy\u011b\u016f]|em|ech|[u\u016f]m|[i\u00ed]ch|[a\u00e1]ch|[a\u00e1]m|ami|ou)?"
 )
@@ -338,15 +339,15 @@ _SIZE_WORDS = {
     9: rf"mld|mrd|bn|miliard{_SIZE_ENDING}|billions?",
     12: rf"bili[o\u00f3]n{_SIZE_ENDING}",
 }
-_SIZE_AFTER_BLANK = re.compile(
-    rf"{_SPACE}(?:{'|'.join(f'(?P<p{power}>{words})' for power, words in _SIZE_WORDS.items())})"
+# The emphasis marks beside a number: stars, and what an underscore run leaves.
+_EMPHASIS = rf"[*{_DROPPED}]{{0,3}}"
+_SIZE_WORD = re.compile(
+    rf"(?:{'|'.join(f'(?P<p{power}>{words})' for power, words in _SIZE_WORDS.items())})"
     rf"(?!{_WORD_CHAR})",
     re.IGNORECASE,
 )
-# What joins two numbers whose size is written after the second alone (``200-250k``, ``5 to 60
-# billion``): a hyphen or a dash with or without blanks, or a word for a range, English or Czech.
-_RANGE_LINK = re.compile(
-    rf"{_SPACE}?[{_HYPHENS}\u2013\u2014]{_SPACE}?|{_SPACE}(?:to|and|a|a\u017e|do){_SPACE}"
+_SIZE_AFTER_BLANK = re.compile(
+    rf"{_EMPHASIS}{_SPACE}{_EMPHASIS}{_SIZE_WORD.pattern}", re.IGNORECASE
 )
 # A word and a hyphen before a number with such a letter: a name (``GPT-4k``), and no range, whose
 # first part starts with a digit (``250k-300k``) or with a currency (``CZK250k-300k``).
@@ -385,6 +386,14 @@ _RAISED_ORDINAL = re.compile("\u02e2\u1d57|\u207f\u1d48|\u02b3\u1d48|\u1d57\u02b
 _MINUS_SIGNS = "-\u2212\u2010\u2011\u2012\u2013\u2014\u2015\u02d7\u207b\u2796\ufe58\ufe63\uff0d"
 # Those of them that write a range: the figure, en and em dash and the bar.
 _RANGE_DASHES = "\u2012\u2013\u2014\u2015"
+# What joins two numbers whose size is written after the second alone (``200-250k``, ``$5 to $60
+# billion``): a hyphen, a dash or a minus sign with or without blanks, or a word, English or Czech,
+# then the sign and the currency of the second number.
+_RANGE_LINK = re.compile(
+    rf"{_EMPHASIS}(?:{_SPACE}?[{_HYPHENS}{_RANGE_DASHES}\u2212]{_SPACE}?"
+    rf"|{_SPACE}(?:to|and|or|a|a\u017e|do|nebo){_SPACE}){_EMPHASIS}[{_MINUS_SIGNS}]?"
+    rf"(?:(?:{_CURRENCY_NAME.pattern}|\\?[$\u20ac\u00a3\u00a5]){_SPACE}?)?{_EMPHASIS}"
+)
 _SIGN_PREFIXES = "([{=,;:"
 # What stands before a minus on the raw text decides whether it is a sign (see ``_is_signed``).
 # After one of these it is not: a sentence or an ordinal ends (``3.-5. krok``), a unit ends a number
@@ -975,7 +984,10 @@ _COLONS = ("]:", "];")
 # closes around it, a word for thousands, millions or billions, and blanks.
 _CLOSERS = "*_`\"'\u201c\u201d\u00bb)]"
 _CLOSING = rf"[{re.escape(_CLOSERS)}]{{0,6}}"
-_LARGE = rf"(?:{'|'.join(_SIZE_WORDS.values())}|mbn|[km])\.?"
+_LARGE = (
+    r"(?:tis|tis[i\u00ed]c\w{0,3}|ml[nd]|mrd|mio|mil|mn|m?bn|[km]|thousands?"
+    r"|(?:mil|bil)l?i[o\u00f3]n\w{0,3}|miliard\w{0,3})\.?"
+)
 _AMOUNT_END = rf"(?:,[{_HYPHENS}\u2013\u2014])?{_CLOSING}(?:[^\S\n]{{0,3}}{_LARGE}{_CLOSING})?"
 _AMOUNT_BEFORE = re.compile(rf"[\d{_FRACTIONS}]{_AMOUNT_END}[^\S\n]{{1,8}}\Z", re.IGNORECASE)
 _AMOUNT_LENGTH = 48
@@ -2307,8 +2319,10 @@ def _mask_copies(
     for match in _find_copies(text, found, _copy_prefixes(units, units), numbers):
         if " ".join(match[0].split()) in held:
             continue
-        offset = match.start()
-        for i, part in enumerate(_URL_SCHEME.split(match[0])):
+        # A size that starts a unit (``mil. K\u010d``) belongs to the number before it as well.
+        size = _SIZE_WORD.match(match[0])
+        offset = match.start() + (size.end() if size else 0)
+        for i, part in enumerate(_URL_SCHEME.split(text[offset : match.end()])):
             if i % 2 == 0:
                 ranges += _ranges_outside_drops(part, marks, offset)
             offset += len(part)
