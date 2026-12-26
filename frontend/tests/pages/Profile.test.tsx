@@ -323,6 +323,20 @@ describe('Profile - Delete Account', () => {
     });
   });
 
+  it('gives focus back to Delete Account when the modal is closed by Escape', async () => {
+    const user = userEvent.setup();
+    render(<Profile />);
+    const opener = screen.getByRole('button', { name: 'Delete Account' });
+
+    opener.focus();
+    await user.keyboard('{Enter}');
+    await screen.findByRole('dialog');
+    await user.keyboard('{Escape}');
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    await waitFor(() => expect(opener).toHaveFocus());
+  });
+
   it('calls api.deleteAccount and navigates to home on confirm', async () => {
     const user = userEvent.setup();
     mockApi.deleteAccount.mockResolvedValueOnce(undefined);

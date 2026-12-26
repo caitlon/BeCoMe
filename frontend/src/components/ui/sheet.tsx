@@ -2,6 +2,7 @@ import * as React from "react";
 import * as SheetPrimitive from "@radix-ui/react-dialog";
 import { cva, type VariantProps } from "class-variance-authority";
 
+import { useReturnFocus } from "@/hooks/use-return-focus";
 import { cn } from "@/lib/utils";
 
 const Sheet = SheetPrimitive.Root;
@@ -50,28 +51,14 @@ function SheetContent({
   onCloseAutoFocus,
   ...props
 }: SheetContentProps) {
-  // Without a trigger Radix has nothing to hand focus back to, so the
-  // element focused when the sheet opens is kept and focused again on close.
-  const openerRef = React.useRef<HTMLElement | null>(null);
+  const returnFocus = useReturnFocus({ onOpenAutoFocus, onCloseAutoFocus });
 
   return (
     <SheetPortal>
       <SheetOverlay />
       <SheetPrimitive.Content
         className={cn(sheetVariants({ side }), className)}
-        onOpenAutoFocus={(event) => {
-          openerRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-          onOpenAutoFocus?.(event);
-        }}
-        onCloseAutoFocus={(event) => {
-          onCloseAutoFocus?.(event);
-          const active = document.activeElement;
-          const focusLeftTheSheet = active && active !== document.body;
-          if (!event.defaultPrevented && !focusLeftTheSheet && openerRef.current?.isConnected) {
-            event.preventDefault();
-            openerRef.current.focus();
-          }
-        }}
+        {...returnFocus}
         {...props}
       >
         {children}

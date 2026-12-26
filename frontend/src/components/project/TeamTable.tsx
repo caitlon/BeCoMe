@@ -69,7 +69,12 @@ export const TeamTable = ({
                 <TableRow
                   key={member.user_id}
                   className="cursor-pointer hover:bg-muted/50 transition-colors"
-                  onClick={() => onMemberClick(member)}
+                  onClick={(e) => {
+                    // A click beside the name focuses nothing, and the profile needs
+                    // an element to give the focus back to.
+                    e.currentTarget.querySelector("button")?.focus();
+                    onMemberClick(member);
+                  }}
                 >
                   <TableCell className="font-medium">
                     <div className="flex items-center gap-2">
