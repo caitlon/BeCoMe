@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 
 import {
   CSRF_INVALID_CODE,
@@ -7,6 +7,7 @@ import {
   isTurnstileRefusal,
   TurnstileUnfinishedError,
 } from "@/lib/errors";
+import { useToast } from "@/hooks/use-toast";
 
 interface Answer {
   readonly error: unknown;
@@ -24,15 +25,28 @@ const isAboutInput = (error: unknown) =>
 
 /**
  * The server's answer to a submit, for the strip of a `Form`. `describe` words it in every render,
- * so that it follows a switch of the language.
+ * so that it follows a switch of the language. An answer that comes after the form has gone is told
+ * in a toast instead.
  */
 function useRefusal(describe: (error: unknown) => ReactNode) {
   const [answer, setAnswer] = useState<Answer | null>(null);
+  const { toast } = useToast();
+  const mounted = useRef(false);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
 
   return {
     message: answer ? describe(answer.error) : null,
     /** `untilSubmit` keeps an answer about what was typed through changes of it. */
     refuse(error: unknown, { untilSubmit = false }: { untilSubmit?: boolean } = {}) {
+      if (!mounted.current) {
+        toast({ description: describe(error), variant: "destructive" });
+        return;
+      }
       // The widget has an alert of its own for a check that failed.
       if (error instanceof TurnstileUnfinishedError && error.reason === "failed") return;
       setAnswer({ error, aboutInput: !untilSubmit && isAboutInput(error) });
