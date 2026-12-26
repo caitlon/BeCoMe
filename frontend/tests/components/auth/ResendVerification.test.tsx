@@ -5,7 +5,7 @@ import { render } from '@tests/utils';
 import { mockTurnstileReset } from '@tests/support/turnstile-field';
 import i18n from '@/i18n';
 import { ResendVerification } from '@/components/auth/ResendVerification';
-import { NetworkError, RateLimitError, ServerError } from '@/lib/errors';
+import { ForbiddenError, NetworkError, RateLimitError, ServerError } from '@/lib/errors';
 
 const mockResendVerification = vi.fn();
 vi.mock('@/lib/api', () => ({
@@ -177,6 +177,32 @@ describe('ResendVerification', () => {
 
       expect(screen.getByRole('alert')).toHaveTextContent(
         'Příliš mnoho pokusů. Zkuste to znovu za 30 s.'
+      );
+    } finally {
+      await act(async () => {
+        await i18n.changeLanguage('en');
+      });
+    }
+  });
+
+  it('says that the bot check refused the send, in either language', async () => {
+    const user = userEvent.setup();
+    mockResendVerification.mockRejectedValueOnce(
+      new ForbiddenError('English server detail', 'turnstile_refused')
+    );
+    render(<ResendVerification email="user@example.com" password="CorrectHorse123!" />);
+    await user.click(getButton());
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      "We couldn't confirm you are human. Please try again."
+    );
+    try {
+      await act(async () => {
+        await i18n.changeLanguage('cs');
+      });
+
+      expect(screen.getByRole('alert')).toHaveTextContent(
+        'Nepodařilo se ověřit, že nejste robot. Zkuste to prosím znovu.'
       );
     } finally {
       await act(async () => {

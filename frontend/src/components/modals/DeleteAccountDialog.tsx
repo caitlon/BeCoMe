@@ -64,15 +64,15 @@ export function DeleteAccountDialog({
   const noUndoId = useId();
   const [submitting, setSubmitting] = useState(false);
   const [failedMessage, setFailedMessage] = useState<string | null>(null);
-  // Stands at the password, and kept whole, so that it is worded in every render.
-  const [passwordRefusal, setPasswordRefusal] = useState<unknown>(null);
+  // Stands at the password.
+  const [passwordRefusal, setPasswordRefusal] = useState(false);
 
   // The signal ends the load: whatever it still brings belongs to an opening that is over.
   const loadOwnedProjects = useCallback(async (signal: AbortSignal) => {
     setLoading(true);
     setLoadError(false);
     setFailedMessage(null);
-    setPasswordRefusal(null);
+    setPasswordRefusal(false);
     // A choice made earlier can name a member who has since left, so each opening starts clean.
     setChoices({});
     setOwnedProjects([]);
@@ -132,14 +132,14 @@ export function DeleteAccountDialog({
   const handleConfirm = async () => {
     setSubmitting(true);
     setFailedMessage(null);
-    setPasswordRefusal(null);
+    setPasswordRefusal(false);
     try {
       await api.deleteAccount(password, buildDispositions());
       await onConfirmed();
     } catch (err) {
       logger.error("Account deletion failed", { error: String(err) });
       if (isCurrentPasswordIncorrect(err)) {
-        setPasswordRefusal(err);
+        setPasswordRefusal(true);
       } else {
         setFailedMessage(describeError(err, tCommon, t("deleteAccount.failed")));
       }
@@ -154,7 +154,7 @@ export function DeleteAccountDialog({
   };
 
   const passwordError = passwordRefusal
-    ? { type: "server", message: describeError(passwordRefusal, tCommon, t("deleteAccount.failed")) }
+    ? { type: "server", message: t("changePassword.currentIncorrect") }
     : undefined;
 
   return (
@@ -236,7 +236,7 @@ export function DeleteAccountDialog({
                       value={password}
                       onChange={(event) => {
                         setPassword(event.target.value);
-                        setPasswordRefusal(null);
+                        setPasswordRefusal(false);
                       }}
                       readOnly={submitting}
                       required

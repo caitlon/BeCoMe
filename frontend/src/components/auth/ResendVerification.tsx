@@ -11,7 +11,11 @@ import {
 import { toSupportedLanguage } from "@/i18n";
 import { api } from "@/lib/api";
 import { describeError } from "@/lib/errorMessages";
-import { isRateLimited, TurnstileUnfinishedError } from "@/lib/errors";
+import {
+  isRateLimited,
+  isTurnstileRefusal,
+  TurnstileUnfinishedError,
+} from "@/lib/errors";
 
 interface ResendVerificationProps {
   readonly email: string;
@@ -62,10 +66,11 @@ export function ResendVerification({ email, password }: ResendVerificationProps)
     }
   };
 
-  // Of the failures only a limit says more than that the send failed: how long to wait.
-  const failedText = isRateLimited(failure)
-    ? describeError(failure, tCommon, t("resendVerification.error"))
-    : t("resendVerification.error");
+  // Only a limit and a refused bot check say more than that the send failed.
+  const failedText =
+    isRateLimited(failure) || isTurnstileRefusal(failure)
+      ? describeError(failure, tCommon, t("resendVerification.error"))
+      : t("resendVerification.error");
 
   return (
     <div className="space-y-2 text-center">
