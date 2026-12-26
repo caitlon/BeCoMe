@@ -193,7 +193,8 @@ The three calls that send a localised email, `register`, `resendVerification` an
   as a whole. `e2e/page-width.spec.ts`, `e2e/small-screens.spec.ts`, `e2e/menus-low-window.spec.ts`,
   `e2e/tour.spec.ts` and `e2e/assistant-keys.spec.ts` check it.
 - **The phone menu.** While it is open, Tab pressed in the header stays there
-  (`src/components/layout/Navbar.tsx`) and Escape closes the menu. A page that listens for Escape itself skips an event that is
+  (`src/components/layout/Navbar.tsx`) and Escape closes the menu. A link that opens no other page
+  in this tab gives the focus back to the menu's button, as Escape does. A page that listens for Escape itself skips an event that is
   `defaultPrevented`, as the tour does.
 - **Contents buttons.** `useScrollSpy` scrolls to the section and gives its heading the focus. A
   scroll started in JavaScript asks `scrollBehavior()` (`src/hooks/scroll-behavior.ts`), because the

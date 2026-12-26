@@ -302,6 +302,28 @@ describe('Navbar - Mobile Menu (authenticated)', () => {
     expect(screen.getByRole('button', { name: /open menu/i })).toBeInTheDocument();
   });
 
+  it.each([
+    ['gives the focus back when its page is open already', '/about', {}, true],
+    ['leaves the focus to another page', '/projects', {}, false],
+    ['leaves the focus to a parent of the page that is open', '/about/x', {}, false],
+    ['gives the focus back when Cmd opens a new tab', '/projects', { metaKey: true }, true],
+    ['gives the focus back when Ctrl opens a new tab', '/projects', { ctrlKey: true }, true],
+    ['gives the focus back when Shift opens a new window', '/projects', { shiftKey: true }, true],
+    ['gives the focus back when Alt downloads the page', '/projects', { altKey: true }, true],
+  ])('a mobile link %s', (_, open, keys, isBack) => {
+    mockPathname.value = open;
+    render(<Navbar />);
+    const button = screen.getByRole('button', { name: /open menu/i });
+    fireEvent.click(button);
+    const link = within(screen.getByRole('region', { name: /mobile/i })).getByRole('link', { name: /about/i });
+    link.focus();
+
+    fireEvent.click(link, keys);
+
+    expect(button).toHaveAccessibleName('Open menu');
+    expect(document.activeElement === button).toBe(isBack);
+  });
+
   it('mobile logout button calls handleLogout', async () => {
     const user = userEvent.setup();
     render(<Navbar />);

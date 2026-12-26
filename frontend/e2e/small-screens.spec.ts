@@ -144,3 +144,37 @@ test('Sign Out under the pointer stays readable on the light page', async ({ pag
 
   expect(await contrastWithin(signOut, 'color')).toBeGreaterThanOrEqual(4.5);
 });
+
+test('the link of the current page gives the focus back to the button of the menu', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const { menu } = await openMenu(page);
+
+  await menu.getByRole('link', { name: 'About' }).press('Enter');
+
+  await expect(menu).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Open menu' })).toBeFocused();
+});
+
+test('a link of the menu to another page takes the focus to its content', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const { menu } = await openMenu(page);
+
+  await menu.getByRole('link', { name: 'FAQ' }).press('Enter');
+
+  await expect(page.getByRole('heading', { name: 'Frequently Asked Questions', level: 1 })).toBeVisible();
+  await expect(menu).toHaveCount(0);
+  await expect(page.locator('#main-content')).toBeFocused();
+});
+
+for (const [name, signedIn] of [['FAQ', true], ['Sign In', false], ['Create Account', false]] as const) {
+  test(`"${name}" of the menu opened in a new tab gives the focus back to the button of the menu`, async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    const { menu } = await openMenu(page, { signedIn });
+
+    await menu.getByRole('link', { name }).click({ modifiers: ['ControlOrMeta'] });
+
+    await expect(menu).toHaveCount(0);
+    await expect(page).toHaveURL(/\/about$/);
+    await expect(page.getByRole('button', { name: 'Open menu' })).toBeFocused();
+  });
+}

@@ -5,7 +5,7 @@ import { ThemeToggle } from "@/components/ThemeToggle";
 import { LanguageSwitcher } from "@/components/LanguageSwitcher";
 import { AssistantHeaderSlot } from "@/components/assistant";
 import { useAuth } from "@/contexts/AuthContext";
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, type MouseEvent } from "react";
 import { Menu, X, ChevronDown, User, LogOut } from "lucide-react";
 import { Avatar, AvatarImage, AvatarFallback } from "@/components/ui/avatar";
 import { AnimatePresence } from "@/components/Motion";
@@ -116,6 +116,14 @@ export function Navbar() {
     });
     return () => listening.abort();
   }, [isMenuOpen]);
+
+  // The pressed link goes together with the menu. A new page takes the focus itself (RouteAnnouncer);
+  // the page that is open already, or one that opens in another tab, leaves it to the menu's button.
+  const followMenuLink = (event: MouseEvent<HTMLAnchorElement>) => {
+    setIsMenuOpen(false);
+    const opensElsewhere = event.metaKey || event.ctrlKey || event.shiftKey || event.altKey;
+    if (opensElsewhere || event.currentTarget.pathname === pathname) menuButtonRef.current?.focus();
+  };
 
   const isAuthPage = ['/login', '/register'].includes(pathname);
   const displayName = user ? fullName(user.first_name, user.last_name) : "";
@@ -261,7 +269,7 @@ export function Navbar() {
                 /* v8 ignore next */
                 aria-current={isActive(to) ? "page" : undefined}
                 className={cn("block py-2 pl-3 border-l-2 hover:text-foreground", /* v8 ignore next */ isActive(to) ? "text-foreground font-medium border-primary" : "text-muted-foreground border-transparent")}
-                onClick={() => setIsMenuOpen(false)}
+                onClick={followMenuLink}
               >
                 {label}
               </Link>
@@ -278,12 +286,12 @@ export function Navbar() {
                 <Link
                   to="/login"
                   className="block py-2 text-muted-foreground hover:text-foreground"
-                  onClick={() => setIsMenuOpen(false)}
+                  onClick={followMenuLink}
                 >
                   {t("nav.signIn")}
                 </Link>
                 <Button className="w-full" asChild>
-                  <Link to="/register" onClick={() => setIsMenuOpen(false)}>
+                  <Link to="/register" onClick={followMenuLink}>
                     {t("nav.getStarted")}
                   </Link>
                 </Button>
