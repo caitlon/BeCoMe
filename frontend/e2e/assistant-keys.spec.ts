@@ -1,4 +1,4 @@
-import { test, expect, type Locator, type Page, type Route } from '@playwright/test';
+import { test, expect, type Locator, type Page, type Route, type TestInfo } from '@playwright/test';
 import { mockApp, openPanel, QUESTION, sse } from './assistant-app';
 import { mockProject } from './project-app';
 import { tabKey } from './tab-key';
@@ -23,12 +23,19 @@ const DONE = {
 const answered = (route: Route) => route.fulfill({ contentType: 'text/event-stream', body: sse([['done', DONE]]) });
 
 const panel = (page: Page) => page.getByRole('dialog', { name: 'Assistant' });
-const box = (page: Page) => page.getByRole('textbox', { name: 'Ask a question…' });
+const box = (page: Page) => page.getByRole('textbox', { name: 'Your question' });
 const close = (page: Page) => panel(page).getByRole('button', { name: 'Close' });
 const main = (page: Page) => page.locator('#main-content');
 
 /** With reduced motion a CSS change takes one more frame, so a box is read two frames after a key. */
 const frames = (page: Page) => page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+
+/** From the question box: Send stands after it, also while there is nothing to send. */
+async function tabPastTheEnd(page: Page, testInfo: TestInfo) {
+  await page.keyboard.press(tabKey(testInfo));
+  await expect(panel(page).getByRole('button', { name: 'Send' })).toBeFocused();
+  await page.keyboard.press(tabKey(testInfo));
+}
 
 async function ask(page: Page) {
   await box(page).fill(QUESTION);
@@ -45,7 +52,7 @@ test.describe('Beside the page, on a desktop', () => {
     await openPanel(page, '/faq');
     await expect(box(page)).toBeFocused();
 
-    await page.keyboard.press(tabKey(testInfo));
+    await tabPastTheEnd(page, testInfo);
     await expect(main(page)).toBeFocused();
     const question = main(page).locator('button[aria-expanded]:focus');
     for (let press = 0; press < 10 && (await question.count()) === 0; press++) await page.keyboard.press(tabKey(testInfo));
@@ -71,9 +78,7 @@ test.describe('Beside the page, on a desktop', () => {
 
     await box(page).fill('typed');
     await box(page).focus();
-    await page.keyboard.press(tab);
-    await expect(panel(page).getByRole('button', { name: 'Send' })).toBeFocused();
-    await page.keyboard.press(tab);
+    await tabPastTheEnd(page, testInfo);
     await expect(main(page)).toBeFocused();
   });
 
@@ -85,7 +90,7 @@ test.describe('Beside the page, on a desktop', () => {
     await page.keyboard.press('Enter');
     await expect(box(page)).toBeFocused();
 
-    await page.keyboard.press(tabKey(testInfo));
+    await tabPastTheEnd(page, testInfo);
 
     await expect(explain).toBeFocused();
     await expect(panel(page)).toHaveAttribute('data-state', 'open');
@@ -98,7 +103,7 @@ test.describe('Beside the page, on a desktop', () => {
     const explain = page.getByRole('button', { name: 'Explain this result' });
     await explain.press('Enter');
     await expect(box(page)).toBeFocused();
-    await page.keyboard.press(tabKey(testInfo));
+    await tabPastTheEnd(page, testInfo);
     await expect(explain).toBeFocused();
     const isUncovered = () =>
       explain.evaluate((button) => {
@@ -150,7 +155,7 @@ test.describe('Beside the page, on a desktop', () => {
     await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
     await expect(explain).not.toBeInViewport();
 
-    await page.keyboard.press(tabKey(testInfo));
+    await tabPastTheEnd(page, testInfo);
 
     await expect(explain).toBeFocused();
     await expect(explain).toBeInViewport({ ratio: 1 });

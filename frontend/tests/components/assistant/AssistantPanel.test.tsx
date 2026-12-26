@@ -578,6 +578,12 @@ describe('AssistantPanel', () => {
       );
     }
 
+    function focusLast() {
+      const last = within(screen.getByRole('dialog')).getByRole('button', { name: /^(Send|Stop)$/ });
+      act(() => last.focus());
+      return last;
+    }
+
     async function openFrom(name: string) {
       render(
         <QueryClientProvider client={new QueryClient()}>
@@ -585,9 +591,8 @@ describe('AssistantPanel', () => {
         </QueryClientProvider>
       );
       await userEvent.click(screen.getByRole('button', { name }));
-      const textbox = await screen.findByRole('textbox', { name: 'Ask a question…' });
-      await waitFor(() => expect(textbox).toHaveFocus());
-      return textbox;
+      await waitFor(() => expect(screen.getByRole('textbox', { name: 'Your question' })).toHaveFocus());
+      return focusLast();
     }
 
     it.each([
@@ -610,7 +615,8 @@ describe('AssistantPanel', () => {
       act(() => screen.getByRole('main').focus());
       const opener = screen.getByRole('button', { name: 'page opener' });
       fireEvent.click(opener);
-      await waitFor(() => expect(screen.getByRole('textbox', { name: 'Ask a question…' })).toHaveFocus());
+      await waitFor(() => expect(screen.getByRole('textbox', { name: 'Your question' })).toHaveFocus());
+      focusLast();
 
       await userEvent.tab();
 
@@ -627,17 +633,17 @@ describe('AssistantPanel', () => {
     });
 
     it('goes to the page with Option held, as Safari users press it', async () => {
-      const textbox = await openFrom('header opener');
+      const last = await openFrom('header opener');
 
-      fireEvent.keyDown(textbox, { key: 'Tab', altKey: true });
+      fireEvent.keyDown(last, { key: 'Tab', altKey: true });
 
       expect(screen.getByRole('main')).toHaveFocus();
     });
 
     it('keeps the panel open on Escape while an answer runs and nothing has the focus', async () => {
       chat = makeChat({ messages: [answered[0]], isPending: true });
-      const textbox = await openFrom('header opener');
-      act(() => textbox.blur());
+      const last = await openFrom('header opener');
+      act(() => last.blur());
 
       await userEvent.keyboard('{Escape}');
 
@@ -646,24 +652,24 @@ describe('AssistantPanel', () => {
 
     it('stays in the panel on a phone', async () => {
       mockIsDesktop = false;
-      const textbox = await openFrom('page opener');
+      const last = await openFrom('page opener');
 
       await userEvent.tab();
 
       expect(screen.getByRole('dialog')).toContainElement(document.activeElement as HTMLElement);
-      expect(textbox).not.toHaveFocus();
+      expect(last).not.toHaveFocus();
     });
 
     it('goes round in the panel on a phone with Option held', async () => {
       mockIsDesktop = false;
-      const textbox = await openFrom('page opener');
+      const last = await openFrom('page opener');
       const close = screen.getByRole('button', { name: 'Close' });
 
-      fireEvent.keyDown(textbox, { key: 'Tab', altKey: true });
+      fireEvent.keyDown(last, { key: 'Tab', altKey: true });
       expect(close).toHaveFocus();
       fireEvent.keyDown(close, { key: 'Tab', altKey: true, shiftKey: true });
 
-      expect(textbox).toHaveFocus();
+      expect(last).toHaveFocus();
     });
   });
 
