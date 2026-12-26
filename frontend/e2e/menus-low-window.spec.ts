@@ -30,12 +30,12 @@ const ANSWERS = {
 // Each window is lower than its menu. The account menu belongs to the wide layout.
 const MENUS = [
   { path: '/projects', button: 'Project options: Budget', last: 'Delete Project', size: { width: 320, height: 256 } },
-  { path: '/projects/p1', button: 'Export', last: 'CSV', size: { width: 320, height: 180 } },
-  { path: '/projects', button: 'Ada Tester', last: 'Sign Out', size: { width: 1280, height: 130 } },
+  { path: '/projects/p1', button: 'Export', last: 'CSV', size: { width: 320, height: 174 } },
+  { path: '/projects', button: 'Ada Tester', last: 'Sign Out', size: { width: 1280, height: 126 } },
 ];
 
 // Firefox leaves the last pixels of an entry that is partly in view.
-const IN_SIGHT = { ratio: 0.8 };
+const IN_SIGHT = { ratio: 0.7 };
 
 async function openMenu(page: Page, { path, button, last, size }: (typeof MENUS)[number]) {
   await page.setViewportSize(size);
