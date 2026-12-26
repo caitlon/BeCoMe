@@ -97,6 +97,7 @@ describe('CentroidBarChart - keyboard', () => {
     const details = screen.getByTestId('opinion-details');
     expect(details).toHaveTextContent('Bob Smith');
     expect(details).toHaveTextContent('Lower: 10.00 | Peak: 30.00 | Upper: 50.00');
+    expect(screen.getByText('Upper: 50.00')).toHaveClass('whitespace-nowrap');
     expect(details).toHaveTextContent('Centroid: 30.00');
     expect(details).toHaveAttribute('aria-hidden', 'true');
 
