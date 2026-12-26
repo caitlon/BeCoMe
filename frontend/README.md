@@ -185,7 +185,7 @@ The three calls that send a localised email, `register`, `resendVerification` an
   button when a menu row did (`src/hooks/use-return-focus.ts`). When that is gone or disabled as
   the dialog closes, the focus goes to `#main-content`. The dialogs that ask before something is
   destroyed are `alertdialog` (`src/components/ui/alert-dialog.tsx`) and open with the focus on
-  Cancel.
+  Cancel. A toast over a dialog can be pressed without closing it.
 - **After an action.** The focus stays on the pressed button while it is there. When the button
   leaves, the focus goes to what the person goes on with: the next item, the list, or the control
   that does the same. `useFocusAfter` (`src/hooks/use-focus-after.ts`) holds that target for a
