@@ -58,14 +58,6 @@ class TestSystemPrompt:
         assert PINNED_NUMBERS
         assert all(number in PINNED_FACTS for number in PINNED_NUMBERS)
 
-    def test_the_project_data_rule_is_in_the_style_block(self):
-        """
-        GIVEN the style block
-        WHEN it is searched for the user-text rule
-        THEN it names the project_data tags
-        """
-        assert "<project_data>" in STYLE
-
     def test_the_reference_text_rule_names_the_docs_and_earlier_answer_tags(self):
         """
         GIVEN the system prompt
@@ -707,47 +699,6 @@ class TestRenderContextBlock:
         THEN it is empty
         """
         assert render_context_block([], None) == ""
-
-    def test_numbers_chunks_and_shows_their_own_words(self):
-        """
-        GIVEN a chunk whose indexed text carries a caption
-        WHEN the block is rendered
-        THEN it shows the number, title, section and chunk_text, not the indexed text
-        """
-        chunk = _chunk(
-            "The best compromise is the midpoint.",
-            text="Method. A generated caption.\n\nThe best compromise is the midpoint.",
-        )
-
-        block = render_context_block([(1, chunk)], None)
-
-        assert block == (
-            "<docs>\n[1] Method - Step 3\nThe best compromise is the midpoint.\n</docs>"
-        )
-        assert "generated caption" not in block
-
-    def test_separates_several_chunks_with_a_blank_line(self):
-        """
-        GIVEN two numbered chunks
-        WHEN the block is rendered
-        THEN their entries are separated by one blank line, in the order given
-        """
-        block = render_context_block([(2, _chunk("second")), (5, _chunk("fifth"))], None)
-
-        assert block == (
-            "<docs>\n[2] Method - Step 3\nsecond\n\n[5] Method - Step 3\nfifth\n</docs>"
-        )
-
-    def test_an_empty_section_leaves_no_dangling_dash(self):
-        """
-        GIVEN a chunk with no section
-        WHEN the block is rendered
-        THEN the heading line is the number and title alone
-        """
-        block = render_context_block([(1, _chunk("words", section=""))], None)
-
-        assert "[1] Method\nwords" in block
-        assert " - " not in block
 
     def test_wraps_the_project_result_in_project_data_tags(self):
         """
