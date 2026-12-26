@@ -31,7 +31,7 @@ async function expectLaidOut(page: Page, where: string) {
   const title = (await visibleTitle(page).boundingBox())!;
   const progress = (await page.locator('[data-tour-bar]').boundingBox())!;
   const bottom = (await page.getByRole('navigation').last().boundingBox())!;
-  expect(title.y - (progress.y + progress.height), `${where}: title under the progress bar`).toBeLessThan(40);
+  expect(title.y - (progress.y + progress.height), `${where}: title under the progress bar`).toBeLessThan(24);
   // One line of it: the welcome takes two at 320 px.
   expect(title.y + 32, `${where}: title above the bottom bar`).toBeLessThanOrEqual(bottom.y);
   const kept = await page.evaluate(() => parseFloat(getComputedStyle(document.documentElement).scrollPaddingBottom));
