@@ -1,5 +1,5 @@
 import "@/i18n/english/onboarding";
-import { useState, useCallback, useEffect, useMemo } from "react";
+import { useState, useCallback, useEffect, useMemo, useRef } from "react";
 import { useNavigate } from "react-router";
 import { useTranslation } from "react-i18next";
 import { AnimatePresence } from "@/components/Motion";
@@ -36,17 +36,32 @@ function keepFocusOnPage() {
   if (main?.contains(document.activeElement)) main.focus();
 }
 
-// The page keeps its scroll from the step before. AnimatePresence mounts a new step once that one has gone.
-function StartAtTop({ isNewStep }: { readonly isNewStep: boolean }) {
-  const [moved] = useState(isNewStep);
+// A menu and a dialog keep the arrows for themselves.
+const OWN_ARROWS = '[role="menu"], [role="dialog"], [role="alertdialog"]';
+
+/** Whether an arrow is meant for something else than the steps: the browser, an open layer or the phone menu. */
+function isArrowTaken({ altKey, ctrlKey, metaKey, shiftKey, target }: KeyboardEvent) {
+  return (
+    altKey || ctrlKey || metaKey || shiftKey ||
+    document.getElementById("mobile-menu") !== null ||
+    (target instanceof Element && target.closest(OWN_ARROWS) !== null)
+  );
+}
+
+// AnimatePresence mounts a new step once the one before has gone. Only what the step was given as it
+// mounted runs, so a later render of the same step neither scrolls nor speaks.
+function StepArrival({ onArrive }: { readonly onArrive: ((block: Element) => void) | undefined }) {
+  const marker = useRef<HTMLSpanElement>(null);
+  const [arrive] = useState(() => onArrive);
   useEffect(() => {
-    if (moved) globalThis.scrollTo(0, 0);
-  }, [moved]);
-  return null;
+    const block = marker.current?.parentElement;
+    if (block) arrive?.(block);
+  }, [arrive]);
+  return <span ref={marker} hidden />;
 }
 
 const Onboarding = () => {
-  const { t } = useTranslation("onboarding");
+  const { t, i18n } = useTranslation("onboarding");
   const { t: tCommon } = useTranslation();
   const navigate = useNavigate();
   useDocumentTitle(tCommon("pageTitle.onboarding"));
@@ -77,6 +92,22 @@ const Onboarding = () => {
   const totalSteps = steps.length;
   const isFirstStep = currentStep === 0;
   const isLastStep = currentStep === totalSteps - 1;
+  const progressText = t("progress", { current: currentStep + 1, total: totalSteps });
+
+  const [announcement, setAnnouncement] = useState("");
+  // In another language, or among another number of steps, the sentence no longer holds.
+  const wording = `${i18n.language} ${totalSteps}`;
+  const [spokenWording, setSpokenWording] = useState(wording);
+  if (spokenWording !== wording) {
+    setSpokenWording(wording);
+    setAnnouncement("");
+  }
+  // The page keeps its scroll from the step before, and the new step is read out by its own heading.
+  const showNewStep = (block: Element) => {
+    globalThis.scrollTo(0, 0);
+    const title = block.querySelector("h2, h1:not(.sr-only)")?.textContent;
+    if (title) setAnnouncement(`${progressText}: ${title}`);
+  };
 
   const goToNext = useCallback(() => {
     /* v8 ignore next */
@@ -100,14 +131,15 @@ const Onboarding = () => {
   // Keyboard navigation (skip when focus is in input/textarea/select)
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
+      // A menu or a dialog that has used the key marks it so.
+      if (e.defaultPrevented) return;
       const target = e.target as HTMLElement | null;
-      if (
-        target &&
-        (target.isContentEditable ||
-          ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName))
-      ) {
-        return;
-      }
+      const isField =
+        target?.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(target?.tagName ?? "");
+      // Nothing is typed into a sample field, so Escape has nothing to undo there.
+      const isSample = target instanceof HTMLInputElement && target.readOnly;
+      if (isField && !(isSample && e.key === "Escape")) return;
+      if (e.key !== "Escape" && isArrowTaken(e)) return;
 
       if (e.key === "ArrowRight" && !isLastStep) {
         e.preventDefault();
@@ -136,11 +168,15 @@ const Onboarding = () => {
       mainClassName="flex-1 pt-32 pb-24 overflow-hidden low:pt-0 low:pb-14"
       beforeMain={
         /* Progress Header */
-        <div data-tour-bar className="fixed top-16 left-0 right-0 z-40 bg-background/95 backdrop-blur-sm border-b low:static low:mt-16">
+        <section
+          aria-label={t("progressRegion")}
+          data-tour-bar
+          className="fixed top-16 left-0 right-0 z-40 bg-background/95 backdrop-blur-sm border-b low:static low:mt-16"
+        >
           <div className="container mx-auto px-6 py-3">
             <div className="flex items-center justify-between mb-2">
               <span className="text-sm text-muted-foreground">
-                {t("progress", { current: currentStep + 1, total: totalSteps })}
+                {progressText}
               </span>
               <Button
                 variant="ghost"
@@ -155,14 +191,17 @@ const Onboarding = () => {
             <Progress
               value={((currentStep + 1) / totalSteps) * 100}
               className="h-1"
-              aria-label={t("progress", { current: currentStep + 1, total: totalSteps })}
+              aria-label={progressText}
             />
           </div>
-        </div>
+        </section>
       }
       afterMain={
         /* Navigation Footer */
-        <div className="fixed bottom-0 left-0 right-0 bg-background/95 backdrop-blur-sm border-t">
+        <nav
+          aria-label={tCommon("a11y.stepNavigation")}
+          className="fixed bottom-0 left-0 right-0 bg-background/95 backdrop-blur-sm border-t"
+        >
           <div className="container mx-auto px-6 py-4 low:py-2">
             <div className="flex items-center justify-between">
               <Button
@@ -177,7 +216,7 @@ const Onboarding = () => {
               </Button>
 
               {/* Step indicators */}
-              <nav aria-label={tCommon("a11y.stepNavigation")} className="hidden sm:flex items-center gap-1">
+              <div className="hidden sm:flex items-center gap-1">
                 {steps.map((step, index) => (
                   <button
                     key={step.id}
@@ -193,7 +232,7 @@ const Onboarding = () => {
                     <span className={`block h-2 rounded-full transition-all ${getStepIndicatorClass(index, currentStep)}`} />
                   </button>
                 ))}
-              </nav>
+              </div>
 
               {isLastStep ? (
                 <Button onClick={navigateToProjects} className="gap-2 low:h-9">
@@ -208,10 +247,14 @@ const Onboarding = () => {
               )}
             </div>
           </div>
-        </div>
+        </nav>
       }
     >
         <div className="container mx-auto px-6 h-full">
+          {/* Stays through every step: a region that comes with its text is not read out. */}
+          <output aria-live="polite" aria-atomic="true" className="sr-only">
+            {announcement}
+          </output>
           <AnimatePresence mode="wait" custom={direction}>
             <motion.div
               key={steps[currentStep].id}
@@ -226,6 +269,8 @@ const Onboarding = () => {
               }}
               className="h-full"
             >
+              {/* The first and the last step have a heading of the first level of their own. */}
+              {!isFirstStep && !isLastStep && <h1 className="sr-only">{t("title")}</h1>}
               {steps[currentStep].id === "assistant" ? (
                 <ErrorBoundary fallback={null} onError={dropGuide}>
                   {currentStepContent}
@@ -233,8 +278,8 @@ const Onboarding = () => {
               ) : (
                 currentStepContent
               )}
-              {/* The direction is 0 until a person moves, so the first load is left where it is. */}
-              <StartAtTop isNewStep={direction !== 0} />
+              {/* The direction is 0 until a person moves: the first load neither scrolls nor speaks. */}
+              <StepArrival onArrive={direction === 0 ? undefined : showNewStep} />
             </motion.div>
           </AnimatePresence>
         </div>
