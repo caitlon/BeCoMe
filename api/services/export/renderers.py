@@ -387,6 +387,14 @@ class PdfResultRenderer(ResultRenderer):
             AgreementLevel.LOW: self._palette.agreement_low,
         }[level]
 
+    def _agreement_text_color(self, level: AgreementLevel) -> colors.Color:
+        """Return the colour of text lying on an agreement level's fill."""
+        return {
+            AgreementLevel.HIGH: self._palette.agreement_high_text,
+            AgreementLevel.MODERATE: self._palette.agreement_moderate_text,
+            AgreementLevel.LOW: self._palette.agreement_low_text,
+        }[level]
+
     def _badge(self, data: ResultExportData, labels: ResultLabels) -> Table:
         """Build the coloured agreement badge, as the page shows it.
 
@@ -404,7 +412,7 @@ class PdfResultRenderer(ResultRenderer):
             fontSize=9,
             leading=11,
             alignment=TA_CENTER,
-            textColor=colors.white,
+            textColor=self._agreement_text_color(data.agreement),
         )
         badge = Table([[Paragraph(_escape(text), style)]], colWidths=[130])
         badge.setStyle(
@@ -526,7 +534,9 @@ class PdfResultRenderer(ResultRenderer):
         share = min(data.max_error / span, 1.0) if span else 0.0
 
         drawing = Drawing(width, 8)
-        drawing.add(Rect(0, 2, width, 4, fillColor=self._palette.grid, strokeColor=None))
+        # Hollow, so that the fill is seen against the page: a grey track is too close to it
+        outline = self._palette.subtitle
+        drawing.add(Rect(0, 2, width, 4, fillColor=None, strokeColor=outline, strokeWidth=0.5))
         if share > 0:
             drawing.add(Rect(0, 2, width * share, 4, fillColor=fill, strokeColor=None))
 
