@@ -113,10 +113,10 @@ quarter more than the same place in the meaning list. The word list holds only p
 word with the question. The passage closest in meaning always keeps one of the three places, because
 a question asked in other words than the documents shares few words with the right page. These
 choices were measured on 35 and 37 questions. The right document is among the three passages for 91%
-of the first set instead of 83%, and for 92% of the second instead of 89%. On the present documents
-the same search gives 94% and 95%. The answers to 45 questions, judged without knowing the setting,
-showed no difference beyond the noise. More candidates alone, another weight alone, or a limit on
-passages from one document did not help both sets.
+of the first set instead of 83%, and for 92% of the second instead of 89%. The answers to 45
+questions, judged without knowing the setting, showed no difference beyond the noise. More
+candidates alone, another weight alone, or a limit on passages from one document did not help both
+sets. On the present documents the search finds the right one for 94% and 95%.
 
 Most documents are in English, so a word search for a Czech question finds nothing. A Czech question
 is therefore translated into English before the search, by a model at temperature 0. The request
@@ -125,16 +125,18 @@ word for "perhaps". A question that already reads as English is searched as writ
 the Czech interface have an English name that a plain translation misses: the badge "Spolehlivost"
 is "Confidence", not "reliability". A question with such a label goes to the translator together
 with the English name. On a held-out set of 37 questions, in an earlier measurement with five
-candidates a ranking, translation by a small local model raised the share of Czech questions with the
-right passage among the first five from 80% to 95%. That small model has no host in the EU, so the
-deployed services translate with `Qwen3.5-9B` instead, and with it the present search reaches 95%.
-English questions gained nothing from translation, so they skip it and save almost half a second.
+candidates a ranking, translation by a small local model raised the share of Czech questions with
+the right passage among the first five from 80% to 95%. That small model has no host in the EU, so
+the deployed services translate with `Qwen3.5-9B` instead, and with it the present search also puts
+it among the first five for 95% of the Czech questions. English questions gained nothing from
+translation, so they skip it and save almost half a second.
 
 The search returns three passages. In an earlier measurement, with five candidates a ranking on an
 older set of documents, the small local translator put the right one among three passages for 92% of
 the held-out questions, against 97% for five. With the deployed translator, the present search gives
-95% for three passages and 97% for five. Giving the model five passages did not make its answers
-more complete. It only added claims that the passages do not support.
+95% of all the held-out questions for three passages and 97% for five. Giving the model five
+passages did not make its answers more complete. It only added claims that the passages do not
+support.
 
 No second model reorders the merged passages before the three are picked. One that does was
 measured: it improved the meaning search alone, barely changed the combined one, cost half a second
