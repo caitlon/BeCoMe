@@ -69,8 +69,9 @@ describe('StepEnterOpinion', () => {
   it('shows valid triangle when lower <= peak <= upper', () => {
     const { container } = render(<StepEnterOpinion />);
 
-    // 30, 50 and 70 on an axis of 260 units that starts at 20, with the base at 100 and the peak at 25
-    expect(container.querySelector('polygon')).toHaveAttribute('points', '98,100 150,25 202,100');
+    // 30, 50 and 70 on an axis of 244 pixels that starts at 28, in the drawing of 300 by 130 that
+    // stands before the card is measured, with the base at 92 and the peak at 24
+    expect(container.querySelector('polygon')).toHaveAttribute('points', '101.2,92 150,24 198.79999999999998,92');
   });
 
   it('shows error text when triangle is invalid (lower > peak)', async () => {
@@ -83,11 +84,9 @@ describe('StepEnterOpinion', () => {
     await user.clear(lowerInput);
     await user.type(lowerInput, '80');
 
-    // The error text from the preview should be visible
-    const svg = screen.getByLabelText(/triangle preview/i);
-    const errorText = svg.querySelector('text');
-    expect(errorText).toBeInTheDocument();
-    expect(errorText?.textContent).toBeTruthy();
+    // The sentence stands where the triangle was
+    expect(screen.getByText('Your triangle will appear here')).toBeInTheDocument();
+    expect(screen.getByLabelText(/triangle preview/i).querySelector('polygon')).toBeNull();
   });
 
   it('updates triangle when inputs change', async () => {
@@ -131,6 +130,58 @@ describe('StepEnterOpinion', () => {
       (el) => el.textContent
     );
     expect(values).toEqual(['30', '50', '70']);
+  });
+
+  it('draws two decimals at most of a long number and leaves the field as typed', async () => {
+    const user = userEvent.setup();
+    render(<StepEnterOpinion />);
+
+    for (const [label, typed] of [
+      [/lower|dolní/i, '33.333333'],
+      [/peak|vrchol/i, '50.005001'],
+      [/upper|horní/i, '66.666667'],
+    ] as const) {
+      const input = screen.getByLabelText(label);
+      await user.clear(input);
+      await user.type(input, typed);
+    }
+
+    const svg = screen.getByLabelText(/triangle preview/i);
+    const values = [...svg.querySelectorAll('text[font-weight="bold"]')].map(
+      (el) => el.textContent
+    );
+    expect(values).toEqual(['33.33', '50.01', '66.67']);
+    expect(screen.getByLabelText(/lower|dolní/i)).toHaveValue(33.333333);
+  });
+
+  it.each([
+    [/lower|dolní/i, '-1000'],
+    [/upper|horní/i, '1234.75'],
+  ])('shows the sentence for a value off the scale: %s %s', async (label, typed) => {
+    const user = userEvent.setup();
+    render(<StepEnterOpinion />);
+
+    const input = screen.getByLabelText(label);
+    await user.clear(input);
+    await user.type(input, typed);
+
+    expect(screen.getByText('Your triangle will appear here')).toBeInTheDocument();
+    expect(screen.getByLabelText(/triangle preview/i).querySelector('polygon')).toBeNull();
+    expect(screen.getByText(/0 ≤ Lower ≤ Peak ≤ Upper ≤ 100/)).toBeInTheDocument();
+  });
+
+  it.each([
+    [/lower|dolní/i, '0'],
+    [/upper|horní/i, '100'],
+  ])('draws the triangle for a value at the end of the scale: %s %s', async (label, typed) => {
+    const user = userEvent.setup();
+    render(<StepEnterOpinion />);
+
+    const input = screen.getByLabelText(label);
+    await user.clear(input);
+    await user.type(input, typed);
+
+    expect(screen.getByLabelText(/triangle preview/i).querySelector('polygon')).not.toBeNull();
   });
 
   it('updates upper input value on change', async () => {

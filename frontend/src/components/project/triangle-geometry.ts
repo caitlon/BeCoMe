@@ -52,3 +52,37 @@ export function trianglePoints(
 ): string {
   return `${scaleToX(lower, scale)},${baseY} ${scaleToX(peak, scale)},${peakY} ${scaleToX(upper, scale)},${baseY}`;
 }
+
+/** The left and the right edge a text has to stay between. */
+type Bounds = readonly [number, number];
+
+/** A little wider than the digits of a number in the interface font, bold ones included. */
+export const numberWidth = (value: number, fontSize: number) => String(value).length * 0.7 * fontSize;
+
+/** The centre of a text of the given width that is meant to stand at `x` and stay within `bounds`. */
+export function centreWithin(x: number, width: number, [left, right]: Bounds): number {
+  return Math.min(Math.max(x, left + width / 2), right - width / 2);
+}
+
+/**
+ * Where the numbers under the two feet of a triangle are centred: each under its foot, pushed apart
+ * where they would meet, and both within `bounds`. When the two and the gap are wider than the
+ * bounds, the lower one leaves on the left.
+ */
+export function placeFootLabels(
+  [lowerX, upperX]: readonly [number, number],
+  [lowerWidth, upperWidth]: readonly [number, number],
+  bounds: Bounds,
+  gap: number,
+): [number, number] {
+  const lower = centreWithin(lowerX, lowerWidth, bounds);
+  const upper = centreWithin(upperX, upperWidth, bounds);
+  const apart = (lowerWidth + upperWidth) / 2 + gap;
+  if (upper - lower >= apart) return [lower, upper];
+  const [left, right] = bounds;
+  const first = Math.min(
+    Math.max((lower + upper - apart) / 2, left + lowerWidth / 2),
+    right - upperWidth / 2 - apart,
+  );
+  return [first, first + apart];
+}
