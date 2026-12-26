@@ -34,16 +34,16 @@ describe('CaseStudy - Budget', () => {
     expect(screen.getByRole('heading', { level: 1 })).toBeInTheDocument();
   });
 
-  it('titles every card with a heading of level 2', () => {
+  it('titles every card and the call to action with a heading of level 2', () => {
     render(<CaseStudy />);
 
     const titles = within(screen.getByRole('main'))
       .getAllByRole('heading', { level: 2 })
       .map((heading) => heading.textContent?.trim());
-    expect(titles.slice(0, -1)).toEqual([
+    expect(titles).toEqual([
       'Question', 'Context', 'Expert Opinions', 'Results', 'Interpretation', 'Opinion Distribution',
+      'Try BeCoMe for Your Project',
     ]);
-    // Each card has one, and the last is the call to action.
     expect(screen.getAllByRole('heading', { level: 3 })).toHaveLength(1);
   });
 
