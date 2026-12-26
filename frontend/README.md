@@ -194,6 +194,8 @@ The three calls that send a localised email, `register`, `resendVerification` an
   project's results.
 - **Loading placeholder.** While a page or the session check loads, `PageLoader` is the skip
   link's target and, if it held focus when the page replaces it, hands focus to that page's `main`.
+  The "service unavailable" panel stays with the focus on its button while a retry checks the
+  session, and hands the focus on in the same way.
 - **Page titles.** `useDocumentTitle` sets the title to `<page> - BeCoMe`; the home page passes
   `suffix: false` and is titled "BeCoMe - Best Compromise Mean". Every component in `src/pages`
   calls it.

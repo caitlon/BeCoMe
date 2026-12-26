@@ -152,6 +152,7 @@
   },
   "errors": {
     "serviceUnavailable": "Služba je dočasně nedostupná. Zkuste to prosím za chvíli.",
+    "serviceStillUnavailable": "Služba je stále nedostupná. Zkuste to prosím za chvíli.",
     "languageNotLoaded": "Stránku se nepodařilo přepnout do tohoto jazyka. Zkuste to znovu po jejím opětovném načtení.",
     "sessionExpired": "Vaše relace vypršela. Přihlaste se prosím znovu.",
     "sessionExpiredTitle": "Relace vypršela",
@@ -182,6 +183,7 @@
     "currentPasswordIncorrect": "Současné heslo není správné.",
     "accountHasOwnedProjects": "Vaše projekty se mezitím změnily. Zavřete toto okno a zkuste to znovu.",
     "retry": "Zkusit znovu",
+    "retrying": "Nový pokus...",
     "logoutFailedTitle": "Odhlášení selhalo",
     "logoutFailed": "Odhlášení neproběhlo. Relace může být stále aktivní. Zkuste to prosím znovu."
   }

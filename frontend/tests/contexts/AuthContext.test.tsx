@@ -123,7 +123,7 @@ describe('AuthContext', () => {
     expect(result.current.isServiceUnavailable).toBe(true)
   })
 
-  it('refreshUser flips status to loading before the request settles, for Retry feedback', async () => {
+  it('refreshUser flips status to loading before the request settles', async () => {
     vi.mocked(api.getCurrentUser).mockRejectedValueOnce(new ServerError())
 
     const { result } = renderHook(() => useAuth(), {
@@ -139,7 +139,7 @@ describe('AuthContext', () => {
       () => new Promise<User>((resolve) => { resolveRetry = resolve })
     )
 
-    let retryPromise: Promise<void>
+    let retryPromise: Promise<boolean>
     act(() => {
       retryPromise = result.current.refreshUser()
     })
@@ -150,6 +150,38 @@ describe('AuthContext', () => {
     await act(async () => {
       resolveRetry(mockUser)
       await retryPromise!
+    })
+
+    expect(result.current.status).toBe('authenticated')
+  })
+
+  it('a quiet refreshUser leaves the status alone while its request is out, so a retry rebuilds nothing', async () => {
+    vi.mocked(api.getCurrentUser).mockRejectedValueOnce(new ServerError())
+
+    const { result } = renderHook(() => useAuth(), {
+      wrapper: AuthTestProviders,
+    })
+
+    await waitFor(() => {
+      expect(result.current.status).toBe('serviceUnavailable')
+    })
+
+    let resolveRetry!: (user: User) => void
+    vi.mocked(api.getCurrentUser).mockImplementationOnce(
+      () => new Promise<User>((resolve) => { resolveRetry = resolve })
+    )
+
+    let retryPromise: Promise<boolean>
+    act(() => {
+      retryPromise = result.current.refreshUser({ quiet: true })
+    })
+
+    expect(result.current.status).toBe('serviceUnavailable')
+
+    const mockUser = createUser({ id: '1', email: 'test@example.com', first_name: 'Test' })
+    await act(async () => {
+      resolveRetry(mockUser)
+      expect(await retryPromise!).toBe(true)
     })
 
     expect(result.current.status).toBe('authenticated')
@@ -169,6 +201,51 @@ describe('AuthContext', () => {
     })
 
     expect(result.current.user).toMatchObject({ first_name: 'New', photo_url: null })
+  })
+
+  it.each([
+    ['has not found out, and counts it, when the service cannot be reached', new NetworkError(), false, 2],
+    ['has found out when the session is refused', new UnauthorizedError(), true, 1],
+  ])('refreshUser answers that it %s', async (_case, error, outcome, failedChecks) => {
+    vi.mocked(api.getCurrentUser).mockRejectedValue(new ServerError())
+    const { result } = renderHook(() => useAuth(), {
+      wrapper: AuthTestProviders,
+    })
+    await waitFor(() => {
+      expect(result.current.status).toBe('serviceUnavailable')
+    })
+    vi.mocked(api.getCurrentUser).mockRejectedValueOnce(error)
+
+    await act(async () => {
+      expect(await result.current.refreshUser()).toBe(outcome)
+    })
+    expect(result.current.failedChecks).toBe(failedChecks)
+  })
+
+  it.each([
+    ['a user', (check: ReturnType<typeof deferred<User>>) => check.resolve(createUser({ id: '1' }))],
+    ['no service', (check: ReturnType<typeof deferred<User>>) => check.reject(new ServerError())],
+  ])('refreshUser answers that it has not found out for a check that a newer one overtook, which found %s', async (_case, settle) => {
+    vi.mocked(api.getCurrentUser).mockRejectedValue(new ServerError())
+    const { result } = renderHook(() => useAuth(), {
+      wrapper: AuthTestProviders,
+    })
+    await waitFor(() => {
+      expect(result.current.status).toBe('serviceUnavailable')
+    })
+    const overtaken = deferred<User>()
+    vi.mocked(api.getCurrentUser).mockReturnValueOnce(overtaken.promise)
+
+    let first!: Promise<boolean>
+    await act(async () => {
+      first = result.current.refreshUser()
+      await result.current.refreshUser()
+    })
+    await act(async () => {
+      settle(overtaken)
+      expect(await first).toBe(false)
+    })
+    expect(result.current.failedChecks).toBe(2)
   })
 
   it('setCurrentUser replaces the user without a request or a status change', async () => {
