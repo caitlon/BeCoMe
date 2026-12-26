@@ -34,7 +34,6 @@ from api.assistant.agent.character_references import (
 from api.assistant.agent.checks import (
     CitationStreamFilter,
     NumberCheck,
-    check_citations,
     cited_numbers,
     find_ungrounded_numbers,
     numbers_in,
@@ -136,7 +135,7 @@ def _check_numbers(
     shown = [each for kind in kinds for each in kind]
     find = partial(find_ungrounded_numbers, text, grounds, cites=cites)
     unsupported = find()
-    explained = find(copies=shown, units=ctx.scale_unit_copies)
+    explained = find(copies=shown, units=ctx.scale_unit_copies) if shown else unsupported
     left = [number for number in unsupported if number not in explained]
     if not left:
         return NumberCheck(explained, [], [], [])
@@ -209,14 +208,12 @@ class _CheckedAnswer:
 
     :ivar shown: The answer as the client is shown it.
     :ivar cited: The source numbers the answer cites.
-    :ivar citations_valid: Whether every citation names a source of the turn.
     :ivar unknown: The citations that name no source.
     :ivar numbers: What the number check found.
     """
 
     shown: str
     cited: set[int]
-    citations_valid: bool
     unknown: list[str]
     numbers: NumberCheck
 
@@ -243,7 +240,6 @@ def _check_answer(
     # The tags go first, so that the checks read what the user reads: ``2<docs>3`` is 23.
     text = _shown_text(generated_text, None)
     cited = cited_numbers(text)
-    citations_valid = check_citations(text, source_numbers)
     unknown = unknown_citations(text, source_numbers)
     shown = _shown_text(generated_text, hidden)
     if hidden is None:
@@ -256,7 +252,7 @@ def _check_answer(
             # check also reads the text as written.
             written = _check_numbers(unlink_citations(text, hidden.numbers), grounds, ctx)
             numbers = written.merge(numbers)
-    return _CheckedAnswer(shown, cited, citations_valid, unknown, numbers)
+    return _CheckedAnswer(shown, cited, unknown, numbers)
 
 
 def _earlier_answer(content: str) -> str:
@@ -699,17 +695,17 @@ class AssistantService:
             turn, generated, sources, checked, ttft_ms=ttft_ms, streamed=streamed
         )
         numbers = checked.numbers
-        citations_valid, unknown = checked.citations_valid, checked.unknown
+        unknown = checked.unknown
         if not self._settings.assistant_show_sources:
             # The client sees no citation, so a warning about one would mean nothing to it;
             # the turn record above keeps the real value.
-            sources, citations_valid, unknown = [], True, []
+            sources, unknown = [], []
         return AssistantChatResponse(
             answer=checked.shown,
             sources=sources,
             tools_used=generated.tools_used,
             checks=AnswerChecks(
-                citations_valid=citations_valid,
+                citations_valid=not unknown,
                 numbers_grounded=not numbers.ungrounded,
                 ungrounded_numbers=numbers.ungrounded,
                 project_name_numbers=numbers.project_name,
@@ -795,7 +791,7 @@ class AssistantService:
                     }
                     for number, chunk in turn.ctx.sources.numbered()
                 ],
-                "citations_valid": checked.citations_valid,
+                "citations_valid": not checked.unknown,
                 "numbers_grounded": not numbers.ungrounded,
                 "ungrounded_number_count": len(numbers.ungrounded),
                 "project_name_number_count": len(numbers.project_name),

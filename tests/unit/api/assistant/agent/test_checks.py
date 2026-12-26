@@ -4,7 +4,6 @@ import pytest
 
 from api.assistant.agent import checks
 from api.assistant.agent.checks import (
-    check_citations,
     find_ungrounded_numbers,
     remove_citations,
     strip_citations,
@@ -49,7 +48,7 @@ class TestCheckCitations:
         WHEN the citations are checked
         THEN the answer passes
         """
-        assert check_citations("The method combines a mean and a median.", {1, 2}) is True
+        assert not unknown_citations("The method combines a mean and a median.", {1, 2})
 
     def test_true_when_every_citation_is_valid(self):
         """
@@ -57,7 +56,7 @@ class TestCheckCitations:
         WHEN the citations are checked
         THEN the answer passes
         """
-        assert check_citations("See [1] and [2].", {1, 2}) is True
+        assert not unknown_citations("See [1] and [2].", {1, 2})
 
     def test_false_when_a_citation_was_not_given(self):
         """
@@ -65,7 +64,7 @@ class TestCheckCitations:
         WHEN the citations are checked
         THEN the answer fails
         """
-        assert check_citations("See [3].", {1, 2}) is False
+        assert unknown_citations("See [3].", {1, 2})
 
     @_EACH_FORM
     def test_reads_every_citation_like_form(self, form: str, named: set[int]):
@@ -76,8 +75,8 @@ class TestCheckCitations:
         """
         answer = f"The mean is used {form}."
 
-        assert check_citations(answer, named) is True
-        assert check_citations(answer, set()) is False
+        assert not unknown_citations(answer, named)
+        assert unknown_citations(answer, set())
 
     def test_expands_a_range(self):
         """
@@ -85,8 +84,8 @@ class TestCheckCitations:
         WHEN source 2, inside the range, was never given
         THEN the answer fails
         """
-        assert check_citations("See [1-3].", {1, 3}) is False
-        assert check_citations("See [1-3].", {1, 2, 3}) is True
+        assert unknown_citations("See [1-3].", {1, 3})
+        assert not unknown_citations("See [1-3].", {1, 2, 3})
 
     def test_expands_an_en_dash_range(self):
         """
@@ -94,7 +93,7 @@ class TestCheckCitations:
         WHEN source 2, inside the range, was never given
         THEN the answer fails
         """
-        assert check_citations("See [1\u20133].", {1, 3}) is False
+        assert unknown_citations("See [1\u20133].", {1, 3})
 
     def test_source_zero_is_never_valid(self):
         """
@@ -102,7 +101,7 @@ class TestCheckCitations:
         WHEN the sources given are numbered from one
         THEN the answer fails
         """
-        assert check_citations("See [0].", {1, 2}) is False
+        assert unknown_citations("See [0].", {1, 2})
 
     def test_a_bracket_holding_decimals_is_not_a_citation(self):
         """
@@ -110,7 +109,7 @@ class TestCheckCitations:
         WHEN the citations are checked with no sources at all
         THEN the answer passes, because the bracket is not a citation
         """
-        assert check_citations("The range is [11.54, 14.19].", set()) is True
+        assert not unknown_citations("The range is [11.54, 14.19].", set())
 
     def test_a_bracket_of_four_digits_is_not_a_citation(self):
         """
@@ -118,7 +117,7 @@ class TestCheckCitations:
         WHEN the citations are checked with no sources at all
         THEN the answer passes
         """
-        assert check_citations("Published [2024].", set()) is True
+        assert not unknown_citations("Published [2024].", set())
 
     def test_a_bracket_of_words_is_not_a_citation(self):
         """
@@ -126,7 +125,7 @@ class TestCheckCitations:
         WHEN the citations are checked with no sources at all
         THEN the answer passes
         """
-        assert check_citations("Use the [Results] page.", set()) is True
+        assert not unknown_citations("Use the [Results] page.", set())
 
     def test_a_markdown_link_counts_as_its_citation(self):
         """
@@ -136,8 +135,8 @@ class TestCheckCitations:
         """
         answer = "See [3](https://becomify.app/docs)."
 
-        assert check_citations(answer, {1}) is False
-        assert check_citations(answer, {3}) is True
+        assert unknown_citations(answer, {1})
+        assert not unknown_citations(answer, {3})
 
 
 class TestFindUngroundedNumbers:
@@ -1202,8 +1201,8 @@ class TestCitationLabels:
         WHEN only source 1 was given, and then both
         THEN the check fails, and then passes
         """
-        assert check_citations("see [Source 1, Source 2]", {1}) is False
-        assert check_citations("see [Source 1, Source 2]", {1, 2}) is True
+        assert unknown_citations("see [Source 1, Source 2]", {1})
+        assert not unknown_citations("see [Source 1, Source 2]", {1, 2})
 
     def test_the_digits_of_a_labelled_list_do_not_reach_the_number_scan(self):
         """
@@ -1219,7 +1218,7 @@ class TestCitationLabels:
         WHEN source 2 was not given
         THEN the check fails
         """
-        assert check_citations("see [Source 1 - Source 3]", {1, 3}) is False
+        assert unknown_citations("see [Source 1 - Source 3]", {1, 3})
 
     def test_the_full_width_dagger_form_is_not_read(self):
         """
@@ -1230,7 +1229,7 @@ class TestCitationLabels:
         dagger = chr(0x2020)
         answer = f"see {chr(0x3010)}4{dagger}source{chr(0x3011)}"
 
-        assert check_citations(answer, set()) is True
+        assert not unknown_citations(answer, set())
 
 
 class TestGuards:
@@ -1250,8 +1249,8 @@ class TestGuards:
         WHEN sources 1 and 5 were given, and then only 1
         THEN it passes, and then fails (the numbers between the ends are not named)
         """
-        assert check_citations("see [5-1]", {1, 5}) is True
-        assert check_citations("see [5-1]", {1}) is False
+        assert not unknown_citations("see [5-1]", {1, 5})
+        assert unknown_citations("see [5-1]", {1})
 
 
 class TestRoundThousandsAreNotInvented:
@@ -1578,7 +1577,7 @@ class TestAdversarialInputs:
         def read(text: str) -> None:
             clear_text_caches()
             find_ungrounded_numbers(text, [text])
-            check_citations(text, set())
+            unknown_citations(text, set())
             strip_citations(text)
 
         assert_linear_time(lambda n: unit * (n // len(unit)), 100_000, read)
@@ -2150,7 +2149,7 @@ class TestCitationLabelSet:
         WHEN the citations are checked with no sources
         THEN it passes, because the bracket is not a citation
         """
-        assert check_citations("The range [lower 6, upper 11].", set()) is True
+        assert not unknown_citations("The range [lower 6, upper 11].", set())
 
     def test_the_numbers_of_such_a_bracket_are_checked(self):
         """
@@ -2169,7 +2168,7 @@ class TestCitationLabelSet:
         WHEN the citations are checked with no sources
         THEN it passes
         """
-        assert check_citations("Between [Q1-Q3].", set()) is True
+        assert not unknown_citations("Between [Q1-Q3].", set())
 
     @pytest.mark.parametrize(
         ("form", "named"),
@@ -2203,8 +2202,8 @@ class TestCitationLabelSet:
         """
         answer = f"See {form} here."
 
-        assert check_citations(answer, named) is True
-        assert check_citations(answer, set()) is False
+        assert not unknown_citations(answer, named)
+        assert unknown_citations(answer, set())
         assert find_ungrounded_numbers(answer, ["nothing"]) == []
 
     @pytest.mark.parametrize(
@@ -2232,8 +2231,8 @@ class TestCitationLabelSet:
         """
         answer = f"See {form} here."
 
-        assert check_citations(answer, named) is True
-        assert check_citations(answer, set()) is False
+        assert not unknown_citations(answer, named)
+        assert unknown_citations(answer, set())
 
     def test_a_plural_label_counts_every_number(self):
         """
@@ -2241,7 +2240,7 @@ class TestCitationLabelSet:
         WHEN only source 1 was given
         THEN the check fails
         """
-        assert check_citations("see [Documents 1, 9]", {1}) is False
+        assert unknown_citations("see [Documents 1, 9]", {1})
 
     @pytest.mark.parametrize(
         "form",
@@ -2262,7 +2261,7 @@ class TestCitationLabelSet:
         """
         answer = f"See {form} here."
 
-        assert check_citations(answer, set()) is True
+        assert not unknown_citations(answer, set())
         assert find_ungrounded_numbers(answer, ["nothing"]) != []
 
 
@@ -2572,7 +2571,7 @@ class TestSquareBracketsInsideFullWidthOnes:
         """
         answer = "Claim \u3010see [9]\u3011."
 
-        assert check_citations(answer, {1}) is False
+        assert unknown_citations(answer, {1})
         assert unknown_citations(answer, {1}) == ["[9]"]
 
     def test_the_history_clean_up_removes_it(self):
