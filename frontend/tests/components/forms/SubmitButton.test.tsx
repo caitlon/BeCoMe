@@ -108,34 +108,53 @@ describe('SubmitButton', () => {
   });
 
   // Leaving a field can put its error on the page and move the button from under the pointer.
+  const where = { pressed: { clientX: 10, clientY: 10 }, away: { clientX: 10, clientY: 300 } };
   it.each([
-    ['a submit button leaves the focus in the field', 'submit', 'Email'],
-    ['a button that does not submit takes the focus', 'button', 'Go'],
-  ] as const)('when pressed, %s', async (_case, type, focused) => {
-    const user = userEvent.setup();
-    const onMouseDown = vi.fn();
+    ['clicks a submit button that moved from under the pointer', 'submit', 0, 'page', 'pressed', 1],
+    ['leaves a press that was dragged away called off', 'submit', 0, 'page', 'away', 0],
+    ['leaves the click to the browser when the release is on the button', 'submit', 0, 'button', 'pressed', 0],
+    ['leaves a press of another mouse button alone', 'submit', 2, 'page', 'pressed', 0],
+    ['leaves a button that does not submit alone', 'button', 0, 'page', 'pressed', 0],
+  ] as const)('%s', (_case, type, mouseButton, releasedOn, releasedAt, clicks) => {
     const onClick = vi.fn();
+    const onMouseDown = vi.fn();
     render(
       <>
-        <input aria-label="Email" />
-        <SubmitButton type={type} onMouseDown={onMouseDown} onClick={onClick}>
+        <p>Page</p>
+        <SubmitButton type={type} onClick={onClick} onMouseDown={onMouseDown}>
           Go
         </SubmitButton>
       </>
     );
-    await user.click(screen.getByLabelText('Email'));
+    const button = screen.getByRole('button');
+    vi.spyOn(button, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 100, 40));
 
-    await user.click(screen.getByRole('button'));
+    fireEvent.mouseDown(button, { button: mouseButton });
+    fireEvent.mouseUp(releasedOn === 'button' ? button : screen.getByText('Page'), {
+      button: mouseButton,
+      ...where[releasedAt],
+    });
 
-    expect(document.activeElement).toHaveAccessibleName(focused);
+    expect(onClick).toHaveBeenCalledTimes(clicks);
     expect(onMouseDown).toHaveBeenCalledTimes(1);
-    expect(onClick).toHaveBeenCalledTimes(1);
   });
 
-  it('leaves a press of another mouse button alone', () => {
-    render(<SubmitButton>Submit</SubmitButton>);
+  it('forgets a press whose release never came', () => {
+    const onClick = vi.fn();
+    render(
+      <>
+        <p>Page</p>
+        <SubmitButton onClick={onClick}>Go</SubmitButton>
+      </>
+    );
+    const button = screen.getByRole('button');
+    vi.spyOn(button, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 100, 40));
+    fireEvent.mouseDown(button);
 
-    expect(fireEvent.mouseDown(screen.getByRole('button'), { button: 2 })).toBe(true);
+    fireEvent.mouseDown(screen.getByText('Page'));
+    fireEvent.mouseUp(screen.getByText('Page'), where.pressed);
+
+    expect(onClick).not.toHaveBeenCalled();
   });
 
   it('is disabled when disabled prop is true', () => {
