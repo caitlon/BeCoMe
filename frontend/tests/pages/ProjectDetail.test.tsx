@@ -1134,7 +1134,7 @@ describe('ProjectDetail - Remove Member', () => {
 
     expect(question).toHaveAccessibleName('Remove from the project?');
     expect(question).toHaveAccessibleDescription(
-      'Jane Smith will lose access to the project. If they submitted an opinion, it will be removed and the result recalculated without it.',
+      'Jane Smith will lose access to the project. If they submitted an opinion, it will be removed and the result recalculated without it. This action cannot be undone.',
     );
     expect(mockApi.removeMember).not.toHaveBeenCalled();
   });
