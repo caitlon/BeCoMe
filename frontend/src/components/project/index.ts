@@ -7,3 +7,4 @@ export { TriangleVisualization } from "./TriangleVisualization";
 export { OpinionLandscape } from "./OpinionLandscape";
 export { TeamTable } from "./TeamTable";
 export { MemberProfileDialog } from "./MemberProfileDialog";
+export { RemoveMemberQuestion } from "./RemoveMemberQuestion";

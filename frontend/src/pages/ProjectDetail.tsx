@@ -38,12 +38,12 @@ import {
   ResultExportMenu,
   TeamTable,
   MemberProfileDialog,
+  RemoveMemberQuestion,
   useOpinionForm,
 } from "@/components/project";
 import { api, HttpError } from "@/lib/api";
 import { queryKeys } from "@/lib/queryKeys";
 import { fullName } from "@/lib/names";
-import { neighbourControl } from "@/lib/focus";
 import { Member, ProjectInvitation } from "@/types/api";
 import { useAuth } from "@/contexts/AuthContext";
 import { useErrorToast } from "@/hooks/use-error-toast";
@@ -89,7 +89,6 @@ const ProjectDetail = () => {
   const [profileMember, setProfileMember] = useState<Member | null>(null);
 
   const [transferTarget, setTransferTarget] = useState<Member | null>(null);
-  // Apart from the member asked about, whose name stays in the text while the question closes.
   const [removeModalOpen, setRemoveModalOpen] = useState(false);
   const [removeTarget, setRemoveTarget] = useState<Member | null>(null);
   const inviteReasonId = useId();
@@ -283,26 +282,6 @@ const ProjectDetail = () => {
     } catch (error) {
       showError(error, t("toast.error"), t("toast.leaveProjectFailed"));
       // The role may be stale after a transfer or removal in another session.
-      invalidateProject();
-    }
-  };
-
-  const handleRemoveMember = async () => {
-    /* v8 ignore next -- defensive guard: target is always set when invoked */
-    if (!removeTarget) return;
-    try {
-      await api.removeMember(projectId, removeTarget.user_id);
-      toast({ title: t("toast.memberRemoved") });
-      setRemoveModalOpen(false);
-    } catch (error) {
-      toast({
-        title: t("toast.error"),
-        description: t("toast.removeMemberFailed"),
-        variant: "destructive",
-      });
-      if (error instanceof HttpError && error.status === 404) setRemoveModalOpen(false);
-    } finally {
-      // Refetch on failure too: a 404 means the member has left already, so the row is stale.
       invalidateProject();
     }
   };
@@ -582,22 +561,12 @@ const ProjectDetail = () => {
         loadingText={t("leaveProject.leaving")}
       />
 
-      <DeleteConfirmModal
+      <RemoveMemberQuestion
+        projectId={projectId}
+        member={removeTarget}
         open={removeModalOpen}
         onOpenChange={setRemoveModalOpen}
-        title={t("removeMember.title")}
-        description={t("removeMember.description", {
-          name: removeTarget ? fullName(removeTarget.first_name, removeTarget.last_name) : "",
-        })}
-        onConfirm={handleRemoveMember}
-        confirmText={t("removeMember.confirm")}
-        loadingText={t("removeMember.removing")}
-        focusAfter={() =>
-          neighbourControl(
-            document.getElementById(`member-${removeTarget?.user_id}`),
-            '[id^="member-"]',
-          )
-        }
+        onSettled={() => void invalidateProject()}
       />
 
       <DeleteConfirmModal
