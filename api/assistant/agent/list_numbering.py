@@ -495,6 +495,7 @@ def _joins_above(
     """
     above = page.covering.get(number - 1)
     if above is None:
+        # An indented line right under a definition is no code for the panel.
         if token.type == "code_block":
             return "paragraph"
         # The panel goes on with the item or the quote, over blank lines and indented lines, for as

@@ -639,7 +639,8 @@ def _read_fraction(text: str) -> list[list[Decimal]]:
 
 
 # The forms of a number, tried in this order at each position (the first that matches
-# wins): the pattern of each, and the function that reads what it matched.
+# wins): the pattern of each, and the function that reads what it matched. ``\d`` takes the digits of
+# every script, full-width ones included, because the patterns also need the letters of every script.
 _NUMBER_FORMS: dict[str, tuple[str, Callable[[str], list[list[Decimal]]]]] = {
     "fraction": (
         rf"(?:{_GROUPS_START}\d{{1,3}}(?:{_SPACE}\d{{3}})+|\d+)[{_FRACTIONS}](?!\d)",
@@ -653,6 +654,8 @@ _NUMBER_FORMS: dict[str, tuple[str, Callable[[str], list[list[Decimal]]]]] = {
         r"\d{1,3}(?:,\d{3})+\.\d+",
         _read_one,
     ),
+    # One number (``1.422,7``), unless another part follows: ``(1.500,2.500)`` and
+    # ``(1.884,90,12.1)`` are lists.
     "dotted": (
         r"[1-9]\d{0,2}(?:\.\d{3})+,\d+(?!\d|[.,]\d)",
         # Dot-grouped thousands with a decimal comma.
@@ -1791,7 +1794,7 @@ def remove_citations(
     ``[[1]2]`` goes whole. Each goes with the blanks before it and a link target right after it, so
     that ``The midpoint [1].`` reads ``The midpoint.``; one that opens a line keeps the indent
     before it and takes the blanks after it. Unlike :func:`strip_citations`, which leaves a space,
-    this returns text meant to be shown.
+    this returns text meant to be shown, and the result has none of them left.
 
     :param text: The text to clean.
     :param source_numbers: The source numbers handed out this turn, one-based.
@@ -2118,12 +2121,13 @@ def _word_drops(text: str) -> list[tuple[int, int]]:
     """Find the digits of names and identifiers that a scan drops, as in ``v1.2.3``, ``COVID-19``.
 
     A word that holds both a letter and a digit (``v1``, ``Qwen3``) stays, because the neighbour
-    rule of :func:`_scan_numbers` skips its digits; only its dot- or comma-joined digit tail is
-    found (``v1.2.3``, ``Qwen3,5``). A word of letters that starts with a capital, a hyphen and a
-    digit run is a name and goes whole (``COVID-19``, ``docs.GPT-4``). It is none when it is a
-    currency or the unit of the number before it (see :func:`_is_unit`), the end of a word that a
-    raised or lowered character joins (``W/m\u00b2K-0.30``), or when a group that starts with 0
-    follows (``Change-5 000``).
+    rule of :func:`_scan_numbers` skips its digits. Only its dot- or comma-joined digit tail is
+    found (``v1.2.3``, ``Qwen3,5``), and digits behind a hyphen (``Qwen3-5``) stay and are checked.
+    A word of letters that starts with a capital, a hyphen and a digit run is a name and goes whole
+    (``COVID-19``, ``docs.GPT-4``). It is none when it starts right after a number (``84.3W-1``),
+    when it is a currency or the unit of the number before it (see :func:`_is_unit`), the end of a
+    word that a raised or lowered character joins (``W/m\u00b2K-0.30``), or when a group that starts
+    with 0 follows (``Change-5 000``).
 
     :param text: The text to scan.
     :return: A ``(start, end)`` pair per dropped token, in order and apart.
@@ -2396,6 +2400,9 @@ def _copy_prefixes(fields: Iterable[str], units: Collection[str]) -> set[str]:
 def _copy_pattern(prefixes: list[str], units: Collection[str]) -> re.Pattern[str]:
     """Build the pattern that finds copies, the longest of the given prefixes first.
 
+    The names are text of a user, so each is escaped: the pattern holds literals only, and matching
+    stays linear in the text.
+
     :param prefixes: Reduced fields, longest first (see :func:`_copy_prefixes`).
     :param units: Those of them that are scale units, which may follow a number.
     :return: A pattern whose match is a copy by the characters around it. Whether a number runs
@@ -2516,7 +2523,8 @@ def _strip_answer(
     and last the ordinals, which match on a number and a dot that a date or a word may hold.
 
     Each leaves a filler that is no whitespace, so a hyphen after one (``[1]-5``) is no sign and the
-    digits around it do not run together. A list marker leaves a line break.
+    digits around it do not run together. A list marker leaves a line break, and an ordinal nothing,
+    as its word follows.
 
     :param answer: The model's final answer text.
     :param copies: The free-text fields whose digits are part of a copy.

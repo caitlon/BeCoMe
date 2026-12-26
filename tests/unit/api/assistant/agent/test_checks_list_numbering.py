@@ -711,7 +711,7 @@ class TestAnAnswerTheReaderCannotRead:
 
     def test_it_has_no_open_block_of_html(self):
         """
-        GIVEN an answer with a lone surrogate, and a reference after a quote mark four columns in
+        GIVEN an answer with a lone surrogate, and a reference after a declaration in a far quote
         WHEN the numbers are checked
         THEN the reference is read decoded alone, as no block of the answer is known
         """
