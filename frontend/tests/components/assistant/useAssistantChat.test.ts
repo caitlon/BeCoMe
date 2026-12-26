@@ -1,6 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach, onTestFinished } from 'vitest';
 import { renderHook, act, waitFor } from '@testing-library/react';
-import { Storage } from 'happy-dom';
 import i18n from '@/i18n';
 import {
   clearAssistantHistory,
@@ -130,6 +129,7 @@ describe('useAssistantChat', () => {
 
   afterEach(async () => {
     vi.restoreAllMocks();
+    vi.unstubAllGlobals();
     vi.useRealTimers();
     await i18n.changeLanguage('en');
   });
@@ -1349,15 +1349,15 @@ describe('useAssistantChat', () => {
     });
 
     it('keeps working when storage refuses every read and write', async () => {
-      vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
+      const refuse = () => {
         throw new DOMException('blocked', 'SecurityError');
-      });
-      vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
-        throw new DOMException('blocked', 'SecurityError');
-      });
-      vi.spyOn(Storage.prototype, 'removeItem').mockImplementation(() => {
-        throw new DOMException('blocked', 'SecurityError');
-      });
+      };
+      const storage = {
+        getItem: vi.fn(refuse),
+        setItem: vi.fn(refuse),
+        removeItem: vi.fn(refuse),
+      };
+      vi.stubGlobal('sessionStorage', storage);
       // React reports an error thrown from an effect on the window, not to the test.
       const reported: unknown[] = [];
       const onError = (event: Event) => reported.push(event);
@@ -1372,6 +1372,9 @@ describe('useAssistantChat', () => {
       window.removeEventListener('error', onError);
       expect(result.current.messages).toEqual([]);
       expect(reported).toEqual([]);
+      expect(storage.getItem).toHaveBeenCalled();
+      expect(storage.setItem).toHaveBeenCalled();
+      expect(storage.removeItem).toHaveBeenCalled();
     });
 
     it('writes nothing for the other conversation when a turn settles after the switch', async () => {
