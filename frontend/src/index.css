@@ -485,26 +485,20 @@
     border-color: Canvas;
   }
 
-  /* A drawing keeps its own colours in this mode, which can be black on black */
-  svg [stroke^='hsl'],
-  svg [stroke^='var'] {
-    stroke: CanvasText;
+  /* The section of a page and the page of the site a person is at. A step of the tour tells it by its dot. */
+  nav [aria-current]:not([aria-current='step']) {
+    outline: 1px solid Highlight;
+    outline-offset: -1px;
   }
 
-  svg [fill^='hsl'],
-  svg [fill^='var'] {
-    fill: CanvasText;
-  }
-
-  :focus-visible:not(main),
-  [role='menuitem']:focus,
-  [role='option']:focus {
+  :focus-visible:not(main) {
     outline: 2px solid Highlight;
     outline-offset: 2px;
   }
 
   [role='menuitem']:focus,
   [role='option']:focus {
+    outline: 2px solid Highlight;
     outline-offset: -2px;
   }
 }

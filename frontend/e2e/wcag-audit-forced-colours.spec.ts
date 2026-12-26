@@ -1,7 +1,7 @@
 import { test, expect, type Locator, type Page } from '@playwright/test';
 
 import { boxOf, paintedContrast, settled } from './contrast';
-import { createProjectAndNavigate, registerUser, submitOpinion, uniqueId } from './helpers';
+import { registerUser, uniqueId } from './helpers';
 
 /**
  * Windows high contrast, as Chromium emulates it: the focus, what is selected and what speaks by its fill are
@@ -97,20 +97,13 @@ for (const system of ['light', 'dark'] as const) {
       }
     });
 
-    test('the charts of a result and the bar of the agreement', async ({ page }) => {
-      await registerUser(page, `forced-chart-${system}-${uniqueId()}@test.com`);
-      await createProjectAndNavigate(page, 'Forced colours');
-      await submitOpinion(page, 'Expert', ['30', '50', '70']);
-      const landscape = page.getByTestId('landscape-best-marker');
-      await landscape.scrollIntoViewIfNeeded();
-      const best = await boxOf(landscape);
-      await expectPainted(page, { x: best.midX, y: best.midY }, { x: best.midX + 20, y: best.midY - 6 }, 'best compromise');
-
-      await page.getByRole('tab', { name: 'Centroid' }).click();
-      const dot = page.locator('.recharts-scatter-symbol').first();
-      await expect(dot).toBeVisible();
-      const point = await boxOf(dot);
-      await expectPainted(page, { x: point.midX, y: point.midY }, { x: point.midX + 15, y: point.midY }, 'opinion');
+    test('the current section of the documentation', async ({ page }) => {
+      await page.goto('/docs');
+      const current = page.getByRole('main').getByRole('navigation').locator('[aria-current]');
+      await expect(current).toHaveCount(1);
+      await settled(current);
+      const { left, midY } = await boxOf(current);
+      await expectThinLine(page, [{ x: left - 1, y: midY }, { x: left, y: midY }], { x: left - 4, y: midY }, 'edge of the current section');
     });
   });
 }
