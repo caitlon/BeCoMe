@@ -51,9 +51,11 @@ export function useScrollSpy(sectionIds: readonly string[], defaultId: string) {
 
   // A section that arrives late moves the ones below it, and with them the heading a press has led to.
   useEffect(() => {
-    const element = ledTo.current && document.getElementById(ledTo.current.id);
-    if (!ledTo.current || !element || document.activeElement !== element.querySelector("h2")) return;
-    if (Math.abs(topInDocument(element) - ledTo.current.top) > 1) scrollToSection(ledTo.current.id);
+    const led = ledTo.current;
+    const element = led && document.getElementById(led.id);
+    const heading = element?.querySelector("h2");
+    if (!element || document.activeElement !== heading) return;
+    if (Math.abs(topInDocument(element) - led.top) > 1) scrollToSection(led.id);
   }, [sectionIds, scrollToSection]);
 
   return { activeId, scrollToSection } as const;
