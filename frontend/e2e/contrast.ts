@@ -1,4 +1,4 @@
-import { type Locator } from '@playwright/test';
+import { type Locator, type Page } from '@playwright/test';
 
 type ColourProperty = 'color' | 'borderTopColor' | 'fill';
 
@@ -11,6 +11,21 @@ export async function settled(target: Locator): Promise<void> {
   });
 }
 
+type Rgb = [number, number, number];
+
+/** The WCAG 2 contrast ratio of two opaque colours. */
+function wcagRatio(a: Rgb, b: Rgb): number {
+  const luminance = (rgb: Rgb) => {
+    const [red, green, blue] = rgb.map((channel) => {
+      const c = channel / 255;
+      return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+    });
+    return 0.2126 * red + 0.7152 * green + 0.0722 * blue;
+  };
+  const [bright, dim] = [luminance(a), luminance(b)].sort((one, other) => other - one);
+  return (bright + 0.05) / (dim + 0.05);
+}
+
 /**
  * The WCAG ratio between a computed colour of the element and the surface under it.
  *
@@ -18,9 +33,8 @@ export async function settled(target: Locator): Promise<void> {
  * Alpha and the opacity of the element and its ancestors are blended in, the way the browser paints them.
  */
 async function ratio(target: Locator, property: ColourProperty, outside: boolean): Promise<number> {
-  return target.evaluate(
-    (element, { property, outside }) => {
-      type Rgb = [number, number, number];
+  const [mark, surface] = await target.evaluate(
+    (element, { property, outside }): [Rgb, Rgb] => {
       const canvas = document.createElement('canvas').getContext('2d', { willReadFrequently: true })!;
       const read = (colour: string): { rgb: Rgb; alpha: number } => {
         canvas.clearRect(0, 0, 1, 1);
@@ -31,13 +45,6 @@ async function ratio(target: Locator, property: ColourProperty, outside: boolean
       };
       const over = (top: Rgb, alpha: number, under: Rgb) =>
         top.map((channel, i) => channel * alpha + under[i] * (1 - alpha)) as Rgb;
-      const luminance = (rgb: Rgb) => {
-        const [r, g, b] = rgb.map((channel) => {
-          const c = channel / 255;
-          return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
-        });
-        return 0.2126 * r + 0.7152 * g + 0.0722 * b;
-      };
 
       const chain: Element[] = [];
       for (let node: Element | null = element; node; node = node.parentElement) chain.unshift(node);
@@ -50,14 +57,44 @@ async function ratio(target: Locator, property: ColourProperty, outside: boolean
         const { rgb, alpha } = read(style.backgroundColor);
         surface = over(rgb, alpha * opacity, surface);
       }
-      const own = getComputedStyle(element);
-      const mark = read(own[property]);
-      const [a, b] = [luminance(over(mark.rgb, mark.alpha * opacity, surface)), luminance(surface)];
-      return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+      const { rgb, alpha } = read(getComputedStyle(element)[property]);
+      return [over(rgb, alpha * opacity, surface), surface];
     },
     { property, outside },
   );
+  return wcagRatio(mark, surface);
 }
 
 export const contrastWithin = (target: Locator, property: ColourProperty) => ratio(target, property, false);
 export const contrastAround = (target: Locator, property: ColourProperty) => ratio(target, property, true);
+
+type Point = { x: number; y: number };
+
+/**
+ * The WCAG ratio between two points of the page as painted, for what no computed colour tells: a ring, a shadow,
+ * an underline. The points are CSS pixels of the viewport.
+ */
+export async function paintedContrast(page: Page, a: Point, b: Point): Promise<number> {
+  const shot = (await page.screenshot({ scale: 'css' })).toString('base64');
+  const [one, other] = await page.evaluate(
+    async ({ shot, points }) => {
+      const image = new Image();
+      image.src = `data:image/png;base64,${shot}`;
+      await image.decode();
+      const canvas = document.createElement('canvas');
+      canvas.width = image.width;
+      canvas.height = image.height;
+      const context = canvas.getContext('2d')!;
+      context.drawImage(image, 0, 0);
+      return points.map(({ x, y }) => [...context.getImageData(Math.floor(x), Math.floor(y), 1, 1).data].slice(0, 3) as Rgb);
+    },
+    { shot, points: [a, b] },
+  );
+  return wcagRatio(one, other);
+}
+
+/** The edges and the middle of a control in the viewport. */
+export async function boxOf(target: Locator) {
+  const { x, y, width, height } = (await target.boundingBox())!;
+  return { left: x, top: y, bottom: y + height, midX: x + width / 2, midY: y + height / 2 };
+}
