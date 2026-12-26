@@ -116,9 +116,7 @@ export async function submitRegistration(
   await lastNameField.fill(lastName);
   await lastNameField.blur();
 
-  const submitBtn = page.getByRole('button', { name: 'Create Account' });
-  await expect(submitBtn).toBeEnabled({ timeout: 10000 });
-  await submitBtn.click();
+  await page.getByRole('button', { name: 'Create Account' }).click();
 
   await expect(
     page.getByRole('heading', { name: 'Check your inbox', level: 1 })

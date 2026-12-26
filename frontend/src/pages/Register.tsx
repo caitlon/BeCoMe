@@ -7,12 +7,16 @@ import { z } from "zod";
 import { Trans, useTranslation } from "react-i18next";
 
 import {
+  Form,
   FormField,
+  FormProblem,
   PasswordInput,
+  RequiredNote,
   SubmitButton,
   TurnstileField,
   TurnstileFieldHandle,
   takeTurnstileToken,
+  useRefusal,
   ValidationChecklist,
   Requirement,
 } from "@/components/forms";
@@ -20,13 +24,15 @@ import { ResendVerification } from "@/components/auth/ResendVerification";
 import { AuthLayout } from "@/components/layout/AuthLayout";
 import { useDocumentTitle } from "@/hooks/useDocumentTitle";
 import { usePasswordChecklist } from "@/hooks/usePasswordChecklist";
-import { useErrorToast } from "@/hooks/use-error-toast";
+import { useSubmitOnce } from "@/hooks/use-submit-once";
 import { toSupportedLanguage } from "@/i18n";
 import { api } from "@/lib/api";
+import { describeError } from "@/lib/errorMessages";
 import {
   buildEmailSchema,
   buildPasswordSchema,
   NAME_REGEX,
+  rejudgeConfirmation,
   requireMatchingPasswords,
 } from "@/lib/validation";
 
@@ -64,9 +70,10 @@ const getEmailRequirements = (
 const Register = () => {
   const { t, i18n } = useTranslation("auth");
   const { t: tCommon } = useTranslation();
-  const showError = useErrorToast();
+  const refusal = useRefusal((error) =>
+    describeError(error, tCommon, t("register.errorMessage"))
+  );
 
-  const [isLoading, setIsLoading] = useState(false);
   // Carries the address and password the user just typed into the
   // check-your-inbox state, so the resend control there can call
   // api.resendVerification without asking the user to type the password
@@ -107,23 +114,20 @@ const Register = () => {
     [t]
   );
 
-  const {
-    register,
-    handleSubmit,
-    control,
-    formState: { errors, isValid },
-  } = useForm<RegisterFormData>({
+  const form = useForm<RegisterFormData>({
     resolver: zodResolver(registerSchema),
     mode: "onTouched",
+    shouldFocusError: false,
   });
+  const { register, handleSubmit, control, formState } = form;
+  const { errors } = formState;
 
   const email = useWatch({ control, name: "email", defaultValue: "" });
   const password = useWatch({ control, name: "password", defaultValue: "" });
   const emailRequirements = getEmailRequirements(email, t);
   const passwordChecklist = usePasswordChecklist(password, t);
 
-  const onSubmit = async (data: RegisterFormData) => {
-    setIsLoading(true);
+  const { isLoading, run: onSubmit } = useSubmitOnce(async (data: RegisterFormData) => {
     try {
       const token = await takeTurnstileToken(turnstileRef.current);
       await api.register(
@@ -141,13 +145,11 @@ const Register = () => {
       // is no user object and no session to move to /projects with.
       setSubmitted({ email: data.email, password: data.password });
     } catch (error) {
-      // A token that went out died with the attempt; the retry this toast invites needs a new one.
+      // A token that went out died with the attempt; the next one needs a new one.
       turnstileRef.current?.reset();
-      showError(error, t("register.errorTitle"), t("register.errorMessage"));
-    } finally {
-      setIsLoading(false);
+      refusal.refuse(error);
     }
-  };
+  });
 
   if (submitted) {
     return (
@@ -169,17 +171,24 @@ const Register = () => {
 
   return (
     <AuthLayout title={t("register.title")}>
-      {/* eslint-disable-next-line react-hooks/refs -- handleSubmit defers to the browser's submit event; turnstileRef is only read/written once that event fires, never during render */}
-      <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
+      <Form
+        state={formState}
+        refusal={refusal}
+        onSubmit={handleSubmit(onSubmit)}
+        className="space-y-4"
+      >
+        <RequiredNote />
+
         <div>
           <FormField
             label={`${t("register.email")} *`}
             type="email"
             autoComplete="email"
             placeholder={t("register.emailPlaceholder")}
-            // Shown on blur like the other required fields: submit stays disabled
-            // until the form is valid, so a submit-time message could never appear.
+            // Not `visibleEmailError`: every required field here says on being left that
+            // it is missing.
             error={errors.email}
+            required
             {...register("email")}
           />
           <ValidationChecklist
@@ -196,7 +205,8 @@ const Register = () => {
             placeholder={t("register.passwordPlaceholder")}
             error={errors.password}
             aria-describedby={passwordChecklist.shown ? passwordChecklist.id : undefined}
-            {...register("password")}
+            required
+            {...register("password", rejudgeConfirmation(form))}
           />
           <ValidationChecklist
             id={passwordChecklist.id}
@@ -212,7 +222,7 @@ const Register = () => {
           autoComplete="new-password"
           placeholder={t("register.confirmPasswordPlaceholder")}
           error={errors.confirmPassword}
-          aria-required="true"
+          required
           {...register("confirmPassword")}
         />
 
@@ -221,6 +231,7 @@ const Register = () => {
           autoComplete="given-name"
           placeholder={t("register.firstNamePlaceholder")}
           error={errors.firstName}
+          required
           {...register("firstName")}
         />
 
@@ -229,16 +240,18 @@ const Register = () => {
           autoComplete="family-name"
           placeholder={t("register.lastNamePlaceholder")}
           error={errors.lastName}
+          required
           {...register("lastName")}
         />
 
         <TurnstileField action="register" ref={turnstileRef} />
 
+        <FormProblem />
+
         <SubmitButton
           className="w-full"
           isLoading={isLoading}
           loadingText={t("register.creatingAccount")}
-          disabled={!isValid}
         >
           {t("register.createAccount")}
         </SubmitButton>
@@ -268,7 +281,7 @@ const Register = () => {
             }}
           />
         </p>
-      </form>
+      </Form>
 
       <p className="text-center text-sm text-muted-foreground mt-6">
         {t("register.haveAccount")}{" "}

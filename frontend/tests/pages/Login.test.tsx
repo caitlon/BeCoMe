@@ -84,6 +84,13 @@ describe('Login', () => {
     expect(screen.getByRole('button', { name: /sign in/i })).toBeInTheDocument();
   });
 
+  it('marks both fields as required', () => {
+    render(<Login />);
+
+    expect(getEmailInput()).toHaveAttribute('required');
+    expect(getPasswordInput()).toHaveAttribute('required');
+  });
+
   it('sets autocomplete attributes so password managers fill the right field', () => {
     render(<Login />);
 

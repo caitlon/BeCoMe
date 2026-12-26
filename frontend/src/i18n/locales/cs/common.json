@@ -188,6 +188,7 @@
     "logoutFailed": "Odhlášení neproběhlo. Relace může být stále aktivní. Zkuste to prosím znovu."
   },
   "form": {
+    "requiredNote": "Pole označená * jsou povinná.",
     "stopped_one": "Formulář zatím nelze odeslat. Zkontrolujte pole označené výše.",
     "stopped_few": "Formulář zatím nelze odeslat. Zkontrolujte {{count}} pole označená výše.",
     "stopped_many": "Formulář zatím nelze odeslat. Zkontrolujte {{count}} polí označených výše.",

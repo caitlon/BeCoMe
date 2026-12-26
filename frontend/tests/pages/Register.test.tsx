@@ -1,10 +1,13 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { act, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { render } from '@tests/utils';
+import { deferred } from '@tests/support/deferred';
+import { listenToTheFocus } from '@tests/support/focus';
 import { mockTurnstileReset } from '@tests/support/turnstile-field';
 import i18n from '@/i18n';
 import Register from '@/pages/Register';
+import { HttpError, NetworkError, RateLimitError, ServerError } from '@/lib/errors';
 
 // Registration no longer signs anyone in, so the page calls api.register
 // directly instead of going through AuthContext.
@@ -58,7 +61,6 @@ describe('Register', () => {
     await user.type(getConfirmPasswordInput(), 'TestPass123!@#');
     await user.type(getFirstNameInput(), 'John');
     await user.type(getLastNameInput(), 'Doe');
-    await waitFor(() => expect(getSubmitButton()).not.toBeDisabled());
   };
 
   it('renders registration form with all fields', () => {
@@ -170,12 +172,11 @@ describe('Register', () => {
     render(<Register />);
 
     const input = getPasswordInput();
-    expect(input).toHaveAttribute('aria-required', 'true');
-    expect(getConfirmPasswordInput()).toHaveAttribute('aria-required', 'true');
     expect(input).not.toHaveAttribute('aria-describedby');
 
     await user.type(input, 'Password');
 
+    expect(getConfirmPasswordInput()).toHaveAttribute('aria-invalid', 'false');
     const checklistId = input.getAttribute('aria-describedby');
     const checklist = document.getElementById(checklistId ?? '');
     expect(checklist).toHaveTextContent('At least 12 characters not met');
@@ -253,6 +254,20 @@ describe('Register', () => {
     });
   });
 
+  it('judges the confirmation anew when the first password is repaired', async () => {
+    const user = userEvent.setup();
+    render(<Register />);
+    await fillValidForm(user);
+    await user.type(getPasswordInput(), 'x');
+    await user.click(getSubmitButton());
+    const mismatch = await screen.findByText('Passwords must match');
+    await user.type(getPasswordInput(), 'y');
+    expect(screen.getByText('Passwords must match')).toBe(mismatch);
+    await user.type(getPasswordInput(), '{Backspace}{Backspace}');
+    await waitFor(() => expect(mismatch).not.toBeInTheDocument());
+    expect(screen.queryByText(/can't be sent yet/)).not.toBeInTheDocument();
+  });
+
   it('validates first name format', async () => {
     const user = userEvent.setup();
     render(<Register />);
@@ -309,10 +324,79 @@ describe('Register', () => {
     }
   );
 
-  it('submit button is disabled until form is valid', () => {
+  it('marks every field as required', () => {
     render(<Register />);
 
-    expect(getSubmitButton()).toBeDisabled();
+    for (const input of [
+      getEmailInput(),
+      getPasswordInput(),
+      getConfirmPasswordInput(),
+      getFirstNameInput(),
+      getLastNameInput(),
+    ]) {
+      expect(input).toHaveAttribute('required');
+    }
+  });
+
+  it.each([
+    ['en', 'Fields marked * are required.'],
+    ['cs', 'Pole označená * jsou povinná.'],
+  ])('says in %s what the star in the labels means', async (language, note) => {
+    render(<Register />);
+
+    try {
+      await act(async () => {
+        await i18n.changeLanguage(language);
+      });
+
+      expect(screen.getByText(note)).toBeInTheDocument();
+    } finally {
+      await act(async () => {
+        await i18n.changeLanguage('en');
+      });
+    }
+  });
+
+  it('shows what is missing on an empty press, and judges a confirmation filled first', async () => {
+    const user = userEvent.setup();
+    render(<Register />);
+    const heard = listenToTheFocus();
+
+    await user.click(getSubmitButton());
+
+    expect(
+      await screen.findByText("This form can't be sent yet. Check the 5 fields marked above.")
+    ).toBeInTheDocument();
+    expect(getEmailInput()).toHaveFocus();
+    expect(heard[heard.length - 1]).toBe('Email is required');
+    for (const message of [
+      'Password is required',
+      'First name is required',
+      'Last name is required',
+    ]) {
+      expect(screen.getByText(message)).toBeInTheDocument();
+    }
+    expect(document.getElementById('password-error')).toHaveTextContent('At least 12 characters');
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(mockApiRegister).not.toHaveBeenCalled();
+    await user.type(getConfirmPasswordInput(), 'TestPass123!@#');
+    await user.type(getPasswordInput(), 'TestPass123!@#');
+    expect(await screen.findByText(/check the 3 fields/i)).toBeInTheDocument();
+  });
+
+  // Submitted through the form, not the button: the button ignores clicks while it is loading.
+  it('sends one registration when the form is submitted twice in a row', async () => {
+    const user = userEvent.setup();
+    mockApiRegister.mockImplementation(() => new Promise(() => {}));
+    render(<Register />);
+    await fillValidForm(user);
+
+    const form = getSubmitButton().closest('form')!;
+    fireEvent.submit(form);
+    fireEvent.submit(form);
+
+    await waitFor(() => expect(mockApiRegister).toHaveBeenCalled());
+    expect(mockApiRegister).toHaveBeenCalledOnce();
   });
 
   it('shows loading state during submission', async () => {
@@ -363,25 +447,74 @@ describe('Register', () => {
     expect(screen.queryByRole('button', { name: /create account/i })).not.toBeInTheDocument();
   });
 
-  it('shows error toast on registration failure and stays on the form', async () => {
+  it('says a refusal in a toast when the answer comes after the page has gone', async () => {
     const user = userEvent.setup();
-    mockApiRegister.mockRejectedValueOnce(new Error('That domain cannot receive email'));
-
-    render(<Register />);
+    const answer = deferred<void>();
+    mockApiRegister.mockReturnValueOnce(answer.promise);
+    const { unmount } = render(<Register />);
     await fillValidForm(user);
     await user.click(getSubmitButton());
+    await waitFor(() => expect(mockApiRegister).toHaveBeenCalled());
 
-    await waitFor(() => {
-      expect(mockToast).toHaveBeenCalledWith(
-        expect.objectContaining({
-          variant: 'destructive',
-          description: 'That domain cannot receive email',
-        })
-      );
+    unmount();
+    await act(async () => answer.reject(new HttpError('Refused', 409)));
+
+    expect(mockToast).toHaveBeenCalledExactlyOnceWith({
+      description: 'Failed to create account',
+      variant: 'destructive',
     });
+  });
 
-    expect(screen.queryByText(/check your inbox/i)).not.toBeInTheDocument();
-    expect(mockNavigate).not.toHaveBeenCalled();
+  describe('the answer to a refused registration', () => {
+    const UNAVAILABLE = 'The service is temporarily unavailable. Please try again in a moment.';
+
+    const sendRefused = async (error: unknown) => {
+      const user = userEvent.setup();
+      mockApiRegister.mockRejectedValueOnce(error);
+      render(<Register />);
+      await fillValidForm(user);
+      await user.click(getSubmitButton());
+      return user;
+    };
+
+    it.each([400, 409, 422])(
+      'stands above the button for a %s until what was typed changes',
+      async (status) => {
+        const user = await sendRefused(new HttpError('Refused', status));
+
+        expect(await screen.findByRole('alert')).toHaveTextContent('Failed to create account');
+        expect(mockToast).not.toHaveBeenCalled();
+        expect(screen.queryByText(/check your inbox/i)).not.toBeInTheDocument();
+        expect(mockNavigate).not.toHaveBeenCalled();
+
+        await user.type(getFirstNameInput(), 'x');
+
+        expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+      }
+    );
+
+    it.each([
+      [
+        'a 429',
+        new RateLimitError('Too many requests'),
+        'Too many attempts. Please wait a moment and try again.',
+      ],
+      ['a 500', new ServerError(), UNAVAILABLE],
+      ['a lost connection', new NetworkError(), UNAVAILABLE],
+    ])('keeps the answer to %s until the next submit', async (_case, error, text) => {
+      const user = await sendRefused(error);
+
+      expect(await screen.findByRole('alert')).toHaveTextContent(text);
+      await user.type(getFirstNameInput(), 'x');
+      expect(screen.getByRole('alert')).toHaveTextContent(text);
+      expect(mockToast).not.toHaveBeenCalled();
+
+      mockApiRegister.mockImplementation(() => new Promise(() => {}));
+      await user.click(getSubmitButton());
+
+      await waitFor(() => expect(mockApiRegister).toHaveBeenCalledTimes(2));
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    });
   });
 
   it('offers a resend control in the inbox state that resends with the submitted credentials', async () => {
@@ -515,9 +648,7 @@ describe('Register', () => {
       await fillValidForm(user);
 
       await user.click(screen.getByRole('button', { name: /mint register token/i }));
-      const submitButton = getSubmitButton();
-      await waitFor(() => expect(submitButton).not.toBeDisabled());
-      await user.click(submitButton);
+      await user.click(getSubmitButton());
 
       await waitFor(() => {
         expect(mockApiRegister).toHaveBeenCalledWith(

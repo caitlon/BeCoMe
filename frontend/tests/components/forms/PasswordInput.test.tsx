@@ -137,6 +137,14 @@ describe('PasswordInput', () => {
     expect(screen.getByLabelText('Password')).toHaveAttribute('aria-required', 'true')
   })
 
+  it('leaves the required state to the native attribute when the caller sets it', () => {
+    render(<PasswordInput label="Password" name="password" required />)
+
+    const input = screen.getByLabelText('Password')
+    expect(input).toHaveAttribute('required')
+    expect(input).not.toHaveAttribute('aria-required')
+  })
+
   it('hands its ref to the input', () => {
     const ref = createRef<HTMLInputElement>()
 

@@ -147,33 +147,24 @@ test.describe('Accessibility: Password Validation Boundary', () => {
 
     // 11 chars, too short
     await passwordField.fill('Abcdefgh12!');
-    await passwordField.blur();
 
-    // Submit button should be disabled (password too short)
-    const submitButton = page.getByRole('button', { name: 'Create Account' });
-
-    // Fill all other fields so only password length blocks submission
+    // Fill all other fields so only password length stops the submit
     await page.getByPlaceholder('you@example.com').fill(`boundary-${Date.now()}@test.com`);
-    await page.getByPlaceholder('you@example.com').blur();
     await page.getByPlaceholder('Confirm your password').fill('Abcdefgh12!');
-    await page.getByPlaceholder('Confirm your password').blur();
     await page.getByPlaceholder('John').fill('Boundary');
-    await page.getByPlaceholder('John').blur();
     await page.getByPlaceholder('Doe').fill('Test');
-    await page.getByPlaceholder('Doe').blur();
+    await page.getByRole('button', { name: 'Create Account' }).click();
 
-    // With 11-char password, submit should be disabled
-    await expect(submitButton).toBeDisabled({ timeout: 5000 });
+    const strip = page.getByText("This form can't be sent yet. Check the field marked above.");
+    await expect(strip).toBeVisible();
+    await expect(passwordField).toBeFocused();
+    await expect(passwordField).toHaveAttribute('aria-invalid', 'true');
 
     // 12 chars, meets requirement
-    await passwordField.clear();
     await passwordField.fill('Abcdefgh123!');
-    await passwordField.blur();
-    await page.getByPlaceholder('Confirm your password').clear();
     await page.getByPlaceholder('Confirm your password').fill('Abcdefgh123!');
-    await page.getByPlaceholder('Confirm your password').blur();
 
-    // Submit button should now be enabled
-    await expect(submitButton).toBeEnabled({ timeout: 10000 });
+    await expect(strip).toHaveCount(0);
+    await expect(passwordField).toHaveAttribute('aria-invalid', 'false');
   });
 });

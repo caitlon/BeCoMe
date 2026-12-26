@@ -145,6 +145,7 @@ const Login = () => {
           autoComplete="email"
           placeholder={t("login.emailPlaceholder")}
           error={visibleEmailError(errors.email, isSubmitted)}
+          required
           {...register("email")}
         />
 
@@ -153,6 +154,7 @@ const Login = () => {
           autoComplete="current-password"
           placeholder={t("login.passwordPlaceholder")}
           error={errors.password}
+          required
           {...register("password")}
         />
 
