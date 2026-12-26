@@ -8,6 +8,15 @@ import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
 import { FieldMessage } from "./FieldMessage";
 
+/** The mark of an error inside its field, which the control keeps clear of with `pr-10`. */
+function FieldIcon({ className }: Readonly<{ className?: string }>) {
+  return (
+    <span className={cn("pointer-events-none absolute right-3 top-3 text-destructive", className)}>
+      <CircleAlert className="icon-sm" />
+    </span>
+  );
+}
+
 interface FieldControl {
   id: string;
   name?: string;
@@ -54,16 +63,7 @@ function FormFieldBody({
           "aria-invalid": !!error,
           className: cn(error && ["border-destructive", hasEndButton ? "pr-16" : "pr-10"], className),
         })}
-        {error && (
-          <span
-            className={cn(
-              "pointer-events-none absolute top-3 text-destructive",
-              hasEndButton ? "right-10" : "right-3"
-            )}
-          >
-            <CircleAlert className="icon-sm" />
-          </span>
-        )}
+        {error && <FieldIcon className={hasEndButton ? "right-10" : undefined} />}
       </div>
       {error && <FieldMessage id={errorId} error={error} />}
     </div>
@@ -126,4 +126,4 @@ function FormTextarea({
   );
 }
 
-export { FormField, FormFieldBody, FormTextarea };
+export { FieldIcon, FormField, FormFieldBody, FormTextarea };

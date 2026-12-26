@@ -17,7 +17,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Button } from "@/components/ui/button";
-import { PasswordInput, SubmitButton } from "@/components/forms";
+import { ErrorLine, PasswordInput, SubmitButton } from "@/components/forms";
 import { readAllProjects } from "@/lib/all-projects";
 import { api } from "@/lib/api";
 import { describeError } from "@/lib/errorMessages";
@@ -222,6 +222,7 @@ export function DeleteAccountDialog({
                       value={password}
                       onChange={(event) => setPassword(event.target.value)}
                       readOnly={submitting}
+                      required
                     />
                   </div>
                 )}
@@ -231,9 +232,9 @@ export function DeleteAccountDialog({
               {t("deleteModal.details.noUndo")}
             </p>
             {(loadError || failedMessage) && (
-              <p className="text-sm text-destructive mt-2" role="alert">
+              <ErrorLine className="mt-2" role="alert">
                 {loadError ? t("deleteAccount.loadFailed") : failedMessage}
-              </p>
+              </ErrorLine>
             )}
           </div>
 

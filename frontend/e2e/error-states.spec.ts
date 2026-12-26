@@ -30,7 +30,7 @@ test.describe('Error States', () => {
 
     // Dialog should remain open (validation prevents submission)
     await expect(dialog).toBeVisible();
-    await expect(dialog.getByText(/required/i)).toBeVisible({ timeout: 5000 });
+    await expect(dialog.getByText('Name is required')).toBeVisible({ timeout: 5000 });
   });
 
   test('shows validation errors for weak password', async ({ page }) => {

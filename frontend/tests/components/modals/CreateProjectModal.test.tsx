@@ -5,7 +5,8 @@ import userEvent from '@testing-library/user-event';
 import { deferred } from '@tests/support/deferred';
 import { render } from '@tests/utils';
 import i18n from '@/i18n';
-import { HttpError } from '@/lib/errors';
+import { HttpError, ServerError } from '@/lib/errors';
+import { listenToTheFocus } from '@tests/support/focus';
 import { CreateProjectModal, DESCRIPTION_MAX_LENGTH } from '@/components/modals/CreateProjectModal';
 
 // Mock api
@@ -299,7 +300,8 @@ describe('CreateProjectModal', () => {
         await user.click(submitButton);
 
         await waitFor(() => expect(inputs[field]).toHaveAccessibleDescription(expected));
-        expect(screen.getByRole('alert')).toHaveTextContent(expected);
+        // A press is answered by the focus: the field is read with its error.
+        expect(inputs[field]).toHaveFocus();
         expect(mockCreateProject).not.toHaveBeenCalled();
       } finally {
         await act(async () => {
@@ -336,7 +338,7 @@ describe('CreateProjectModal', () => {
         await user.click(submitButton);
 
         await waitFor(() => expect(input).toHaveAccessibleDescription(expected));
-        expect(screen.getByRole('alert')).toHaveTextContent(expected);
+        expect(input).toHaveFocus();
         expect(input).toHaveAttribute('aria-invalid', 'true');
         expect(otherInput).toHaveAttribute('aria-invalid', 'false');
         expect(mockCreateProject).not.toHaveBeenCalled();
@@ -510,45 +512,6 @@ describe('CreateProjectModal', () => {
     });
   });
 
-  it('shows error toast on API failure', async () => {
-    const user = userEvent.setup();
-    mockCreateProject.mockRejectedValueOnce(new Error('Server error'));
-
-    render(<CreateProjectModal {...defaultProps} />);
-
-    await user.type(getNameInput(), 'New Project');
-    await user.type(getUnitInput(), '%');
-    await user.click(getSubmitButton());
-
-    await waitFor(() => {
-      expect(mockToast).toHaveBeenCalledWith(
-        expect.objectContaining({
-          variant: 'destructive',
-        })
-      );
-    });
-  });
-
-  it('shows the localized failure message, not the English server detail, for an HTTP failure', async () => {
-    const user = userEvent.setup();
-    mockCreateProject.mockRejectedValueOnce(new HttpError('boom', 400));
-
-    render(<CreateProjectModal {...defaultProps} />);
-
-    await user.type(getNameInput(), 'New Project');
-    await user.type(getUnitInput(), '%');
-    await user.click(getSubmitButton());
-
-    await waitFor(() => {
-      expect(mockToast).toHaveBeenCalledWith(
-        expect.objectContaining({
-          description: 'Failed to create project',
-          variant: 'destructive',
-        })
-      );
-    });
-  });
-
   it('cancel button closes modal', async () => {
     const user = userEvent.setup();
     render(<CreateProjectModal {...defaultProps} />);
@@ -598,5 +561,179 @@ describe('CreateProjectModal - focusAfter', () => {
 
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     await waitFor(() => expect(opener).toHaveFocus());
+  });
+});
+
+describe('CreateProjectModal - a project sent wrongly', () => {
+  const onOpenChange = vi.fn();
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  const getName = () => screen.getByPlaceholderText('Enter project name');
+  const getCreate = () => screen.getByRole('button', { name: 'Create Project' });
+  const renderOpen = () =>
+    render(<CreateProjectModal open onOpenChange={onOpenChange} onSuccess={vi.fn()} />);
+
+  function Opener() {
+    const [open, setOpen] = useState(false);
+    return (
+      <>
+        <button type="button" onClick={() => setOpen(true)}>
+          Open the dialog
+        </button>
+        <CreateProjectModal open={open} onOpenChange={setOpen} onSuccess={vi.fn()} />
+      </>
+    );
+  }
+
+  it('requires the name and both ends of the scale, and says what the star means', () => {
+    renderOpen();
+
+    expect(getName()).toBeRequired();
+    expect(screen.getByRole('spinbutton', { name: 'Minimum' })).toBeRequired();
+    expect(screen.getByRole('spinbutton', { name: 'Maximum' })).toBeRequired();
+    expect(screen.getByLabelText('Description')).not.toBeRequired();
+    expect(screen.getByLabelText('Unit')).not.toBeRequired();
+    expect(screen.getByText('Fields marked * are required.')).toBeInTheDocument();
+    const starred = screen.getAllByText(/ \*$/).map((node) => node.textContent);
+    expect(starred).toEqual(['Project Name *', 'Minimum *', 'Maximum *']);
+  });
+
+  it('shows the missing name on a press of the empty form and keeps the focus in the dialog', async () => {
+    const user = userEvent.setup();
+    renderOpen();
+    const heard = listenToTheFocus();
+
+    await user.click(getCreate());
+
+    await waitFor(() => expect(getName()).toHaveFocus());
+    expect(heard[heard.length - 1]).toBe('Name is required');
+    expect(
+      screen.getByText("This form can't be sent yet. Check the field marked above.")
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(mockCreateProject).not.toHaveBeenCalled();
+  });
+
+  it('counts a cleared end of the scale with the missing name, each error with its icon', async () => {
+    const user = userEvent.setup();
+    renderOpen();
+    const minimum = screen.getByRole('spinbutton', { name: 'Minimum' });
+    await user.clear(minimum);
+
+    await user.click(getCreate());
+
+    expect(
+      await screen.findByText("This form can't be sent yet. Check the 2 fields marked above.")
+    ).toBeInTheDocument();
+    const message = document.getElementById(minimum.getAttribute('aria-describedby')!)!;
+    expect(message).toHaveTextContent('Enter a number');
+    expect(message.querySelector('svg')).toBeInTheDocument();
+    // The field has an icon of its own at its end.
+    expect(minimum).toHaveClass('pr-10');
+    expect(minimum.parentElement?.querySelector(':scope > span > svg')).toBeInTheDocument();
+  });
+
+  it.each([
+    ['an error with words of its own', new Error('boom'), 'boom'],
+    ['a refusal of the API', new HttpError('boom', 400), 'Failed to create project'],
+  ])('says %s above the buttons, without a toast', async (_case, error, text) => {
+    const user = userEvent.setup();
+    mockCreateProject.mockRejectedValueOnce(error);
+    renderOpen();
+    await user.type(getName(), 'New Project');
+
+    await user.click(getCreate());
+
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent(text);
+    expect(screen.getByRole('dialog')).toContainElement(document.activeElement as HTMLElement);
+    // Right above the row that holds both buttons.
+    expect(alert.nextElementSibling).toContainElement(getCreate());
+    expect(mockToast).not.toHaveBeenCalled();
+  });
+
+  it('drops a refusal once the name is changed, and keeps an outage', async () => {
+    const user = userEvent.setup();
+    mockCreateProject
+      .mockRejectedValueOnce(new HttpError('boom', 409))
+      .mockRejectedValueOnce(new ServerError());
+    renderOpen();
+    await user.type(getName(), 'New Project');
+
+    await user.click(getCreate());
+    expect(await screen.findByRole('alert')).toBeInTheDocument();
+    await user.type(getName(), 'a');
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+
+    await user.click(getCreate());
+    const outage = await screen.findByRole('alert');
+    await user.type(getName(), 'a');
+    expect(outage).toBeInTheDocument();
+  });
+
+  // Browser Back takes the page and its dialog away with the request still out.
+  it('tells a refusal that comes after the dialog has gone in a toast', async () => {
+    const user = userEvent.setup();
+    const creation = deferred<never>();
+    mockCreateProject.mockReturnValueOnce(creation.promise);
+    const { unmount } = renderOpen();
+    await user.type(getName(), 'New Project');
+    await user.click(getCreate());
+
+    unmount();
+    await act(async () => creation.reject(new HttpError('boom', 400)));
+
+    expect(mockToast).toHaveBeenCalledExactlyOnceWith({
+      description: 'Failed to create project',
+      variant: 'destructive',
+    });
+  });
+
+  it.each([
+    ['Escape', (user: ReturnType<typeof userEvent.setup>) => user.keyboard('{Escape}')],
+    [
+      'Cancel',
+      (user: ReturnType<typeof userEvent.setup>) =>
+        user.click(screen.getByRole('button', { name: 'Cancel' })),
+    ],
+    [
+      'the cross',
+      (user: ReturnType<typeof userEvent.setup>) =>
+        user.click(screen.getByRole('button', { name: 'Close' })),
+    ],
+  ])('opens without the old refusal after it was closed by %s', async (_case, close) => {
+    const user = userEvent.setup();
+    mockCreateProject.mockRejectedValueOnce(new ServerError());
+    render(<Opener />);
+    await user.click(screen.getByRole('button', { name: 'Open the dialog' }));
+    await user.type(getName(), 'New Project');
+    await user.click(getCreate());
+    expect(await screen.findByRole('alert')).toBeInTheDocument();
+
+    await close(user);
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    await user.click(screen.getByRole('button', { name: 'Open the dialog' }));
+
+    expect(getName()).toHaveValue('New Project');
+    expect(screen.queryByText(/temporarily unavailable/i)).not.toBeInTheDocument();
+  });
+
+  it('opens after a stopped submit with what was typed, and without its errors', async () => {
+    const user = userEvent.setup();
+    render(<Opener />);
+    await user.click(screen.getByRole('button', { name: 'Open the dialog' }));
+    await user.type(screen.getByLabelText('Description'), 'Typed');
+    await user.click(getCreate());
+    expect(await screen.findByText(/can't be sent yet/)).toBeInTheDocument();
+
+    await user.keyboard('{Escape}');
+    await user.click(await screen.findByRole('button', { name: 'Open the dialog' }));
+
+    expect(screen.getByLabelText('Description')).toHaveValue('Typed');
+    expect(screen.queryByText(/can't be sent yet/)).not.toBeInTheDocument();
+    expect(getName()).toHaveAttribute('aria-invalid', 'false');
   });
 });
