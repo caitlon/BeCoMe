@@ -134,7 +134,7 @@ def calculator() -> BeCoMeCalculator:
 
 @pytest.fixture
 def no_dotenv(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    """Run a test where there is no ``.env``, so ``Settings`` reads none of a developer's values.
+    """Run a test where there is no ``.env``, so ``Settings`` reads none of its values.
 
     ``Settings`` looks for the file in the working directory. The three paths of the assistant's
     corpus and captions are taken out of the environment too. A module asks for it with
