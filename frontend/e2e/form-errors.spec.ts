@@ -1,5 +1,6 @@
-import { test, expect, type Locator, type Page } from '@playwright/test';
+import { test, expect, type Page } from '@playwright/test';
 
+import { listenToTheFocus, tabAndType } from './form-helpers';
 import { TEST_PASSWORD } from './helpers';
 
 /**
@@ -21,34 +22,6 @@ const refuse = (page: Page, endpoint: string, status: number, code?: string) =>
 /** Answers one endpoint with success from here on, over whatever answered it before. */
 const accept = (page: Page, endpoint: string, status: number) =>
   page.route(`**/api/v1/${endpoint}`, (route) => route.fulfill({ status, json: {} }));
-
-/**
- * From here on, keeps the description each control has at the moment the focus reaches it, which is
- * what a screen reader reads out with it.
- */
-async function listenToTheFocus(page: Page) {
-  await page.evaluate(() => {
-    const heard: string[] = [];
-    document.addEventListener('focusin', (event) => {
-      const ids = (event.target as Element).getAttribute('aria-describedby')?.split(' ') ?? [];
-      heard.push(ids.map((id) => document.getElementById(id)?.textContent).join(' '));
-    });
-    Object.assign(window, { heard });
-  });
-  return () => page.evaluate(() => (window as unknown as { heard: string[] }).heard);
-}
-
-/**
- * Presses Tab until the field has the focus, then types into it. A button may stand between two
- * fields, and Chromium and Firefox stop on it where WebKit does not.
- */
-async function tabAndType(page: Page, field: Locator, text: string) {
-  await expect(async () => {
-    await page.keyboard.press('Tab');
-    expect(await field.evaluate((element) => element === document.activeElement)).toBe(true);
-  }).toPass();
-  await page.keyboard.type(text);
-}
 
 const email = (page: Page) => page.getByRole('textbox', { name: 'Email' });
 const password = (page: Page) => page.getByLabel(/^(Password( \*)?|New password)$/);
