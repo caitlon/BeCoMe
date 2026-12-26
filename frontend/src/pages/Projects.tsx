@@ -1,5 +1,5 @@
 import "@/i18n/english/projects";
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { Link } from "react-router";
 import { m as motion } from "framer-motion";
 import { useTranslation } from "react-i18next";
@@ -33,6 +33,7 @@ import { useErrorToast } from "@/hooks/use-error-toast";
 import { useToast } from "@/hooks/use-toast";
 import { useDocumentTitle } from "@/hooks/useDocumentTitle";
 import { formatDate } from "@/lib/formatDate";
+import { useFocusAfterAnswer, useFocusAfterLoadMore } from "./projects-focus";
 
 // Multiple of the 1/2/3-column grid so every full page fills whole rows.
 const PAGE_SIZE = 24;
@@ -63,9 +64,6 @@ const Projects = () => {
   const newProjectButton = useRef<HTMLButtonElement>(null);
   const projectsPanel = useRef<HTMLDivElement>(null);
   const invitationsPanel = useRef<HTMLDivElement>(null);
-  // Whose Accept or Decline was pressed, and how many cards Load more was pressed under.
-  const answeredInvitation = useRef<string | null>(null);
-  const cardsBeforeMore = useRef<number | null>(null);
 
   const projectsQuery = useInfiniteQuery({
     queryKey: queryKeys.projects,
@@ -88,26 +86,15 @@ const Projects = () => {
   // screen and should not replace it with the inline error state.
   const hasLoadError = projectsQuery.isLoadingError || invitationsQuery.isLoadingError;
 
-  // An answered invitation leaves the list, and its buttons take the focus with them.
-  useEffect(() => {
-    const answered = answeredInvitation.current;
-    if (!answered || invitationsQuery.data?.some(({ id }) => id === answered)) return;
-    answeredInvitation.current = null;
-    if (document.activeElement === document.body) {
-      invitationsPanel.current?.focus({ preventScroll: true });
-    }
-  }, [invitationsQuery.data]);
-
-  // Load more leaves with the last page. That page may be empty, which leaves the list itself.
-  useEffect(() => {
-    const from = cardsBeforeMore.current;
-    if (from === null || projectsQuery.isFetchingNextPage) return;
-    cardsBeforeMore.current = null;
-    if (projectsQuery.hasNextPage || document.activeElement !== document.body) return;
-    const first = projectsQuery.data?.pages.flat()[from];
-    const link = first && document.getElementById(`project-${first.id}`)?.querySelector("a");
-    (link ?? projectsPanel.current)?.focus({ preventScroll: true });
-  }, [projectsQuery.data, projectsQuery.hasNextPage, projectsQuery.isFetchingNextPage]);
+  const noteAnswer = useFocusAfterAnswer(invitationsQuery.data, invitationsPanel);
+  const noteLoadMore = useFocusAfterLoadMore(
+    {
+      ids: projects.map(({ id }) => id),
+      hasNextPage: projectsQuery.hasNextPage,
+      isFetchingNextPage: projectsQuery.isFetchingNextPage,
+    },
+    projectsPanel,
+  );
 
   const invalidateLists = () => {
     queryClient.invalidateQueries({ queryKey: queryKeys.projects });
@@ -141,6 +128,17 @@ const Projects = () => {
       invalidateLists();
     },
   });
+
+  // The pressed button stays until the list is read again, so a second press can still come.
+  const answerInvitation = (send: (id: string) => void, invitationId: string) => {
+    const isAnswered = [acceptInvitation, declineInvitation].some(
+      ({ variables, isPending, isSuccess }) =>
+        variables === invitationId && (isPending || isSuccess),
+    );
+    if (isAnswered) return;
+    noteAnswer(invitationId);
+    send(invitationId);
+  };
 
   const deleteProject = useMutation({
     mutationFn: (projectId: string) => api.deleteProject(projectId),
@@ -342,7 +340,7 @@ const Projects = () => {
                       // fetchNextPage cancels a refetch in flight and would append to the
                       // stale pages.
                       if (projectsQuery.isFetching) return;
-                      cardsBeforeMore.current = projects.length;
+                      noteLoadMore();
                       projectsQuery.fetchNextPage();
                     }}
                     // Not disabled, which would drop the focus.
@@ -414,19 +412,13 @@ const Projects = () => {
                               <Button
                                 variant="outline"
                                 size="sm"
-                                onClick={() => {
-                                  answeredInvitation.current = invitation.id;
-                                  declineInvitation.mutate(invitation.id);
-                                }}
+                                onClick={() => answerInvitation(declineInvitation.mutate, invitation.id)}
                               >
                                 {t("buttons.decline")}
                               </Button>
                               <Button
                                 size="sm"
-                                onClick={() => {
-                                  answeredInvitation.current = invitation.id;
-                                  acceptInvitation.mutate(invitation.id);
-                                }}
+                                onClick={() => answerInvitation(acceptInvitation.mutate, invitation.id)}
                               >
                                 {t("buttons.accept")}
                               </Button>

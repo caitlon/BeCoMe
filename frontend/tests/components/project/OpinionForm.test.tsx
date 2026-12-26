@@ -81,6 +81,19 @@ describe('OpinionForm - Save/Update Button', () => {
     expect(button).not.toHaveAttribute('aria-disabled');
   });
 
+  it('turns the button off while the opinion is saved', async () => {
+    const user = userEvent.setup();
+    const opinion = existingOpinion();
+    const { rerender } = render(<Harness myOpinion={opinion} />);
+    await user.type(screen.getByLabelText(/position/i), ' of a unit');
+
+    rerender(<Harness myOpinion={opinion} isSaving />);
+
+    const button = screen.getByRole('button', { name: 'Update Opinion' });
+    expect(button).toHaveAttribute('aria-disabled', 'true');
+    expect(button).toBeEnabled();
+  });
+
   it('disables save button when position is empty', async () => {
     const user = userEvent.setup();
     render(<Harness />);

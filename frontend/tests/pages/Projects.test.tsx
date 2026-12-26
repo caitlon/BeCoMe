@@ -1287,6 +1287,28 @@ describe('Projects - focus after an action', () => {
       expect(button).toHaveFocus();
     });
 
+    it('does not send an answer again while the answered invitation is still listed', async () => {
+      mockApi.acceptInvitation.mockResolvedValue({});
+      const { user, button } = await answer(/accept/i);
+
+      await user.keyboard('{Enter}');
+      await press(user, screen.getAllByRole('button', { name: /decline/i })[0]);
+
+      expect(button).toBeInTheDocument();
+      expect(mockApi.acceptInvitation).toHaveBeenCalledExactlyOnceWith('inv-1');
+      expect(mockApi.declineInvitation).not.toHaveBeenCalled();
+    });
+
+    it('sends an answer again after one that failed', async () => {
+      mockApi.declineInvitation.mockRejectedValueOnce(new Error('Decline failed')).mockResolvedValueOnce(undefined);
+      const { user, refetch } = await answer(/decline/i);
+      await act(async () => refetch.resolve([first(), second()]));
+
+      await user.keyboard('{Enter}');
+
+      await waitFor(() => expect(mockApi.declineInvitation).toHaveBeenCalledTimes(2));
+    });
+
     it('leaves the focus where the person has taken it meanwhile', async () => {
       mockApi.acceptInvitation.mockResolvedValue({});
       const { refetch } = await answer(/accept/i);
