@@ -330,10 +330,10 @@ describe('Profile - Delete Account', () => {
 
     opener.focus();
     await user.keyboard('{Enter}');
-    await screen.findByRole('dialog');
+    await screen.findByRole('alertdialog');
     await user.keyboard('{Escape}');
 
-    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
     await waitFor(() => expect(opener).toHaveFocus());
   });
 
@@ -345,7 +345,7 @@ describe('Profile - Delete Account', () => {
 
     await user.click(screen.getByRole('button', { name: 'Delete Account' }));
 
-    const dialog = await screen.findByRole('dialog');
+    const dialog = await screen.findByRole('alertdialog');
     await user.type(await within(dialog).findByLabelText('Current Password'), 'my-password');
     const confirm = screen.getByRole('button', { name: 'Delete My Account' });
     await waitFor(() => expect(confirm).toBeEnabled());
@@ -370,7 +370,7 @@ describe('Profile - Delete Account', () => {
 
     await user.click(screen.getByRole('button', { name: 'Delete Account' }));
 
-    const dialog = await screen.findByRole('dialog');
+    const dialog = await screen.findByRole('alertdialog');
     await user.type(await within(dialog).findByLabelText('Current Password'), 'my-password');
     const confirm = screen.getByRole('button', { name: 'Delete My Account' });
     await waitFor(() => expect(confirm).toBeEnabled());

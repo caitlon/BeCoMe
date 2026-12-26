@@ -1,12 +1,14 @@
+import { useId } from "react";
 import { useTranslation } from "react-i18next";
 import { AlertTriangle } from "lucide-react";
 import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
+  AlertDialog,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import { DialogHeader } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { SubmitButton } from "@/components/forms/SubmitButton";
 import { useSubmitOnce } from "@/hooks/use-submit-once";
@@ -33,23 +35,30 @@ export function DeleteConfirmModal({
   loadingText,
 }: DeleteConfirmModalProps) {
   const { t } = useTranslation("common");
+  const descriptionId = useId();
+  const consequencesId = useId();
   // Not onConfirm itself: the button would hand it the click event.
   const { isLoading, run: handleConfirm } = useSubmitOnce(() => onConfirm());
 
   return (
-    <Dialog open={open} onOpenChange={isLoading ? undefined : onOpenChange}>
-      <DialogContent closeDisabled={isLoading} className="sm:max-w-md">
+    <AlertDialog open={open} onOpenChange={isLoading ? undefined : onOpenChange}>
+      <AlertDialogContent
+        closeDisabled={isLoading}
+        className="sm:max-w-md"
+        // Both named: on its own Radix puts its description after the ids it is given.
+        aria-describedby={`${descriptionId} ${consequencesId}`}
+      >
         <DialogHeader>
-          <DialogTitle className="flex items-center gap-2 text-destructive">
+          <AlertDialogTitle className="flex items-center gap-2 text-destructive">
             <AlertTriangle className="icon-md" />
             {title}
-          </DialogTitle>
-          <DialogDescription className="text-muted-foreground">
+          </AlertDialogTitle>
+          <AlertDialogDescription id={descriptionId} className="text-muted-foreground">
             {description}
-          </DialogDescription>
+          </AlertDialogDescription>
         </DialogHeader>
 
-        <div className="py-4">
+        <div id={consequencesId} className="py-4">
 
           {details && details.length > 0 && (
             <div className="bg-muted p-4 rounded-lg mb-4">
@@ -68,13 +77,11 @@ export function DeleteConfirmModal({
         </div>
 
         <div className="flex justify-end gap-3">
-          <Button
-            variant="outline"
-            onClick={() => onOpenChange(false)}
-            disabled={isLoading}
-          >
-            {t("cancel")}
-          </Button>
+          <AlertDialogCancel asChild>
+            <Button variant="outline" disabled={isLoading}>
+              {t("cancel")}
+            </Button>
+          </AlertDialogCancel>
           <SubmitButton
             type="button"
             variant="destructive"
@@ -85,7 +92,7 @@ export function DeleteConfirmModal({
             {confirmText || t("deleteModal.confirm")}
           </SubmitButton>
         </div>
-      </DialogContent>
-    </Dialog>
+      </AlertDialogContent>
+    </AlertDialog>
   );
 }

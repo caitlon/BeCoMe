@@ -183,7 +183,9 @@ The three calls that send a localised email, `register`, `resendVerification` an
   on the first load, so the skip link stays the first Tab stop.
 - **Dialogs.** Closing a dialog or a sheet gives the focus back to what opened it, the menu's
   button when a menu row did (`src/hooks/use-return-focus.ts`). When that is gone or disabled as
-  the dialog closes, the focus goes to `#main-content`.
+  the dialog closes, the focus goes to `#main-content`. The dialogs that ask before something is
+  destroyed are `alertdialog` (`src/components/ui/alert-dialog.tsx`) and open with the focus on
+  Cancel.
 - **Loading placeholder.** While a page or the session check loads, `PageLoader` is the skip
   link's target and, if it held focus when the page replaces it, hands focus to that page's `main`.
 - **Page titles.** `useDocumentTitle` sets the title to `<page> - BeCoMe`; the home page passes
@@ -191,8 +193,8 @@ The three calls that send a localised email, `register`, `resendVerification` an
   calls it.
 - **Control names.** The close buttons of dialogs and toasts and the toast region take their
   names from the `a11y.close` and `a11y.notifications` keys (`src/components/ui/dialog.tsx`,
-  `src/components/ui/toast.tsx`). The language switcher's accessible name comes from the
-  `switchToLanguage` key, for example "EN, switch to Čeština".
+  `src/components/ui/alert-dialog.tsx`, `src/components/ui/toast.tsx`). The language switcher's
+  accessible name comes from the `switchToLanguage` key, for example "EN, switch to Čeština".
 - **Contrast.** Borders of fields and outline buttons take `--input` and `--button-outline`, which keep
   3:1 against the page, a card and a muted surface. `text-destructive` and `text-success` read
   `--destructive-text` and `--success-text`, while `bg-destructive` and `bg-success` stay the darker
