@@ -26,10 +26,11 @@ const isAboutInput = (error: unknown) =>
 /**
  * The server's answer to a submit, for the strip of a `Form`. There `describe` words it in every
  * render, so that it follows a switch of the language. Once the component that holds it has gone, an
- * answer is told in a toast instead. A page that shows some answer in another place, at a field or as
- * a screen of its own, asks `tellIfGone` before that and has `describe` word the answer too.
+ * answer is told in a toast instead, and `describe` is asked for the words `inToast`. A page that shows
+ * some answer in another place, at a field or as a screen of its own, asks `tellIfGone` before that and
+ * has `describe` word the answer too.
  */
-function useRefusal(describe: (error: unknown) => ReactNode) {
+function useRefusal(describe: (error: unknown, inToast?: boolean) => ReactNode) {
   const [answer, setAnswer] = useState<Answer | null>(null);
   const { toast } = useToast();
   const mounted = useRef(false);
@@ -43,7 +44,7 @@ function useRefusal(describe: (error: unknown) => ReactNode) {
   /** True when nothing is left to show the answer on, and the toast has told it. */
   function tellIfGone(error: unknown) {
     if (mounted.current) return false;
-    toast({ description: describe(error), variant: "destructive" });
+    toast({ description: describe(error, true), variant: "destructive" });
     return true;
   }
 

@@ -5,6 +5,7 @@ import { render } from '@tests/utils';
 import { mockTurnstileReset } from '@tests/support/turnstile-field';
 import i18n from '@/i18n';
 import { ResendVerification } from '@/components/auth/ResendVerification';
+import { NetworkError, RateLimitError, ServerError } from '@/lib/errors';
 
 const mockResendVerification = vi.fn();
 vi.mock('@/lib/api', () => ({
@@ -132,6 +133,56 @@ describe('ResendVerification', () => {
 
     const alert = await screen.findByRole('alert');
     expect(alert.querySelector('svg')).toHaveAttribute('aria-hidden', 'true');
+  });
+
+  it.each([
+    ['with a delay', new RateLimitError('Too many requests', 30), 'Too many attempts. Please try again in 30s.'],
+    ['without one', new RateLimitError(), 'Too many attempts. Please wait a moment and try again.'],
+  ])('says how long to wait after a limit %s', async (_case, error, text) => {
+    const user = userEvent.setup();
+    mockResendVerification.mockRejectedValueOnce(error);
+    render(<ResendVerification email="user@example.com" password="CorrectHorse123!" />);
+
+    await user.click(getButton());
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(text);
+  });
+
+  it.each([
+    ['a network failure', new NetworkError()],
+    ['a 500', new ServerError()],
+  ])('says only that the send failed after %s', async (_case, error) => {
+    const user = userEvent.setup();
+    mockResendVerification.mockRejectedValueOnce(error);
+    render(<ResendVerification email="user@example.com" password="CorrectHorse123!" />);
+
+    await user.click(getButton());
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Something went wrong. Please try again in a moment.'
+    );
+  });
+
+  it('says the wait in the other language once the page is switched to it', async () => {
+    const user = userEvent.setup();
+    mockResendVerification.mockRejectedValueOnce(new RateLimitError('Too many requests', 30));
+    render(<ResendVerification email="user@example.com" password="CorrectHorse123!" />);
+    await user.click(getButton());
+    await screen.findByRole('alert');
+
+    try {
+      await act(async () => {
+        await i18n.changeLanguage('cs');
+      });
+
+      expect(screen.getByRole('alert')).toHaveTextContent(
+        'Příliš mnoho pokusů. Zkuste to znovu za 30 s.'
+      );
+    } finally {
+      await act(async () => {
+        await i18n.changeLanguage('en');
+      });
+    }
   });
 
   it('allows retrying after a failure', async () => {

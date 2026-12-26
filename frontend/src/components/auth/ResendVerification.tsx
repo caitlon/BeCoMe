@@ -10,7 +10,8 @@ import {
 } from "@/components/forms";
 import { toSupportedLanguage } from "@/i18n";
 import { api } from "@/lib/api";
-import { TurnstileUnfinishedError } from "@/lib/errors";
+import { describeError } from "@/lib/errorMessages";
+import { isRateLimited, TurnstileUnfinishedError } from "@/lib/errors";
 
 interface ResendVerificationProps {
   readonly email: string;
@@ -30,6 +31,8 @@ export function ResendVerification({ email, password }: ResendVerificationProps)
   const { t: tCommon } = useTranslation();
   const [isLoading, setIsLoading] = useState(false);
   const [status, setStatus] = useState<ResendStatus>("idle");
+  // Kept whole, so that the line about it is worded in every render.
+  const [failure, setFailure] = useState<unknown>(null);
 
   const turnstileRef = useRef<TurnstileFieldHandle>(null);
 
@@ -43,6 +46,7 @@ export function ResendVerification({ email, password }: ResendVerificationProps)
       setStatus("success");
     } catch (error) {
       if (!(error instanceof TurnstileUnfinishedError)) {
+        setFailure(error);
         setStatus("error");
       } else if (error.reason === "late") {
         // A check that failed is told by the widget's own line.
@@ -57,6 +61,11 @@ export function ResendVerification({ email, password }: ResendVerificationProps)
       turnstileRef.current?.reset();
     }
   };
+
+  // Of the failures only a limit says more than that the send failed: how long to wait.
+  const failedText = isRateLimited(failure)
+    ? describeError(failure, tCommon, t("resendVerification.error"))
+    : t("resendVerification.error");
 
   return (
     <div className="space-y-2 text-center">
@@ -78,7 +87,7 @@ export function ResendVerification({ email, password }: ResendVerificationProps)
       )}
       {(status === "error" || status === "late") && (
         <ErrorLine role="alert" className="justify-center">
-          {status === "late" ? tCommon("errors.turnstileLate") : t("resendVerification.error")}
+          {status === "late" ? tCommon("errors.turnstileLate") : failedText}
         </ErrorLine>
       )}
     </div>

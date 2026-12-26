@@ -417,4 +417,48 @@ describe('ForgotPassword', () => {
       ).toBeInTheDocument();
     });
   });
+
+  describe('without a network', () => {
+    afterEach(() => {
+      vi.restoreAllMocks();
+      vi.unstubAllEnvs();
+    });
+
+    const UNAVAILABLE = 'The service is temporarily unavailable. Please try again in a moment.';
+
+    // The bot check is on and no token is minted, so a form that asked for one would still wait.
+    it('says that the service is unavailable, keeps the form and sends nothing', async () => {
+      vi.stubEnv('VITE_TURNSTILE_SITE_KEY', 'test-site-key');
+      vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+      const user = userEvent.setup();
+      render(<ForgotPassword />);
+      await user.type(getEmailInput(), 'user@example.com');
+
+      await user.click(getSubmitButton());
+
+      const alert = await screen.findByRole('alert');
+      expect(alert).toHaveTextContent(UNAVAILABLE);
+      expect(mockForgotPassword).not.toHaveBeenCalled();
+      expect(mockTurnstileReset).not.toHaveBeenCalled();
+      expect(screen.queryByText(/reset link is on its way/i)).not.toBeInTheDocument();
+      await user.type(getEmailInput(), 'x');
+      expect(alert).toBeInTheDocument();
+    });
+
+    it('sends the address once the network is back', async () => {
+      const onLine = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+      mockForgotPassword.mockResolvedValueOnce(undefined);
+      const user = userEvent.setup();
+      render(<ForgotPassword />);
+      await user.type(getEmailInput(), 'user@example.com');
+      await user.click(getSubmitButton());
+      await screen.findByRole('alert');
+
+      onLine.mockReturnValue(true);
+      await user.click(getSubmitButton());
+
+      expect(await screen.findByText(/reset link is on its way/i)).toBeInTheDocument();
+      expect(mockForgotPassword).toHaveBeenCalledOnce();
+    });
+  });
 });

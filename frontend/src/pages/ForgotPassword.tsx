@@ -22,7 +22,12 @@ import { useSubmitOnce } from "@/hooks/use-submit-once";
 import { toSupportedLanguage } from "@/i18n";
 import { api } from "@/lib/api";
 import { describeError } from "@/lib/errorMessages";
-import { isRateLimited, isTurnstileRefusal, TurnstileUnfinishedError } from "@/lib/errors";
+import {
+  isRateLimited,
+  isTurnstileRefusal,
+  NetworkError,
+  TurnstileUnfinishedError,
+} from "@/lib/errors";
 import { buildEmailSchema, visibleEmailError } from "@/lib/validation";
 
 type ForgotPasswordFormData = {
@@ -59,6 +64,10 @@ const ForgotPassword = () => {
   const { errors, isSubmitted } = formState;
 
   const { isLoading, run: onSubmit } = useSubmitOnce(async (data: ForgotPasswordFormData) => {
+    if (navigator.onLine === false) {
+      refusal.refuse(new NetworkError());
+      return;
+    }
     try {
       const token = await takeTurnstileToken(turnstileRef.current);
       await api.forgotPassword(data.email, toSupportedLanguage(i18n.language), token);
@@ -87,6 +96,8 @@ const ForgotPassword = () => {
       // branch does writes the unknown-address one skips, so a server fault can be
       // specific to real accounts. For the same reason a page the person has left says
       // nothing of it (no `tellIfGone`): a success says nothing there either.
+      // A browser that is offline is no such failure and is answered above, before anything
+      // is sent: nothing reaches the server, so every address gets the same answer.
       setSubmitted(true);
     }
   });
