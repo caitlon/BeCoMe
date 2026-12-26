@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { screen, within, act, waitFor, renderHook } from '@testing-library/react';
+import { screen, within, act, fireEvent, waitFor, renderHook } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { render, framerMotionMock } from '@tests/utils';
 import { mockLogout, mockPathname, mockUser } from '@tests/support/signed-in-navbar';
@@ -320,12 +320,13 @@ describe('Navbar - Keys of the open mobile menu', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockPathname.value = '/';
-    // jsdom has no layout, so every element would count as not rendered.
+    // The test DOM has no layout, so every element would count as not rendered.
     vi.spyOn(Element.prototype, 'getClientRects').mockReturnValue([{}] as unknown as DOMRectList);
   });
 
   afterEach(() => {
     vi.restoreAllMocks();
+    vi.unstubAllGlobals();
   });
 
   // The page's buttons stand around the header: after it for Tab, before it for Shift+Tab.
@@ -350,12 +351,13 @@ describe('Navbar - Keys of the open mobile menu', () => {
   ] as const)('$keys on the $from control goes to the $to one', async ({ keys, from, to }) => {
     const menu = await openMenu();
     const scrollTo = vi.spyOn(globalThis, 'scrollTo').mockImplementation(() => {});
+    vi.stubGlobal('scrollY', 120);
     menu[from].focus();
 
     await menu.user.keyboard(keys);
 
     expect(menu[to]).toHaveFocus();
-    expect(scrollTo).toHaveBeenCalledWith({ top: 0, behavior: 'instant' });
+    expect(scrollTo).toHaveBeenCalledWith({ top: 120, behavior: 'instant' });
   });
 
   it('leaves Tab alone when it is pressed on the page', async () => {
@@ -367,15 +369,20 @@ describe('Navbar - Keys of the open mobile menu', () => {
     expect(screen.getByRole('button', { name: 'Further' })).toHaveFocus();
   });
 
-  it('Escape closes the menu, goes back to its button and is used up', async () => {
-    const { user } = await openMenu();
-    const seen = vi.fn();
-    globalThis.addEventListener('keydown', (e) => seen(e.defaultPrevented), { once: true });
+  it.each([
+    { end: 'the key is let go', keys: '{Tab}', press: () => {} },
+    { end: 'the pointer is pressed', keys: '{Tab>}', press: () => fireEvent.pointerDown(document.body) },
+  ])('takes no focus back once $end', async ({ keys, press }) => {
+    const { user, first } = await openMenu();
+    const after = screen.getByRole('button', { name: 'After' });
+    first.focus();
 
-    await user.keyboard('{Escape}');
+    await user.keyboard(keys);
+    expect(first).not.toHaveFocus();
+    press();
+    after.focus();
 
-    expect(screen.getByRole('button', { name: /open menu/i })).toHaveFocus();
-    expect(seen).toHaveBeenCalledWith(true);
+    expect(after).toHaveFocus();
   });
 });
 

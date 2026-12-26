@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { fireEvent, screen } from '@testing-library/react';
+import { fireEvent, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { render, framerMotionMock } from '@tests/utils';
 import { mockPathname } from '@tests/support/signed-in-navbar';
@@ -79,6 +79,7 @@ describe('Navbar - Accessibility', () => {
     await user.click(menuButton);
 
     expect(menuButton).toHaveAttribute('aria-expanded', 'true');
+    within(screen.getByRole('region', { name: /mobile/i })).getByRole('link', { name: /about/i }).focus();
 
     await user.keyboard('{Escape}');
 
