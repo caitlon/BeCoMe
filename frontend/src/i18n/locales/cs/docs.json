@@ -79,7 +79,7 @@
   },
   "visualization": {
     "title": "Čtení vizualizace",
-    "description": "Graf trojúhelníků zobrazuje všechna fuzzy čísla na stejné škále. U každé ze tří souhrnných čar stojí její název a centroid:",
+    "description": "Graf trojúhelníků zobrazuje všechna fuzzy čísla na stejné škále a u každé ze tří souhrnných čar uvádí její název a centroid:",
     "elements": {
       "xAxis": "Osa X: hodnoty škály (např. 0-100)",
       "yAxis": "Osa Y: stupeň příslušnosti (0-1, kde 1 je nejjistější)",

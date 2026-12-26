@@ -79,7 +79,7 @@
   },
   "visualization": {
     "title": "Reading the Visualization",
-    "description": "The triangle chart shows all fuzzy numbers on the same scale. The name and the centroid of each aggregate stand beside its line:",
+    "description": "The triangle chart shows all fuzzy numbers on the same scale, with the name and the centroid of each aggregate at its line:",
     "elements": {
       "xAxis": "X-axis: the scale values (e.g., 0-100)",
       "yAxis": "Y-axis: membership degree (0-1, where 1 is most certain)",

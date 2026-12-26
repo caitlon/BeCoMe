@@ -76,6 +76,18 @@ describe('Documentation', () => {
     expectSectionIds(container, ['getting-started', 'expert-opinions', 'results', 'visualization', 'glossary']);
   });
 
+  it('names the lines of the charts by their dash and draws them so', () => {
+    render(<Documentation />);
+
+    for (const [text, dash] of [
+      ['Dashed line: arithmetic mean', '7 3'],
+      ['Dotted line: median', '2 3'],
+      ['Thick solid line: best compromise', null],
+    ] as const) {
+      expect(screen.getByText(text).querySelector('line')?.getAttribute('stroke-dasharray') ?? null).toBe(dash);
+    }
+  });
+
   it('renders GitHub link in CTA section', () => {
     render(<Documentation />);
 
