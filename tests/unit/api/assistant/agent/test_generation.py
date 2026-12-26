@@ -110,7 +110,7 @@ class TestUserMessage:
         )
 
 
-class TestAnswerText:
+class TestAnswerOfAReply:
     """A model reply becomes plain text: no reasoning block, blocks joined."""
 
     def test_joins_the_text_parts_of_a_block_list_and_skips_the_rest(self):

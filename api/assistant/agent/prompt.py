@@ -1,4 +1,4 @@
-"""The assistant's system prompt and the renderer for the per-turn context block."""
+"""The assistant's system prompt, and the renderers of the excerpts and of a project's result."""
 
 import re
 from collections.abc import Sequence

@@ -17,17 +17,19 @@ descriptions, expert names) goes through
 close a ``<project_data>`` block or start a line of its own. That includes an expert's
 position, which an opinions row shows after the name.
 
-The functions that write a data block (``render_project``, ``render_project_list``,
-``render_opinions``) are public: the chat service calls the same ones for what it
-fetches ahead of the model, so a fact is written one way wherever the model meets it.
-Each has a companion (``project_values``, ``project_list_values``, ``opinion_values``, and
-``result_values`` in the prompt module) that lists only the numbers of the data, written
-the way the block writes them. Those values, and not the blocks, ground the number check,
-so a number typed into a name or a description grounds nothing. A second companion per
-block (``project_copies``, ``project_list_copies``, ``opinion_copies``) lists the names the
-block shows, as it shows them, and ``scale_unit_copies`` lists the scale unit of a project: the
-digits of one an answer repeats verbatim are reported as coming from the name or the unit, not
-from the data. The description and an expert's position are not copies.
+The functions that write a data block for the model and keep it with its numbers and names
+(``keep_project``, ``keep_result``, ``keep_opinions``) are public: the chat service calls the
+same ones for what it fetches ahead of the model, so a fact is written one way wherever the
+model meets it. The functions that only write a block (``render_project``,
+``render_project_list``, ``render_opinions``, and ``render_result`` in the prompt module) each
+have a companion (``project_values``, ``project_list_values``, ``opinion_values``, and
+``result_values`` in the prompt module) that lists only the numbers of the data, written the way
+the block writes them. Those values, and not the blocks, ground the number check, so a number
+typed into a name or a description grounds nothing. A second companion per block
+(``project_copies``, ``project_list_copies``, ``opinion_copies``) lists the names the block
+shows, as it shows them, and ``scale_unit_copies`` lists the scale unit of a project: the digits
+of one an answer repeats verbatim are reported as coming from the name or the unit, not from the
+data. The description and an expert's position are not copies.
 """
 
 import logging
@@ -474,7 +476,7 @@ def keep_opinions(
 ) -> str:
     """Write an opinions list for the model, and keep the reply with its data (see :func:`_reply`).
 
-    The parameters are those of :func:`render_opinions`.
+    The parameters after ``ctx`` are those of :func:`render_opinions`.
     """
     return _reply(
         ctx,
