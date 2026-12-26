@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { screen } from '@testing-library/react';
+import { act, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { render, framerMotionMock } from '@tests/utils';
 import Onboarding from '@/pages/Onboarding';
@@ -33,11 +33,22 @@ describe('Onboarding', () => {
     expect(screen.getByText('Welcome to BeCoMe')).toBeInTheDocument();
   });
 
-  it('Previous button is disabled on step 1', () => {
+  it('Previous button ignores a press on step 1', async () => {
+    const user = userEvent.setup();
     render(<Onboarding />, { initialEntries: ['/onboarding'] });
-
     const prevButton = screen.getByRole('button', { name: /previous/i });
-    expect(prevButton).toBeDisabled();
+    expect(prevButton).toHaveAttribute('aria-disabled', 'true');
+
+    // What a press handler throws reaches only the window.
+    const onError = vi.fn();
+    globalThis.addEventListener('error', onError);
+
+    act(() => prevButton.focus());
+    await user.keyboard('{Enter}');
+
+    globalThis.removeEventListener('error', onError);
+    expect(onError).not.toHaveBeenCalled();
+    expect(screen.getByText('Welcome to BeCoMe')).toBeInTheDocument();
   });
 
   it('Next button advances to step 2', async () => {
@@ -61,6 +72,55 @@ describe('Onboarding', () => {
     // Go back
     await user.click(screen.getByRole('button', { name: /previous/i }));
     expect(screen.getByText('Welcome to BeCoMe')).toBeInTheDocument();
+  });
+
+  // A browser drops the focus of a button that turns disabled, happy-dom does not.
+  it('Previous button keeps the focus when it leads to step 1', async () => {
+    const user = userEvent.setup();
+    render(<Onboarding />, { initialEntries: ['/onboarding'] });
+    await user.click(screen.getByRole('button', { name: /get started/i }));
+    const prevButton = screen.getByRole('button', { name: /previous/i });
+    expect(prevButton).not.toHaveAttribute('aria-disabled');
+
+    act(() => prevButton.focus());
+    await user.keyboard('{Enter}');
+
+    expect(screen.getByText('Welcome to BeCoMe')).toBeInTheDocument();
+    expect(prevButton).toHaveFocus();
+    expect(prevButton).toBeEnabled();
+  });
+
+  it('the last step keeps the focus on the button that led to it', async () => {
+    const user = userEvent.setup();
+    render(<Onboarding />, { initialEntries: ['/onboarding'] });
+    act(() => screen.getByRole('button', { name: /get started/i }).focus());
+
+    await user.keyboard('{Enter}{Enter}{Enter}{Enter}{Enter}');
+
+    expect(screen.getByRole('button', { name: 'Go to Projects' })).toHaveFocus();
+  });
+
+  it.each(['{ArrowRight}', '{ArrowLeft}'])('%s pressed on a control of the step keeps the focus on the page', async (arrow) => {
+    const user = userEvent.setup();
+    render(<Onboarding />, { initialEntries: ['/onboarding'] });
+    await user.click(screen.getByRole('button', { name: /go to step 3/i }));
+    act(() => within(screen.getByRole('main')).getAllByRole('button')[0].focus());
+
+    await user.keyboard(arrow);
+
+    expect(screen.getByRole('main')).toHaveFocus();
+    expect(screen.getByRole('main')).toHaveAttribute('tabindex', '-1');
+  });
+
+  it('an arrow pressed on the bar below the step moves no focus', async () => {
+    const user = userEvent.setup();
+    render(<Onboarding />, { initialEntries: ['/onboarding'] });
+    const next = screen.getByRole('button', { name: /get started/i });
+    act(() => next.focus());
+
+    await user.keyboard('{ArrowRight}');
+
+    expect(next).toHaveFocus();
   });
 
   it('clicking step dot navigates to that step', async () => {

@@ -30,6 +30,12 @@ const stepsBeforeAssistant = [
 ];
 const completeStep = { id: "complete", component: StepComplete };
 
+// The arrows work from a control inside the step too, which leaves the page with it.
+function keepFocusOnPage() {
+  const main = document.getElementById("main-content");
+  if (main?.contains(document.activeElement)) main.focus();
+}
+
 const Onboarding = () => {
   const { t } = useTranslation("onboarding");
   const { t: tCommon } = useTranslation();
@@ -72,7 +78,6 @@ const Onboarding = () => {
   }, [currentStep, totalSteps, steps]);
 
   const goToPrevious = useCallback(() => {
-    /* v8 ignore next */
     if (currentStep > 0) {
       setDirection(-1);
       setCurrentId(steps[currentStep - 1].id);
@@ -97,9 +102,11 @@ const Onboarding = () => {
 
       if (e.key === "ArrowRight" && !isLastStep) {
         e.preventDefault();
+        keepFocusOnPage();
         goToNext();
       } else if (e.key === "ArrowLeft" && !isFirstStep) {
         e.preventDefault();
+        keepFocusOnPage();
         goToPrevious();
       } else if (e.key === "Escape") {
         e.preventDefault();
@@ -152,8 +159,9 @@ const Onboarding = () => {
               <Button
                 variant="outline"
                 onClick={goToPrevious}
-                disabled={isFirstStep}
-                className="gap-2"
+                // Not disabled: that would drop the focus of the press that leads to the first step.
+                aria-disabled={isFirstStep || undefined}
+                className="gap-2 aria-disabled:pointer-events-none aria-disabled:opacity-50"
               >
                 <ChevronLeft className="icon-sm" />
                 {t("buttons.previous")}
