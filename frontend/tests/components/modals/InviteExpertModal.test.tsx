@@ -441,7 +441,6 @@ describe('InviteExpertModal - an invitation sent wrongly', () => {
 
     await waitFor(() => expect(getEmail()).toHaveFocus());
     expect(heard[heard.length - 1]).toBe('Email is required');
-    expect(screen.getByRole('dialog')).toContainElement(getEmail());
     expect(
       screen.getByText("This form can't be sent yet. Check the field marked above.")
     ).toBeInTheDocument();

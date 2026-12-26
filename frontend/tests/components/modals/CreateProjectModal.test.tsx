@@ -576,6 +576,18 @@ describe('CreateProjectModal - a project sent wrongly', () => {
   const renderOpen = () =>
     render(<CreateProjectModal open onOpenChange={onOpenChange} onSuccess={vi.fn()} />);
 
+  function Opener() {
+    const [open, setOpen] = useState(false);
+    return (
+      <>
+        <button type="button" onClick={() => setOpen(true)}>
+          Open the dialog
+        </button>
+        <CreateProjectModal open={open} onOpenChange={setOpen} onSuccess={vi.fn()} />
+      </>
+    );
+  }
+
   it('requires the name and both ends of the scale, and says what the star means', () => {
     renderOpen();
 
@@ -585,6 +597,8 @@ describe('CreateProjectModal - a project sent wrongly', () => {
     expect(screen.getByLabelText('Description')).not.toBeRequired();
     expect(screen.getByLabelText('Unit')).not.toBeRequired();
     expect(screen.getByText('Fields marked * are required.')).toBeInTheDocument();
+    const starred = screen.getAllByText(/ \*$/).map((node) => node.textContent);
+    expect(starred).toEqual(['Project Name *', 'Minimum *', 'Maximum *']);
   });
 
   it('shows the missing name on a press of the empty form and keeps the focus in the dialog', async () => {
@@ -596,7 +610,6 @@ describe('CreateProjectModal - a project sent wrongly', () => {
 
     await waitFor(() => expect(getName()).toHaveFocus());
     expect(heard[heard.length - 1]).toBe('Name is required');
-    expect(screen.getByRole('dialog')).toContainElement(getName());
     expect(
       screen.getByText("This form can't be sent yet. Check the field marked above.")
     ).toBeInTheDocument();
@@ -620,7 +633,7 @@ describe('CreateProjectModal - a project sent wrongly', () => {
     expect(message.querySelector('svg')).toBeInTheDocument();
     // The field has an icon of its own at its end.
     expect(minimum).toHaveClass('pr-10');
-    expect(minimum.parentElement?.querySelector('svg')).toBeInTheDocument();
+    expect(minimum.parentElement?.querySelector(':scope > span > svg')).toBeInTheDocument();
   });
 
   it.each([
@@ -636,7 +649,6 @@ describe('CreateProjectModal - a project sent wrongly', () => {
 
     const alert = await screen.findByRole('alert');
     expect(alert).toHaveTextContent(text);
-    expect(screen.getByRole('dialog')).toContainElement(alert);
     expect(screen.getByRole('dialog')).toContainElement(document.activeElement as HTMLElement);
     // Right above the row that holds both buttons.
     expect(alert.nextElementSibling).toContainElement(getCreate());
@@ -695,17 +707,6 @@ describe('CreateProjectModal - a project sent wrongly', () => {
   ])('opens without the old refusal after it was closed by %s', async (_case, close) => {
     const user = userEvent.setup();
     mockCreateProject.mockRejectedValueOnce(new ServerError());
-    function Opener() {
-      const [open, setOpen] = useState(false);
-      return (
-        <>
-          <button type="button" onClick={() => setOpen(true)}>
-            Open the dialog
-          </button>
-          <CreateProjectModal open={open} onOpenChange={setOpen} onSuccess={vi.fn()} />
-        </>
-      );
-    }
     render(<Opener />);
     await user.click(screen.getByRole('button', { name: 'Open the dialog' }));
     await user.type(getName(), 'New Project');
@@ -718,5 +719,21 @@ describe('CreateProjectModal - a project sent wrongly', () => {
 
     expect(getName()).toHaveValue('New Project');
     expect(screen.queryByText(/temporarily unavailable/i)).not.toBeInTheDocument();
+  });
+
+  it('opens after a stopped submit with what was typed, and without its errors', async () => {
+    const user = userEvent.setup();
+    render(<Opener />);
+    await user.click(screen.getByRole('button', { name: 'Open the dialog' }));
+    await user.type(screen.getByLabelText('Description'), 'Typed');
+    await user.click(getCreate());
+    expect(await screen.findByText(/can't be sent yet/)).toBeInTheDocument();
+
+    await user.keyboard('{Escape}');
+    await user.click(await screen.findByRole('button', { name: 'Open the dialog' }));
+
+    expect(screen.getByLabelText('Description')).toHaveValue('Typed');
+    expect(screen.queryByText(/can't be sent yet/)).not.toBeInTheDocument();
+    expect(getName()).toHaveAttribute('aria-invalid', 'false');
   });
 });

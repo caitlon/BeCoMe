@@ -269,12 +269,6 @@ describe('DeleteAccountDialog', () => {
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
-  it('requires the password', async () => {
-    renderDialog();
-
-    expect(await screen.findByLabelText('Current Password')).toBeRequired();
-  });
-
   it('keeps the confirm button disabled until a password is typed', async () => {
     const user = userEvent.setup();
     renderDialog();
@@ -282,6 +276,7 @@ describe('DeleteAccountDialog', () => {
     const field = await screen.findByLabelText('Current Password');
     const confirm = screen.getByRole('button', { name: 'Delete My Account' });
     expect(confirm).toBeDisabled();
+    expect(field).toHaveAttribute('required');
 
     await user.type(field, 'x');
     expect(confirm).toBeEnabled();

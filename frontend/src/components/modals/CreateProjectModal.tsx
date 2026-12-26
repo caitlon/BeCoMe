@@ -79,7 +79,7 @@ function ScaleField({ id, label, hint, error, ...inputProps }: Readonly<ScaleFie
         aria-describedby={describedBy}
       />
       <span className="text-xs text-muted-foreground mt-1 block" aria-hidden="true">
-        {label}
+        {label}{inputProps.required && " *"}
       </span>
       {/* Over the end of the input: the label above is off screen and takes no room. */}
       {error && <FieldIcon />}
@@ -158,9 +158,12 @@ export function CreateProjectModal({
 
   const { errors, isSubmitted, touchedFields } = formState;
 
-  // The dialog stays mounted, and the answer to one opening is not the next one's.
+  // The dialog stays mounted: the next opening keeps what was typed, not the answer or the errors.
   const changeOpen = (next: boolean) => {
-    if (!next) refusal.clear();
+    if (!next) {
+      refusal.clear();
+      reset(undefined, { keepValues: true });
+    }
     onOpenChange(next);
   };
 
