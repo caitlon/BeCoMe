@@ -4,10 +4,10 @@
  * The best compromise lies exactly between the other two, so when the experts agree all three lines are one.
  * It has the top row to itself. Of the mean and the median, the smaller one is named on the left of its line
  * and the larger one on the right, so the two names cannot meet however close the lines are.
- * `api/services/export/measure_labels.py` holds the same rule for the exported report.
  */
 
-export type Measure = "mean" | "median" | "best";
+export const MEASURES = ["mean", "median", "best"] as const;
+export type Measure = (typeof MEASURES)[number];
 
 /** How the three measures are drawn in every chart. The dash tells them apart where the colour cannot. */
 export const MEASURE_STROKES: Record<Measure, { stroke: string; strokeWidth: number; strokeDasharray?: string }> = {
@@ -28,7 +28,8 @@ export interface PlacedLabel {
 }
 
 export const LABEL_SIZE = 12;
-export const LABEL_ROW = 16;
+/** More than the height of a name, so that a line behind the name below still shows on its way up to its own. */
+export const LABEL_ROW = 20;
 const GAP = 6;
 /** A little wider than the average character of the interface font, digits included. */
 const CHARACTER = 0.6 * LABEL_SIZE;

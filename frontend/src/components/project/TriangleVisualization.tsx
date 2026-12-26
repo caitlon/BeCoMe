@@ -2,7 +2,7 @@ import { useId } from "react";
 import { useTranslation } from "react-i18next";
 import { ProjectWithRole, Opinion, CalculationResult, FuzzyNumber } from "@/types/api";
 import { AxisLabel } from "@/components/visualizations/AxisLabel";
-import { LABEL_ROW, MEASURE_STROKES, placeMeasureLabels } from "@/components/visualizations/measure-labels";
+import { LABEL_ROW, MEASURES, MEASURE_STROKES, placeMeasureLabels } from "@/components/visualizations/measure-labels";
 import { MeasureLines } from "@/components/visualizations/MeasureLines";
 import { useElementWidth } from "@/hooks/use-element-width";
 import { resultChartScale, scaleToX, trianglePoints } from "./triangle-geometry";
@@ -89,7 +89,7 @@ export const TriangleVisualization = ({
             />
           ))}
 
-        {(["mean", "median", "best"] as const).map((measure) => (
+        {MEASURES.map((measure) => (
           <polygon
             key={measure}
             data-testid={`${measure}-triangle`}

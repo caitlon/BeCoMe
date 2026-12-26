@@ -497,6 +497,7 @@
   svg text {
     fill: CanvasText;
     stroke: Canvas;
+    paint-order: stroke;
   }
 
   /* The section of a page and the page of the site a person is at. A step of the tour tells it by its dot. */

@@ -115,11 +115,8 @@ describe('OpinionLandscape - Measures', () => {
 
     expect(screen.getByTestId('mean-label')).toHaveTextContent('Mean 50.67');
     expect(screen.getByTestId('median-label')).toHaveTextContent('Median 52.67');
-    const looks = ['mean', 'median', 'best'].map((measure) => {
-      const line = screen.getByTestId(`${measure}-line`);
-      return `${line.getAttribute('stroke-dasharray')} ${line.getAttribute('stroke-width')}`;
-    });
-    expect(new Set(looks).size).toBe(3);
+    const dashes = ['mean', 'median', 'best'].map((measure) => screen.getByTestId(`${measure}-line`).getAttribute('stroke-dasharray'));
+    expect(dashes).toEqual(['7 3', '2 3', null]);
     expect(container.querySelector('desc')?.textContent).toContain('Mean 50.67. Median 52.67.');
     // The one legend left is for the dots
     expect(screen.getByText('Expert')).toBeInTheDocument();

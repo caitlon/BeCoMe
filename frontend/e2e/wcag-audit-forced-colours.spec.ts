@@ -112,9 +112,11 @@ for (const system of ['light', 'dark'] as const) {
         const points = Array.from({ length: 8 }, (_, row) => [x - 0.5, x + 0.5].map((at) => ({ x: at, y: y + height - 1 - row }))).flat();
         expect(await bestPaintedContrast(page, points, { x: x + 4, y: y + height - 3 }), `${measure} line`).toBeGreaterThanOrEqual(MARK);
       }
-      const name = (await panel.getByTestId('mean-label').boundingBox())!;
-      const letters = Array.from({ length: Math.floor(name.width) }, (_, dx) => ({ x: name.x + dx, y: name.y + name.height / 2 }));
-      expect(await bestPaintedContrast(page, letters, { x: name.x - 4, y: name.y }), 'name').toBeGreaterThanOrEqual(MARK);
+      for (const label of ['mean-label', 'axis-label']) {
+        const { x, y, width, height } = (await panel.getByTestId(label).first().boundingBox())!;
+        const letters = Array.from({ length: Math.floor(width) }, (_, dx) => ({ x: x + dx, y: y + height / 2 }));
+        expect(await bestPaintedContrast(page, letters, { x: x - 4, y }), label).toBeGreaterThanOrEqual(MARK);
+      }
 
       // The fifth opinion of the panel stands alone on the axis
       const dot = await boxOf(panel.getByTestId('opinion-dot').nth(4));

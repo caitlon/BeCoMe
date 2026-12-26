@@ -68,11 +68,8 @@ describe('TriangleVisualization - Scale Labels', () => {
     expect(screen.getByTestId('median-label')).toHaveTextContent('Median 52.67');
     expect(screen.getByTestId('best-label')).toHaveTextContent('Best 51.67');
     for (const part of ['line', 'triangle']) {
-      const looks = ['mean', 'median', 'best'].map((measure) => {
-        const drawn = screen.getByTestId(`${measure}-${part}`);
-        return `${drawn.getAttribute('stroke-dasharray')} ${drawn.getAttribute('stroke-width')}`;
-      });
-      expect(new Set(looks).size).toBe(3);
+      const dashes = ['mean', 'median', 'best'].map((measure) => screen.getByTestId(`${measure}-${part}`).getAttribute('stroke-dasharray'));
+      expect(dashes).toEqual(['7 3', '2 3', null]);
     }
   });
 });
