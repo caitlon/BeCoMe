@@ -65,6 +65,9 @@ const forgottenErrors = new WeakSet<Error>();
 // can be left and opened anew while the request runs.
 const goneProjects = new WeakMap<QueryClient, Set<string>>();
 
+// Below the breakpoint the opinion form is one of the tabs.
+const isBehindTab = (isDesktop: boolean, openTab: string) => !isDesktop && openTab !== "opinions";
+
 const ProjectDetail = () => {
   // The API takes an id typed in capitals too. The assistant compares ids, so the page has one form.
   const id = useParams<{ id: string }>().id?.toLowerCase();
@@ -270,7 +273,7 @@ const ProjectDetail = () => {
     onError: (error, _values, savedProject) => {
       const onPage = shownProject.current === savedProject;
       if (onPage) saveRefusal.refuse(error);
-      if (!onPage || (!isDesktop && openTab !== "opinions")) {
+      if (!onPage || isBehindTab(isDesktop, openTab)) {
         showError(error, t("toast.error"), t("toast.saveFailed"));
       }
     },
