@@ -21,6 +21,11 @@ import {
 import { useToast } from "@/hooks/use-toast";
 import { CSRF_INVALID_CODE, HttpError } from "@/lib/errors";
 import { fullName, initials } from "@/lib/names";
+import { useMediaQuery } from "@/hooks/use-media-query";
+
+const FOCUSABLE = "a[href], button:not([disabled]), input, select, textarea, [tabindex]:not([tabindex='-1'])";
+/** What may be opened over the menu and then holds the focus itself. */
+const FOCUS_HOLDERS = "[role=dialog], [role=alertdialog], [role=menu]";
 
 export function Navbar() {
   const { t } = useTranslation();
@@ -29,6 +34,8 @@ export function Navbar() {
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const [isScrolled, setIsScrolled] = useState(false);
   const { pathname } = useLocation();
+  const isWide = useMediaQuery("(min-width: 80rem)");
+  const navRef = useRef<HTMLElement>(null);
   const menuButtonRef = useRef<HTMLButtonElement>(null);
 
   // The navbar outlives the page. A new page starts at the top (RouteAnnouncer scrolls there)
@@ -39,6 +46,8 @@ export function Navbar() {
     setIsMenuOpen(false);
     setIsScrolled(false);
   }
+  // The wide layout has no menu, so a window that grows to it must not leave one open.
+  if (isWide && isMenuOpen) setIsMenuOpen(false);
 
   useEffect(() => {
     const handleScroll = () => {
@@ -71,18 +80,43 @@ export function Navbar() {
     globalThis.location.href = '/';
   };
 
+  // While the menu covers the page, Tab stays in the header and Escape closes the menu.
   useEffect(() => {
-    const closeMenuOnEscape = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        setIsMenuOpen((open) => {
-          if (open) menuButtonRef.current?.focus();
-          return false;
-        });
-      }
+    if (!isMenuOpen) return;
+    const listening = new AbortController();
+    const listen = <K extends keyof DocumentEventMap>(type: K, listener: (e: DocumentEventMap[K]) => void) =>
+      document.addEventListener(type, listener, { signal: listening.signal });
+    // Set while a Tab is held down: only a focus moved by that key is taken back.
+    let tab: { backward: boolean; scrollY: number } | null = null;
+    const forgetTab = () => {
+      tab = null;
     };
-    document.addEventListener("keydown", closeMenuOnEscape);
-    return () => document.removeEventListener("keydown", closeMenuOnEscape);
-  }, []);
+
+    listen("keydown", (e) => {
+      if (e.key === "Tab") tab = { backward: e.shiftKey, scrollY: globalThis.scrollY };
+      // A dialog or a dropdown over the menu has already used a prevented Escape.
+      if (e.key !== "Escape" || e.defaultPrevented) return;
+      e.preventDefault();
+      setIsMenuOpen(false);
+      menuButtonRef.current?.focus();
+    });
+    listen("keyup", forgetTab);
+    listen("pointerdown", forgetTab);
+    listen("focusin", (e) => {
+      const nav = navRef.current;
+      const target = e.target as Element;
+      if (!tab || !nav || nav.contains(target) || target.closest(FOCUS_HOLDERS)) return;
+      // The wide-layout row is in the DOM too, but not rendered.
+      const inHeader = Array.from(nav.querySelectorAll<HTMLElement>(FOCUSABLE)).filter(
+        (element) => element.getClientRects().length > 0
+      );
+      // The page behind the menu has scrolled to the control that had the focus for a moment. It goes
+      // back first: in WebKit it would stop the menu that scrolls to its own control.
+      globalThis.scrollTo({ top: tab.scrollY, behavior: "instant" });
+      inHeader[tab.backward ? inHeader.length - 1 : 0]?.focus();
+    });
+    return () => listening.abort();
+  }, [isMenuOpen]);
 
   const isAuthPage = ['/login', '/register'].includes(pathname);
   const displayName = user ? fullName(user.first_name, user.last_name) : "";
@@ -109,6 +143,7 @@ export function Navbar() {
 
   return (
     <nav
+      ref={navRef}
       aria-label={t("a11y.mainNavigation")}
       className={cn(
         "fixed top-0 left-0 right-0 z-50 transition-all duration-300",
@@ -213,7 +248,7 @@ export function Navbar() {
             id="mobile-menu"
             role="region"
             aria-label={t("a11y.mobileNavigation")}
-            className="xl:hidden bg-background/95 backdrop-blur-md border-b border-border"
+            className="xl:hidden max-h-[calc(100dvh-4rem)] overflow-y-auto overscroll-contain bg-background/95 backdrop-blur-md border-b border-border"
             initial={{ opacity: 0, height: 0 }}
             animate={{ opacity: 1, height: "auto" }}
             exit={{ opacity: 0, height: 0 }}
@@ -235,7 +270,7 @@ export function Navbar() {
             {isAuthenticated ? (
               <button
                 onClick={handleLogout}
-                className="block py-2 text-destructive hover:text-destructive/80 w-full text-left"
+                className="block py-2 text-destructive hover:text-destructive/90 w-full text-left"
               >
                 {t("nav.signOut")}
               </button>
