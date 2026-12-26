@@ -9,12 +9,11 @@ import { useNumberReader } from "@/components/forms/useNumberReader";
 import { Translate } from "@/lib/errorMessages";
 import type { NumberReading } from "@/lib/readNumber";
 import { Opinion, ProjectWithRole } from "@/types/api";
+import { ESTIMATE_FIELDS, judgeEstimate, type EstimateField } from "./estimate";
 
 // Mirrors max_length on the position field in api/schemas/opinion.py.
 const POSITION_MAX_LENGTH = 255;
 
-export const ESTIMATE_FIELDS = ["lower", "peak", "upper"] as const;
-export type EstimateField = (typeof ESTIMATE_FIELDS)[number];
 const FIELDS = ["position", ...ESTIMATE_FIELDS] as const;
 
 const buildOpinionSchema = (
@@ -40,7 +39,6 @@ const buildOpinionSchema = (
       const fault = (path: EstimateField, message: string) =>
         ctx.addIssue({ code: "custom", path: [path], message });
 
-      // NaN where a field holds no number: it is then neither off the scale nor out of order.
       const numbers = { lower: Number.NaN, peak: Number.NaN, upper: Number.NaN };
       for (const name of ESTIMATE_FIELDS) {
         const reading = read(data[name]);
@@ -48,18 +46,16 @@ const buildOpinionSchema = (
         if (reading.fault) fault(name, t(NUMBER_FAULT_TEXTS[reading.fault]));
       }
 
-      const { lower, peak, upper } = numbers;
-      const isOffScale = (value: number) => value < scaleMin || value > scaleMax;
-      // Nothing is said of the order against a peak off the scale: no bound could be put right.
-      if (!isOffScale(peak)) {
+      const texts = {
         // Without the peak's number: a text that changes with it would be read out at every digit.
-        if (lower > peak) fault("lower", t("detail.lowerAbovePeak"));
-        if (peak > upper) fault("upper", t("detail.upperBelowPeak"));
-      }
-      // After the order: a field shows the first of its faults.
-      const offScale = t("toast.scaleRange", { min: scaleMin, max: scaleMax });
+        abovePeak: t("detail.lowerAbovePeak"),
+        belowPeak: t("detail.upperBelowPeak"),
+        offScale: t("toast.scaleRange", { min: scaleMin, max: scaleMax }),
+      };
+      const faults = judgeEstimate(numbers, scaleMin, scaleMax);
       for (const name of ESTIMATE_FIELDS) {
-        if (isOffScale(numbers[name])) fault(name, offScale);
+        const kind = faults[name];
+        if (kind) fault(name, texts[kind]);
       }
     })
     .transform(({ position, lower, peak, upper }) => ({

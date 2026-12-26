@@ -1,12 +1,16 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 import { m as motion } from "framer-motion";
 import { useTranslation } from "react-i18next";
 import { PenLine } from "lucide-react";
+import { FieldMessage } from "@/components/forms/FieldMessage";
+import { FieldIcon } from "@/components/forms/FormField";
 import { NumberField } from "@/components/forms/NumberField";
+import { NUMBER_FAULT_TEXTS } from "@/components/forms/numberFaultTexts";
 import { useNumberReader } from "@/components/forms/useNumberReader";
 import { useMotionLoaded } from "@/components/Motion";
 import { Card, CardContent } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
+import { ESTIMATE_FIELDS, judgeEstimate, type EstimateField } from "@/components/project/estimate";
 import {
   centreWithin,
   numberWidth,
@@ -17,10 +21,18 @@ import {
 } from "@/components/project/triangle-geometry";
 import { useElementWidth } from "@/hooks/use-element-width";
 import { fadeInUpAfter } from "@/lib/motion";
+import type { NumberFault } from "@/lib/readNumber";
+import { cn } from "@/lib/utils";
 import { StepHeader } from "./StepHeader";
 
 /** The scale of the preview, which the three fields share. */
 const RANGE = { scaleMin: 0, scaleMax: 100 };
+
+/** What is wrong with a field: its text is no number, or its number breaks the rule under the fields. */
+type Faults = Partial<Record<EstimateField, NumberFault | "rule">>;
+
+/** What an empty field stands for. The three make a triangle with each other. */
+const IF_EMPTY = { lower: 0, peak: 50, upper: 100 };
 
 // The preview is drawn at its width in pixels, as the result charts are, so its letters keep
 // their size. The least height holds the triangle and the two lines of text under its axis.
@@ -36,26 +48,54 @@ const asDrawn = (value: number) => Math.round(value * 100) / 100;
 
 export function StepEnterOpinion() {
   const { t } = useTranslation("onboarding");
-  const [lower, setLower] = useState("30");
-  const [peak, setPeak] = useState("50");
-  const [upper, setUpper] = useState("70");
+  const [texts, setTexts] = useState({ lower: "30", peak: "50", upper: "70" });
+  // The faults on the page. One is told only when a field is left, never at a keystroke: "100" is
+  // not wrong at its first digit.
+  const [told, setTold] = useState<Faults>({});
+  const id = useId();
+  const ruleId = `${id}-rule`;
 
   const read = useNumberReader();
-  // NaN for a text that is no number, and no triangle is drawn then.
-  const numberOr = (text: string, ifEmpty: number) => {
-    const { value, fault } = read(text);
-    return fault === "empty" ? ifEmpty : value;
+  const judge = (typed: typeof texts) => {
+    const numbers = { ...IF_EMPTY };
+    const faults: Faults = {};
+    for (const name of ESTIMATE_FIELDS) {
+      const { value, fault } = read(typed[name]);
+      if (fault === "empty") continue;
+      // NaN for a text that is no number, and no triangle is drawn then.
+      numbers[name] = value;
+      faults[name] = fault;
+    }
+    const broken = judgeEstimate(numbers, RANGE.scaleMin, RANGE.scaleMax);
+    for (const name of ESTIMATE_FIELDS) if (broken[name]) faults[name] = "rule";
+    return { numbers, faults };
   };
-  // Fallback values form a valid triangle (0, 50, 100) when inputs are empty
-  const lowerNum = numberOr(lower, 0);
-  const peakNum = numberOr(peak, 50);
-  const upperNum = numberOr(upper, 100);
 
-  const isValid =
-    lowerNum >= RANGE.scaleMin &&
-    lowerNum <= peakNum &&
-    peakNum <= upperNum &&
-    upperNum <= RANGE.scaleMax;
+  const { numbers, faults } = judge(texts);
+  const { lower: lowerNum, peak: peakNum, upper: upperNum } = numbers;
+  const isValid = !ESTIMATE_FIELDS.some((name) => faults[name]);
+
+  // The same text may be a number in one language and not in the other.
+  const [judgedBy, setJudgedBy] = useState(() => read);
+  if (judgedBy !== read) {
+    setJudgedBy(() => read);
+    setTold(faults);
+  }
+
+  const isTold = (fault: NumberFault | "rule") => ESTIMATE_FIELDS.some((name) => told[name] === fault);
+  // One message for each different text, however many fields it is about.
+  const unreadShown = (["notANumber", "maybeThousands"] as const).filter(isTold);
+  const rule = t("steps.enterOpinion.rule");
+
+  const change = (name: EstimateField, text: string) => {
+    const next = { ...texts, [name]: text };
+    const now = judge(next).faults;
+    setTexts(next);
+    // A fault that has become another one waits until the field is left, as a new one does.
+    const kept: Faults = {};
+    for (const field of ESTIMATE_FIELDS) if (told[field] === now[field]) kept[field] = told[field];
+    setTold(kept);
+  };
 
   const [previewRef, width] = useElementWidth<HTMLDivElement>(300);
   const height = Math.max(MIN_HEIGHT, Math.round((width * 13) / 30));
@@ -82,12 +122,6 @@ export function StepEnterOpinion() {
   // As it is when the step opens: the preview is not drawn anew when the animations come.
   const [canMove] = useState(useMotionLoaded());
 
-  const fields = [
-    { name: "lower", value: lower, onChange: setLower },
-    { name: "peak", value: peak, onChange: setPeak },
-    { name: "upper", value: upper, onChange: setUpper },
-  ];
-
   return (
     <div className="flex flex-col items-center px-6 py-8 low:py-2">
       <StepHeader
@@ -106,28 +140,52 @@ export function StepEnterOpinion() {
             <legend className="text-sm font-medium mb-2">{t("steps.enterOpinion.tryIt")}</legend>
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-              {fields.map(({ name, value, onChange }) => (
-                <div key={name}>
-                  <Label htmlFor={`${name}-input`} className="text-xs">
-                    {t(`steps.enterOpinion.fields.${name}`)}
-                  </Label>
-                  <NumberField
-                    id={`${name}-input`}
-                    mayBeNegative={false}
-                    value={value}
-                    onChange={(e) => onChange(e.target.value)}
-                    className="mt-1 font-mono"
-                  />
-                  <p className="text-xs text-muted-foreground mt-1">
-                    {t(`steps.enterOpinion.fields.${name}Hint`)}
-                  </p>
-                </div>
-              ))}
+              {ESTIMATE_FIELDS.map((name) => {
+                const fault = told[name];
+                return (
+                  <div key={name}>
+                    <Label htmlFor={`${name}-input`} className="text-xs">
+                      {t(`steps.enterOpinion.fields.${name}`)}
+                    </Label>
+                    <div className="relative mt-1">
+                      <NumberField
+                        id={`${name}-input`}
+                        mayBeNegative={false}
+                        value={texts[name]}
+                        onChange={(e) => change(name, e.target.value)}
+                        onBlur={() => setTold(faults)}
+                        className={cn("font-mono", fault && "border-destructive pr-8")}
+                        aria-invalid={!!fault}
+                        aria-describedby={[fault && fault !== "rule" && `${id}-${fault}`, ruleId].filter(Boolean).join(" ")}
+                      />
+                      {fault && <FieldIcon className="right-2" />}
+                    </div>
+                    <p className="text-xs text-muted-foreground mt-1">
+                      {t(`steps.enterOpinion.fields.${name}Hint`)}
+                    </p>
+                  </div>
+                );
+              })}
             </div>
 
-            <p className="text-xs text-muted-foreground italic">
-              {t("steps.enterOpinion.rule")}
-            </p>
+            {unreadShown.length > 0 && (
+              <div className="mt-2 space-y-1">
+                {unreadShown.map((fault) => (
+                  <FieldMessage
+                    key={fault}
+                    id={`${id}-${fault}`}
+                    error={{ message: t(NUMBER_FAULT_TEXTS[fault]) }}
+                  />
+                ))}
+              </div>
+            )}
+            {isTold("rule") ? (
+              <FieldMessage id={ruleId} error={{ message: rule }} />
+            ) : (
+              <p id={ruleId} className="text-xs text-muted-foreground italic">
+                {rule}
+              </p>
+            )}
             </fieldset>
 
             {/* Triangle Preview */}

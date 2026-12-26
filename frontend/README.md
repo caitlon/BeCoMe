@@ -241,7 +241,9 @@ The three calls that send a localised email, `register`, `resendVerification` an
 - **Typed numbers.** Every number a person types, in an opinion, in the scale of a new project and
   in the tour, goes into a `NumberField`, never a number input, and is read with `useNumberReader`
   by the rules of `src/lib/readNumber.ts`: a comma and a point are both decimal marks, and a comma
-  that may stand for thousands is not guessed at.
+  that may stand for thousands is not guessed at. The opinion form and the tour judge the three
+  numbers of an estimate by `src/components/project/estimate.ts`; the tour tells a fault when a field
+  is left, not while a number is typed.
 - **Loading placeholder.** While a page or the session check loads, `PageLoader` is the skip
   link's target and, if it held focus when the page replaces it, hands focus to that page's `main`.
   The "service unavailable" panel stays with the focus on its button while a retry checks the

@@ -145,17 +145,6 @@ test.describe('The estimate, 320px', () => {
     await expectReadable(page.getByLabel('Náhled trojúhelníku'));
   });
 
-  test('shows whole numbers in the three fields of the tour', async ({ page }) => {
-    await openTour(page);
-
-    await typeInTour(page, ['99.5', '100', '99.5']);
-
-    for (const name of ['Lower Bound', 'Peak', 'Upper Bound']) {
-      const field = page.getByLabel(name);
-      expect(await field.evaluate((input) => input.scrollWidth - input.clientWidth)).toBeLessThanOrEqual(0);
-    }
-  });
-
   test('breaks a long unit instead of widening the opinion form', async ({ page }) => {
     await openProject(page, { unit: 'x'.repeat(50) });
     await expect(position(page)).toBeVisible();
@@ -168,3 +157,40 @@ test.describe('The estimate, 320px', () => {
     expect(rightmost).toBeLessThanOrEqual(320);
   });
 });
+
+for (const width of [1280, 640, 320]) {
+  test.describe(`The fields of the tour, ${width}px`, () => {
+    // Without the slide of the step, which would move the icon between two measurements.
+    test.use({ viewport: { width, height: 900 }, contextOptions: { reducedMotion: 'reduce' } });
+
+    test('show whole numbers, also beside the icon of an error', async ({ page }) => {
+      await openTour(page);
+      const fields = ['Lower Bound', 'Peak', 'Upper Bound'].map((name) => page.getByRole('textbox', { name }));
+      const expectWhole = async () => {
+        for (const field of fields) {
+          expect(await field.evaluate((input) => input.scrollWidth - input.clientWidth)).toBeLessThanOrEqual(0);
+        }
+      };
+
+      await typeInTour(page, ['99.5', '100', '99.5']);
+      await expectWhole();
+
+      // Off the scale, so that each of the three has its icon once a field is left.
+      await typeInTour(page, ['1234.75', '1234.75', '1234.75']);
+      await page.keyboard.press('Tab');
+
+      for (const field of fields) {
+        await expect(field).toHaveAttribute('aria-invalid', 'true');
+        // Polled: with reduced motion a change of style takes one more frame to reach the boxes.
+        const spare = () =>
+          field.evaluate((input) => {
+            const { borderRightWidth, paddingRight } = getComputedStyle(input);
+            const textEnd = input.getBoundingClientRect().right - parseFloat(borderRightWidth) - parseFloat(paddingRight);
+            return input.nextElementSibling!.querySelector('svg')!.getBoundingClientRect().left - textEnd;
+          });
+        await expect.poll(spare, 'room between the typed text and the icon').toBeGreaterThanOrEqual(0);
+      }
+      await expectWhole();
+    });
+  });
+}
