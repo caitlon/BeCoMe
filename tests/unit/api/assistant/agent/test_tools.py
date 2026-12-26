@@ -25,6 +25,8 @@ from api.assistant.agent.tools import (
     list_my_projects,
     opinion_copies,
     opinion_values,
+    project_copies,
+    project_list_copies,
     project_list_values,
     project_values,
     render_opinions,
@@ -1312,6 +1314,58 @@ class TestScaleUnitCopies:
         assert copies == expected
         (line,) = [x for x in render_project(project).splitlines() if x.startswith("Scale: ")]
         assert line == " ".join(["Scale: 0.00 to 100.00", *copies])
+
+
+class TestNameCopies:
+    """The number check gets each name exactly as the model saw it in its row."""
+
+    _NAMES = pytest.mark.parametrize(
+        "name",
+        ["N" * 200, "<b>Ann</b> &lt;i&gt;Lee&#62; [1]", "Ann\u200b\n\n  Lee"],
+        ids=["too-long", "brackets", "invisible"],
+    )
+
+    @_NAMES
+    def test_an_experts_name(self, name):
+        """
+        GIVEN an opinion of an expert whose name is too long or holds what a block may not
+        WHEN its copy is listed
+        THEN it is the name at the head of the opinion's row
+        """
+        opinions = [_opinion(name, position="")]
+        (row,) = [line for line in render_opinions(opinions).splitlines() if line.startswith("- ")]
+
+        assert opinion_copies(opinions) == [row.removeprefix("- ").partition(": centroid ")[0]]
+        assert opinion_copies(opinions) != [name]
+
+    @_NAMES
+    def test_a_projects_name(self, name):
+        """
+        GIVEN a project whose name is too long or holds what a block may not
+        WHEN its copy is listed
+        THEN it is the name in the project's block
+        """
+        project = _project(name=name)
+        (row,) = [line for line in render_project(project).splitlines() if "Name: " in line]
+
+        assert project_copies(project) == [row.removeprefix("Name: ")]
+        assert project_copies(project) != [name]
+
+    @_NAMES
+    def test_the_name_of_a_listed_project(self, name):
+        """
+        GIVEN a list with a project whose name is too long or holds what a block may not
+        WHEN the copies are listed
+        THEN they hold the name in the project's row
+        """
+        projects = [_brief(1).model_copy(update={"name": name})]
+        (row,) = [
+            line for line in render_project_list(projects).splitlines() if line.startswith("- ")
+        ]
+        head = f"- {projects[0].id}: "
+
+        assert project_list_copies(projects) == [row.removeprefix(head).removesuffix(" (expert)")]
+        assert project_list_copies(projects) != [name]
 
 
 class TestProjectListValues:
