@@ -56,15 +56,15 @@ for (const theme of ['light', 'dark'] as const) {
       await expectBorder(page.getByLabel('Position').first());
     });
 
-    test('the note in the drawing of the tour when its three values do not fit', async ({ page }) => {
+    test('the note over the drawing of the tour when its three values do not fit', async ({ page }) => {
       await registerUser(page, `contrast-tour-${theme}-${uniqueId()}@test.com`);
       await page.goto('/onboarding');
       await page.getByRole('button', { name: 'Go to step 4' }).click();
-      const note = page.locator('main svg text.fill-current');
+      const note = page.getByText('Your triangle will appear here');
       await page.locator('main input[type="number"]').first().fill('99');
       await expect(note).toBeVisible();
       // The step fades in from JavaScript, which `settled` does not see
-      await expect.poll(() => contrastWithin(note, 'fill')).toBeGreaterThanOrEqual(TEXT);
+      await expect.poll(() => contrastWithin(note, 'color')).toBeGreaterThanOrEqual(TEXT);
     });
 
     test('the outline button on the band of the about page', async ({ page }) => {

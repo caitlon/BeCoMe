@@ -69,8 +69,9 @@ describe('StepEnterOpinion', () => {
   it('shows valid triangle when lower <= peak <= upper', () => {
     const { container } = render(<StepEnterOpinion />);
 
-    // 30, 50 and 70 on an axis of 260 units that starts at 20, with the base at 100 and the peak at 25
-    expect(container.querySelector('polygon')).toHaveAttribute('points', '98,100 150,25 202,100');
+    // 30, 50 and 70 on an axis of 244 pixels that starts at 28, in the drawing of 300 by 130 that
+    // stands before the card is measured, with the base at 92 and the peak at 24
+    expect(container.querySelector('polygon')).toHaveAttribute('points', '101.2,92 150,24 198.79999999999998,92');
   });
 
   it('shows error text when triangle is invalid (lower > peak)', async () => {
@@ -83,11 +84,9 @@ describe('StepEnterOpinion', () => {
     await user.clear(lowerInput);
     await user.type(lowerInput, '80');
 
-    // The error text from the preview should be visible
-    const svg = screen.getByLabelText(/triangle preview/i);
-    const errorText = svg.querySelector('text');
-    expect(errorText).toBeInTheDocument();
-    expect(errorText?.textContent).toBeTruthy();
+    // The sentence stands where the triangle was
+    expect(screen.getByText('Your triangle will appear here')).toBeInTheDocument();
+    expect(screen.getByLabelText(/triangle preview/i).querySelector('polygon')).toBeNull();
   });
 
   it('updates triangle when inputs change', async () => {

@@ -13,13 +13,23 @@ import { SubmitButton } from "@/components/forms/SubmitButton";
 import type { Refusal } from "@/components/forms/useRefusal";
 import { cn } from "@/lib/utils";
 import { ProjectWithRole, Opinion } from "@/types/api";
-import { scaleToX, trianglePoints } from "./triangle-geometry";
+import {
+  centreWithin,
+  numberWidth,
+  placeFootLabels,
+  scaleToX,
+  trianglePoints,
+} from "./triangle-geometry";
 import {
   ESTIMATE_FIELDS,
   type EstimateField,
   type OpinionFormOutput,
   type OpinionFormReturn,
 } from "./use-opinion-form";
+
+/** The preview is a drawing of 200 units, never under one pixel each on a screen of 320px. */
+const PREVIEW_BOUNDS = [0, 200] as const;
+const PREVIEW_FONT = 11;
 
 interface OpinionFormProps {
   form: OpinionFormReturn;
@@ -152,6 +162,17 @@ export const OpinionForm = ({
     x0: 10,
     width: 180,
   };
+  const [lowerLabelX, upperLabelX] = placeFootLabels(
+    [scaleToX(lowerNum, previewScale), scaleToX(upperNum, previewScale)],
+    [numberWidth(lowerNum, PREVIEW_FONT), numberWidth(upperNum, PREVIEW_FONT)],
+    PREVIEW_BOUNDS,
+    4,
+  );
+  const peakLabelX = centreWithin(
+    scaleToX(peakNum, previewScale),
+    numberWidth(peakNum, PREVIEW_FONT),
+    PREVIEW_BOUNDS,
+  );
 
   return (
     <Card className="border-2 border-primary/20" aria-busy={isSaving}>
@@ -209,55 +230,55 @@ export const OpinionForm = ({
                 rangeId={rangeId}
               />
             </div>
-            <p id={rangeId} className="text-xs text-muted-foreground mt-2">
+            <p id={rangeId} className="text-xs text-muted-foreground mt-2 wrap-anywhere">
               {t("detail.range")}: {project.scale_min}-{project.scale_max} {project.scale_unit}
             </p>
           </fieldset>
 
           {lower && peak && upper && isPreviewValid && (
             <div className="bg-muted rounded p-4">
-              <svg viewBox="0 0 200 60" className="w-full h-12" aria-labelledby={previewTitleId}>
+              <svg viewBox="0 0 200 74" className="w-full h-20" aria-labelledby={previewTitleId}>
                 <title id={previewTitleId}>
                   {tFuzzy("a11y.opinionPreviewDesc", { lower: lowerNum, peak: peakNum, upper: upperNum })}
                 </title>
                 <line
                   x1="10"
-                  y1="50"
+                  y1="56"
                   x2="190"
-                  y2="50"
+                  y2="56"
                   stroke="currentColor"
                   strokeOpacity="0.2"
                 />
                 <polygon
-                  points={trianglePoints(lowerNum, peakNum, upperNum, 50, 10, previewScale)}
+                  points={trianglePoints(lowerNum, peakNum, upperNum, 56, 16, previewScale)}
                   fill="currentColor"
                   fillOpacity="0.1"
                   stroke="currentColor"
                   strokeWidth="1.5"
                 />
                 <text
-                  x={scaleToX(lowerNum, previewScale)}
-                  y="58"
+                  x={lowerLabelX}
+                  y="69"
                   className="fill-muted-foreground"
-                  fontSize="8"
+                  fontSize={PREVIEW_FONT}
                   textAnchor="middle"
                 >
                   {lowerNum}
                 </text>
                 <text
-                  x={scaleToX(peakNum, previewScale)}
-                  y="8"
+                  x={peakLabelX}
+                  y="12"
                   className="fill-muted-foreground"
-                  fontSize="8"
+                  fontSize={PREVIEW_FONT}
                   textAnchor="middle"
                 >
                   {peakNum}
                 </text>
                 <text
-                  x={scaleToX(upperNum, previewScale)}
-                  y="58"
+                  x={upperLabelX}
+                  y="69"
                   className="fill-muted-foreground"
-                  fontSize="8"
+                  fontSize={PREVIEW_FONT}
                   textAnchor="middle"
                 >
                   {upperNum}

@@ -19,6 +19,7 @@ export const OPINION = {
 
 interface Options {
   readonly scale?: readonly [number, number];
+  readonly unit?: string;
   /** The expert has an opinion already, `OPINION`. */
   readonly saved?: boolean;
   /** Answers a save; without it every save succeeds. */
@@ -29,14 +30,14 @@ interface Options {
 /**
  * Opens a project of a signed-in expert. Nothing needs the API: routes answer every request.
  */
-export async function openProject(page: Page, { scale = [100, 1000], saved = false, refusal, onSave }: Options = {}) {
+export async function openProject(page: Page, { scale = [100, 1000], unit = 'm', saved = false, refusal, onSave }: Options = {}) {
   const project = {
     id: 'p1',
     name: 'Flood protection',
     description: null,
     scale_min: scale[0],
     scale_max: scale[1],
-    scale_unit: 'm',
+    scale_unit: unit,
     admin_id: 'u2',
     created_at: '2026-01-01T00:00:00Z',
     member_count: 2,
