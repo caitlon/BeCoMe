@@ -54,7 +54,8 @@ async function expectIcon(page: Page, icon: Locator, what: string) {
 }
 
 async function expectMarks(page: Page, strip: Locator) {
-  // On the sign-in form the first field has the focus and its ring, so this one shows the border alone.
+  // A field with the focus shows its ring where the border is read, and on `/verify-email` this one has it.
+  await page.locator('#password').blur();
   await expectBorder(page, page.locator('#password'), 'border of the field');
   await expectBorder(page, strip, 'border of the strip');
   await expectIcon(page, page.locator('div:has(> #password) + span svg'), 'icon in the field');
