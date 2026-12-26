@@ -205,6 +205,23 @@ describe('what the SDK sends', () => {
     expect(event).not.toContain('Novak');
   });
 
+  it('carries no label of an element whose event is reported in place of an error', async () => {
+    // GIVEN
+    const sent = startSdk();
+    document.body.innerHTML = '<img id="photo" alt="Jana Novak" aria-label="Photo of Jana Novak">';
+    const failure = new Event('error');
+    document.querySelector('img')!.dispatchEvent(failure);
+
+    // WHEN
+    Sentry.captureException(failure);
+    await Sentry.flush();
+
+    // THEN
+    const event = sent.find((envelope) => envelope.includes('"type":"Event"'));
+    expect(event).toBeDefined();
+    expect(event).not.toContain('Novak');
+  });
+
   it('points at an earlier report without its text', async () => {
     // GIVEN
     let earlier = '';

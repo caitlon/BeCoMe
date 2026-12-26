@@ -919,9 +919,10 @@ The breadcrumbs of the browser's events leave out what people wrote (`scrubBread
 `reportingOptions` in the same file). For a click or a key press Sentry gets the tag, `id`,
 `class` and `type` of the element, and every other attribute the SDK quotes, such as
 `aria-label` or `title`, arrives as `[redacted]`. From the console it gets the text of the
-app's own log lines with the fields `status` and `requestId`, and the class of a logged error.
-An earlier report is named by its id. Addresses stay without their tokens: the app puts
-no text of a person into them. The message of the error itself is sent as it is.
+app's own log lines with the fields `status` and `requestId`, and the class of an error that
+is logged on its own. An earlier report is named by its id. Addresses stay without their
+tokens: the app puts no text of a person into them. The message of the error itself is sent as
+it is, and an object thrown in place of an error goes without its copy (`scrubEvent`).
 
 Retention depends on the provider, not on this code. Better Stack keeps log records for 3
 days, a setting on each of the two backend sources. The backend also writes those records to
