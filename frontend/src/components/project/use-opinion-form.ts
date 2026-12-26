@@ -19,6 +19,19 @@ export type EstimateField = (typeof ESTIMATE_FIELDS)[number];
  */
 type EstimateInputs = Map<EstimateField, HTMLInputElement | null>;
 
+type Estimate = Partial<Record<EstimateField, number>>;
+
+/** The number a field holds, or the key of the text that says why it holds none. */
+const readNumber = (typed: string, input: HTMLInputElement | null | undefined) => {
+  const value = Number(typed);
+  if (input?.validity?.badInput || !Number.isFinite(value)) return "detail.notANumber";
+  return typed ? value : "create.validation.numberRequired";
+};
+
+/** False while one of the two holds no number. */
+const isAbove = (value: number | undefined, other: number | undefined) =>
+  value !== undefined && other !== undefined && value > other;
+
 const buildOpinionSchema = (
   t: Translate,
   scaleMin: number,
@@ -42,16 +55,11 @@ const buildOpinionSchema = (
       const fault = (path: EstimateField, message: string) =>
         ctx.addIssue({ code: "custom", path: [path], message });
 
-      const numbers: Partial<Record<EstimateField, number>> = {};
+      const numbers: Estimate = {};
       for (const name of ESTIMATE_FIELDS) {
-        const value = Number(data[name]);
-        if (inputs.get(name)?.validity?.badInput || !Number.isFinite(value)) {
-          fault(name, t("detail.notANumber"));
-        } else if (!data[name]) {
-          fault(name, t("create.validation.numberRequired"));
-        } else {
-          numbers[name] = value;
-        }
+        const value = readNumber(data[name], inputs.get(name));
+        if (typeof value === "number") numbers[name] = value;
+        else fault(name, t(value));
       }
 
       const { lower, peak, upper } = numbers;
@@ -59,8 +67,8 @@ const buildOpinionSchema = (
       // Nothing is said of the order against a peak off the scale: no bound could be put right.
       if (peak !== undefined && !isOffScale(peak)) {
         // Without the peak's number: a text that changes with it would be read out at every digit.
-        if (lower !== undefined && lower > peak) fault("lower", t("detail.lowerAbovePeak"));
-        if (upper !== undefined && upper < peak) fault("upper", t("detail.upperBelowPeak"));
+        if (isAbove(lower, peak)) fault("lower", t("detail.lowerAbovePeak"));
+        if (isAbove(peak, upper)) fault("upper", t("detail.upperBelowPeak"));
       }
       // After the order: a field shows the first of its faults.
       const offScale = t("toast.scaleRange", { min: scaleMin, max: scaleMax });
