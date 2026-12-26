@@ -189,6 +189,19 @@ describe('ServiceUnavailable', () => {
     expect(button).toHaveFocus();
   });
 
+  it('gives way to a newer check that succeeds while the retry is still out', async () => {
+    const user = userEvent.setup();
+    await openPanel();
+    holdNextCheck();
+    await user.keyboard('{Enter}');
+    vi.mocked(api.getCurrentUser).mockResolvedValueOnce(createUser());
+    const reportExpiry = vi.mocked(api.setOnSessionExpired).mock.lastCall?.[0];
+
+    await act(async () => reportExpiry?.());
+
+    await waitFor(() => expect(mainOf('The page')).toHaveFocus());
+  });
+
   it('hands the focus on through the placeholder of a page that is still loading', async () => {
     const user = userEvent.setup();
     const chunk = deferred<{ default: typeof Page }>();
