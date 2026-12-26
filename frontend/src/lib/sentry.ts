@@ -1,4 +1,11 @@
-import { breadcrumbsIntegration, captureException, init, type Breadcrumb, type BrowserOptions, type ErrorEvent } from "@sentry/react";
+import {
+  breadcrumbsIntegration,
+  captureException,
+  init,
+  type Breadcrumb,
+  type BrowserOptions,
+  type ErrorEvent,
+} from "@sentry/react";
 
 /**
  * Query parameters that carry a credential and must never reach the error tracker.
@@ -59,22 +66,30 @@ export function scrubEvent(event: ErrorEvent): ErrorEvent {
  */
 const QUOTED_ATTRIBUTES = new Set(["id", "class", "type"]);
 
+/** A line of `logger.ts`, whose text is written in the code. */
+const APP_LOG_LINE = /^\[(DEBUG|INFO|WARN|ERROR)\] /;
+
 /** What a console breadcrumb keeps of the values logged beside its text. */
 const KEPT_LOG_FIELDS = ["status", "requestId"];
 
+function describeLogged(logged: unknown): string {
+  if (logged instanceof Error) return logged.name;
+  return typeof logged === "string" && APP_LOG_LINE.test(logged) ? logged : REDACTED;
+}
+
 /**
- * Keep the text of a log line and drop the values logged with it, but for the ones that name nobody.
+ * Keep the text of the app's own log lines and the class of a logged error.
  *
- * The text is the first argument, written in the code. The rest can be anything, an answer of the
- * server or an error with a person's text in it.
+ * The rest can be anything: a line of another library, an answer of the server, an error whose
+ * message quotes what a person wrote.
  */
 function scrubConsoleBreadcrumb(breadcrumb: Breadcrumb): Breadcrumb {
-  const [text, context]: unknown[] = breadcrumb.data?.arguments ?? [];
-  const logged = Object.entries(context ?? {}).filter(([key]) => KEPT_LOG_FIELDS.includes(key));
+  const [logged, context]: unknown[] = breadcrumb.data?.arguments ?? [];
+  const kept = Object.entries(context ?? {}).filter(([key]) => KEPT_LOG_FIELDS.includes(key));
   return {
     ...breadcrumb,
-    message: typeof text === "string" ? text : REDACTED,
-    data: { logger: "console", ...Object.fromEntries(logged) },
+    message: describeLogged(logged),
+    data: { logger: "console", ...Object.fromEntries(kept) },
   };
 }
 
@@ -86,6 +101,8 @@ function scrubConsoleBreadcrumb(breadcrumb: Breadcrumb): Breadcrumb {
  */
 export function scrubBreadcrumb(breadcrumb: Breadcrumb): Breadcrumb {
   if (breadcrumb.category === "console") return scrubConsoleBreadcrumb(breadcrumb);
+  // An earlier report: its `event_id` leads to it, so its text is not repeated here.
+  if (breadcrumb.category?.startsWith("sentry.")) return { ...breadcrumb, message: undefined };
 
   const data = breadcrumb.data;
   if (!data) return breadcrumb;
@@ -107,7 +124,7 @@ export function scrubBreadcrumb(breadcrumb: Breadcrumb): Breadcrumb {
  */
 export const reportingOptions = {
   dataCollection: { userInfo: false },
-  // Takes the place of the default one of the same name.
+  // The SDK puts it in place of its own integration of the same name.
   integrations: [
     breadcrumbsIntegration({
       dom: { maskAttribute: (name, value) => (QUOTED_ATTRIBUTES.has(name) ? value : REDACTED) },

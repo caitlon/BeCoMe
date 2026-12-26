@@ -915,11 +915,13 @@ below). The browser SDK runs with `userInfo` off (`reportingOptions` in
 Sentry would still look up the city of that address, so the browser's events carry an empty
 `user.geo`, which stops the lookup.
 
-The breadcrumbs of the browser's events hold no text about a person. For a click or a key press
+The breadcrumbs of the browser's events leave out what people wrote. For a click or a key press
 Sentry gets the tag, `id`, `class` and `type` of the element, and every other attribute the SDK
-quotes, such as `aria-label` or `title`, arrives as `[redacted]`. Of a console line it gets the
-first argument, when that is a text, and the fields `status` and `requestId`. The addresses in
-the breadcrumbs hold ids and lose their tokens (`scrubBreadcrumb` in the same file).
+quotes, such as `aria-label` or `title`, arrives as `[redacted]`. From the console it gets the
+text of the app's own log lines with the fields `status` and `requestId`, and the class of a
+logged error. An earlier report is named by its id. Addresses stay without their tokens: the app
+puts only ids into them. The message of the error itself is sent as it is
+(`scrubBreadcrumb` in the same file).
 
 Retention depends on the provider, not on this code. Better Stack keeps log records for 3
 days, a setting on each of the two backend sources. The backend also writes those records to

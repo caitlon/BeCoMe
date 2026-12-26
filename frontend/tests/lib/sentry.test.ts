@@ -1,7 +1,7 @@
 import { afterEach, describe, it, expect, vi } from 'vitest';
 import * as Sentry from '@sentry/react';
 import type { Breadcrumb, ErrorEvent } from '@sentry/react';
-import { reportingOptions, scrubBreadcrumb, scrubEvent, scrubUrl } from '@/lib/sentry';
+import { reportingOptions, scrubBreadcrumb, scrubEvent, scrubUrl, startSentry } from '@/lib/sentry';
 
 const RESET_TOKEN = 'live-single-use-reset-token';
 
@@ -102,6 +102,7 @@ describe('what the SDK sends', () => {
     await Sentry.close();
     Sentry.getIsolationScope().clearBreadcrumbs();
     document.body.replaceChildren();
+    vi.unstubAllEnvs();
     vi.restoreAllMocks();
   });
 
@@ -191,13 +192,44 @@ describe('what the SDK sends', () => {
     expect(event).not.toContain('Novak');
   });
 
-  it('carries nothing of a log line that begins with no text', async () => {
+  it.each([
+    ['an error', new TypeError('Jana Novak'), 'TypeError'],
+    ['a line of another library', 'Project of Jana Novak', '[redacted]'],
+    ['an object', { owner: 'Jana Novak' }, '[redacted]'],
+  ])('carries no text of %s in the console', async (_case, logged, message) => {
     // GIVEN / WHEN
-    const { event, crumb } = await sendAfter(() => console.debug(new Error('Jana Novak')));
+    const { event, crumb } = await sendAfter(() => console.debug(logged));
 
     // THEN
-    expect(crumb).toMatchObject({ category: 'console', message: '[redacted]' });
+    expect(crumb).toMatchObject({ category: 'console', message });
     expect(event).not.toContain('Novak');
+  });
+
+  it('points at an earlier report without its text', async () => {
+    // GIVEN
+    let earlier = '';
+
+    // WHEN
+    const { event, crumb } = await sendAfter(() => {
+      earlier = Sentry.captureException(new Error('Jana Novak'));
+    });
+
+    // THEN
+    expect(crumb).toMatchObject({ category: 'sentry.event', event_id: earlier });
+    expect(event).not.toContain('Novak');
+  });
+
+  it('starts in the app with the same options', () => {
+    // GIVEN
+    vi.stubEnv('VITE_SENTRY_DSN', 'https://public@sentry.invalid/1');
+
+    // WHEN
+    startSentry();
+
+    // THEN
+    const { integrations, ...options } = reportingOptions;
+    expect(Sentry.getClient()?.getOptions()).toMatchObject(options);
+    expect(Sentry.getClient()?.getIntegrationByName('Breadcrumbs')).toBe(integrations[0]);
   });
 
   // scrubEvent leaves the Referer header alone: the SDK filters it before the event gets there.
