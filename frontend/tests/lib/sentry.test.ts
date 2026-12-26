@@ -188,7 +188,7 @@ describe('what the SDK sends', () => {
 
     // THEN
     expect(crumb).toMatchObject({ category: 'console', message: '[ERROR] API error' });
-    expect(crumb.data).toEqual({ logger: 'console', status: 409, requestId: 'r-1' });
+    expect(crumb.data).toEqual({ status: 409, requestId: 'r-1' });
     expect(event).not.toContain('Novak');
   });
 
@@ -198,7 +198,7 @@ describe('what the SDK sends', () => {
     ['an object', { owner: 'Jana Novak' }, '[redacted]'],
   ])('carries no text of %s in the console', async (_case, logged, message) => {
     // GIVEN / WHEN
-    const { event, crumb } = await sendAfter(() => console.debug(logged));
+    const { event, crumb } = await sendAfter(() => console.debug(logged, { status: 'Jana Novak' }));
 
     // THEN
     expect(crumb).toMatchObject({ category: 'console', message });

@@ -69,28 +69,24 @@ const QUOTED_ATTRIBUTES = new Set(["id", "class", "type"]);
 /** A line of `logger.ts`, whose text is written in the code. */
 const APP_LOG_LINE = /^\[(DEBUG|INFO|WARN|ERROR)\] /;
 
-/** What a console breadcrumb keeps of the values logged beside its text. */
+/** What a breadcrumb keeps of the values logged beside such a line. */
 const KEPT_LOG_FIELDS = ["status", "requestId"];
 
-function describeLogged(logged: unknown): string {
-  if (logged instanceof Error) return logged.name;
-  return typeof logged === "string" && APP_LOG_LINE.test(logged) ? logged : REDACTED;
-}
-
 /**
- * Keep the text of the app's own log lines and the class of a logged error.
+ * Keep the app's own log lines and the class of a logged error.
  *
  * The rest can be anything: a line of another library, an answer of the server, an error whose
  * message quotes what a person wrote.
  */
 function scrubConsoleBreadcrumb(breadcrumb: Breadcrumb): Breadcrumb {
   const [logged, context]: unknown[] = breadcrumb.data?.arguments ?? [];
+  if (typeof logged !== "string" || !APP_LOG_LINE.test(logged)) {
+    const message = logged instanceof Error ? logged.name : REDACTED;
+    return { ...breadcrumb, message, data: undefined };
+  }
+
   const kept = Object.entries(context ?? {}).filter(([key]) => KEPT_LOG_FIELDS.includes(key));
-  return {
-    ...breadcrumb,
-    message: describeLogged(logged),
-    data: { logger: "console", ...Object.fromEntries(kept) },
-  };
+  return { ...breadcrumb, message: logged, data: Object.fromEntries(kept) };
 }
 
 /**
