@@ -1,8 +1,39 @@
 import { act, render, screen, waitFor } from '@tests/utils'
 import { deferred } from '@tests/support/deferred'
 import userEvent from '@testing-library/user-event'
+import { useState } from 'react'
 import { describe, it, expect, vi } from 'vitest'
 import { DeleteConfirmModal } from '@/components/modals/DeleteConfirmModal'
+
+/** A page with the button that asks, and a neighbour to take the focus afterwards. */
+function AskingPage({
+  onConfirm,
+  focusAfter,
+}: Readonly<{
+  onConfirm: (close: () => void) => Promise<void>
+  focusAfter: () => HTMLElement | null
+}>) {
+  const [open, setOpen] = useState(false)
+  return (
+    <>
+      <button type="button" onClick={() => setOpen(true)}>
+        Ask
+      </button>
+      <button type="button">Neighbour</button>
+      <DeleteConfirmModal
+        open={open}
+        onOpenChange={setOpen}
+        title="Remove?"
+        description="It goes."
+        confirmText="Remove"
+        onConfirm={() => onConfirm(() => setOpen(false))}
+        focusAfter={focusAfter}
+      />
+    </>
+  )
+}
+
+const neighbour = () => screen.queryByRole('button', { name: 'Neighbour', hidden: true })
 
 describe('DeleteConfirmModal', () => {
   const defaultProps = {
@@ -147,5 +178,39 @@ describe('DeleteConfirmModal', () => {
     await waitFor(() => {
       expect(screen.queryByText('Deleting...')).not.toBeInTheDocument()
     })
+  })
+
+  it('gives the focus to what focusAfter named before the request, once it has succeeded', async () => {
+    const user = userEvent.setup()
+    const focusAfter = vi.fn(neighbour)
+    const onConfirm = vi.fn(async (close: () => void) => close())
+    render(<AskingPage onConfirm={onConfirm} focusAfter={focusAfter} />)
+
+    screen.getByRole('button', { name: 'Ask' }).focus()
+    await user.keyboard('{Enter}')
+    expect(focusAfter).not.toHaveBeenCalled()
+    screen.getByRole('button', { name: 'Remove' }).focus()
+    await user.keyboard('{Enter}')
+
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Neighbour' })).toHaveFocus())
+    expect(focusAfter.mock.invocationCallOrder[0]).toBeLessThan(onConfirm.mock.invocationCallOrder[0])
+  })
+
+  it('goes back to the opener when the person closes the question after a failed try', async () => {
+    const user = userEvent.setup()
+    // A failed request: the page reports it, resolves and leaves the question open.
+    const onConfirm = vi.fn().mockResolvedValue(undefined)
+    render(<AskingPage onConfirm={onConfirm} focusAfter={neighbour} />)
+    const opener = screen.getByRole('button', { name: 'Ask' })
+
+    opener.focus()
+    await user.keyboard('{Enter}')
+    screen.getByRole('button', { name: 'Remove' }).focus()
+    await user.keyboard('{Enter}')
+    screen.getByRole('button', { name: /cancel/i }).focus()
+    await user.keyboard('{Enter}')
+
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument())
+    await waitFor(() => expect(opener).toHaveFocus())
   })
 })

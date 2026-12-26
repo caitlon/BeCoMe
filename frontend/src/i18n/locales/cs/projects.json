@@ -189,6 +189,12 @@
     "confirm": "Opustit projekt",
     "leaving": "Opouštění..."
   },
+  "removeMember": {
+    "title": "Odebrat z projektu?",
+    "description": "Uživatel {{name}} ztratí přístup k projektu. Pokud zadal svůj názor, bude odstraněn a výsledek se přepočítá bez něj.",
+    "confirm": "Odebrat člena",
+    "removing": "Odebírání..."
+  },
   "transferOwnership": {
     "title": "Předat vlastnictví?",
     "description": "{{name}} se stane správcem projektu a vy se stanete expertem. Projekt už nebudete moci spravovat.",

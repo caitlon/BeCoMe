@@ -10,7 +10,7 @@ afterAll(() => {
   vi.unstubAllEnvs();
 });
 import { onlineManager, QueryClient } from '@tanstack/react-query';
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { render, framerMotionMock } from '@tests/utils';
 import ProjectDetail from '@/pages/ProjectDetail';
@@ -22,6 +22,7 @@ import { STORAGE_PREFIX } from '@/components/assistant/history-storage';
 import { listenForProjectsLeft } from '@/components/assistant/project-left-broadcast';
 import { FakeBroadcastChannel } from '@tests/support/fake-broadcast-channel';
 import { reconnect } from '@tests/support/reconnect';
+import { deferred } from '@tests/support/deferred';
 import { AssistantUIProvider, useAssistantUI } from '@/contexts/AssistantUIContext';
 import {
   createProject,
@@ -1103,52 +1104,89 @@ describe('ProjectDetail - Leave Project', () => {
 });
 
 describe('ProjectDetail - Remove Member', () => {
+  const john = createMember({ user_id: 'user-1', first_name: 'John', last_name: 'Doe', role: 'admin' });
+  const jane = createMember({ user_id: 'user-2', first_name: 'Jane', last_name: 'Smith', role: 'expert' });
+  const max = createMember({ user_id: 'user-3', first_name: 'Max', last_name: 'Weber', role: 'expert' });
+
   beforeEach(() => {
     vi.clearAllMocks();
     defaultSetup();
-  });
-
-  it('removes member successfully', async () => {
-    const user = userEvent.setup();
-    const members = [
-      createMember({ user_id: 'user-1', first_name: 'John', last_name: 'Doe', role: 'admin' }),
-      createMember({ user_id: 'user-2', first_name: 'Jane', last_name: 'Smith', role: 'expert' }),
-    ];
-    mockApi.getMembers.mockResolvedValue(members);
+    mockApi.getMembers.mockResolvedValue([john, jane, max]);
     mockApi.removeMember.mockResolvedValue(undefined);
-
-    render(<ProjectDetail />);
-
-    await waitFor(() => {
-      expect(screen.getAllByText('Jane Smith').length).toBeGreaterThan(0);
-    });
-
-    const removeButtons = screen.getAllByRole('button', { name: /remove jane smith from team/i });
-    await user.click(removeButtons[0]);
-
-    await waitFor(() => {
-      expect(mockApi.removeMember).toHaveBeenCalledWith('project-1', 'user-2');
-      expect(mockToast).toHaveBeenCalledWith({ title: 'Member removed' });
-    });
   });
 
-  it('shows error toast when remove member fails', async () => {
-    const user = userEvent.setup();
-    const members = [
-      createMember({ user_id: 'user-1', first_name: 'John', last_name: 'Doe', role: 'admin' }),
-      createMember({ user_id: 'user-2', first_name: 'Jane', last_name: 'Smith', role: 'expert' }),
-    ];
-    mockApi.getMembers.mockResolvedValue(members);
-    mockApi.removeMember.mockRejectedValue(new Error('Remove failed'));
+  const press = async (user: ReturnType<typeof userEvent.setup>, button: HTMLElement) => {
+    button.focus();
+    await user.keyboard('{Enter}');
+  };
 
+  const askToRemove = async (user: ReturnType<typeof userEvent.setup>, name: string) => {
     render(<ProjectDetail />);
+    const opener = await screen.findByRole('button', { name: `Remove ${name} from team` });
+    await press(user, opener);
+    return { opener, question: await screen.findByRole('alertdialog') };
+  };
 
-    await waitFor(() => {
-      expect(screen.getAllByText('Jane Smith').length).toBeGreaterThan(0);
-    });
+  it('asks before removing anything', async () => {
+    const user = userEvent.setup();
 
-    const removeButtons = screen.getAllByRole('button', { name: /remove jane smith from team/i });
-    await user.click(removeButtons[0]);
+    const { question } = await askToRemove(user, 'Jane Smith');
+
+    expect(question).toHaveAccessibleName('Remove from the project?');
+    expect(question).toHaveAccessibleDescription(
+      'Jane Smith will lose access to the project. If they submitted an opinion, it will be removed and the result recalculated without it.',
+    );
+    expect(mockApi.removeMember).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['Escape', (user: ReturnType<typeof userEvent.setup>) => user.keyboard('{Escape}')],
+    [
+      'Cancel',
+      (user: ReturnType<typeof userEvent.setup>) =>
+        press(user, screen.getByRole('button', { name: /cancel/i })),
+    ],
+  ])('removes nothing on %s and gives the focus back to the button', async (_case, close) => {
+    const user = userEvent.setup();
+    const { opener } = await askToRemove(user, 'Jane Smith');
+
+    await close(user);
+
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
+    await waitFor(() => expect(opener).toHaveFocus());
+    expect(mockApi.removeMember).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['the next row', 'Jane Smith', jane, [john, max], 'View profile of Max Weber'],
+    ['the row before when the last one goes', 'Max Weber', max, [john, jane], 'View profile of Jane Smith'],
+  ])('moves the focus to %s once confirmed', async (_case, name, removed, left, expected) => {
+    const user = userEvent.setup();
+    await askToRemove(user, name);
+    const refetch = deferred<unknown[]>();
+    mockApi.getMembers.mockReturnValue(refetch.promise);
+
+    await press(user, screen.getByRole('button', { name: 'Remove member' }));
+
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
+    const target = screen.getByRole('button', { name: expected });
+    await waitFor(() => expect(target).toHaveFocus());
+    // The row is still there: the list without it arrives only now.
+    await act(async () => refetch.resolve(left));
+    await waitFor(() =>
+      expect(screen.queryByRole('button', { name: `View profile of ${name}` })).not.toBeInTheDocument(),
+    );
+    expect(target).toHaveFocus();
+    expect(mockApi.removeMember).toHaveBeenCalledExactlyOnceWith('project-1', removed.user_id);
+    expect(mockToast).toHaveBeenCalledWith({ title: 'Member removed' });
+  });
+
+  it('keeps the question open and says why when the removal is refused', async () => {
+    const user = userEvent.setup();
+    mockApi.removeMember.mockRejectedValue(new Error('Remove failed'));
+    await askToRemove(user, 'Jane Smith');
+
+    await press(user, screen.getByRole('button', { name: 'Remove member' }));
 
     await waitFor(() => {
       expect(mockToast).toHaveBeenCalledWith(
@@ -1159,6 +1197,7 @@ describe('ProjectDetail - Remove Member', () => {
         }),
       );
     });
+    expect(screen.getByRole('alertdialog')).toHaveAccessibleName('Remove from the project?');
   });
 });
 

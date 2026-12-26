@@ -1,4 +1,4 @@
-import { useId } from "react";
+import { useId, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { AlertTriangle } from "lucide-react";
 import {
@@ -22,6 +22,8 @@ interface DeleteConfirmModalProps {
   readonly onConfirm: () => Promise<void>;
   readonly confirmText?: string;
   readonly loadingText?: string;
+  /** Gets the focus after success. Asked on confirm: the opener may leave with what was destroyed. */
+  readonly focusAfter?: () => HTMLElement | null;
 }
 
 export function DeleteConfirmModal({
@@ -33,18 +35,30 @@ export function DeleteConfirmModal({
   onConfirm,
   confirmText,
   loadingText,
+  focusAfter,
 }: DeleteConfirmModalProps) {
   const { t } = useTranslation("common");
   const descriptionId = useId();
   const consequencesId = useId();
+  const focusTarget = useRef<HTMLElement | null>(null);
   // Not onConfirm itself: the button would hand it the click event.
-  const { isLoading, run: handleConfirm } = useSubmitOnce(() => onConfirm());
+  const { isLoading, run: handleConfirm } = useSubmitOnce(() => {
+    focusTarget.current = focusAfter?.() ?? null;
+    return onConfirm();
+  });
+
+  // The person closing the question, not the page closing it after a success.
+  const handleOpenChange = (next: boolean) => {
+    if (!next) focusTarget.current = null;
+    onOpenChange(next);
+  };
 
   return (
-    <AlertDialog open={open} onOpenChange={isLoading ? undefined : onOpenChange}>
+    <AlertDialog open={open} onOpenChange={isLoading ? undefined : handleOpenChange}>
       <AlertDialogContent
         closeDisabled={isLoading}
         className="sm:max-w-md"
+        onCloseAutoFocus={() => focusTarget.current?.focus()}
         // Both named: on its own Radix puts its description after the ids it is given.
         aria-describedby={`${descriptionId} ${consequencesId}`}
       >
