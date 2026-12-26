@@ -162,6 +162,11 @@ test.describe('the keys and the headings of the tour', () => {
 
     await expect(page.getByText(LANGUAGES[1].counter(2))).toBeVisible();
     await expect(spoken(page)).toBeEmpty();
+
+    await page.getByRole('button', { name: /English/ }).click();
+
+    await expect(page.getByText(counter(2))).toBeVisible();
+    await expect(spoken(page)).toBeEmpty();
   });
 
   test('says each new step once and never holds two headings of the first level', async ({ page }) => {

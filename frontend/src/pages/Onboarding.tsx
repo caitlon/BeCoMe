@@ -94,12 +94,17 @@ const Onboarding = () => {
   const isLastStep = currentStep === totalSteps - 1;
   const progressText = t("progress", { current: currentStep + 1, total: totalSteps });
 
-  const [announcement, setAnnouncement] = useState({ text: "", language: "" });
+  const [announcement, setAnnouncement] = useState("");
+  const [spokenLanguage, setSpokenLanguage] = useState(i18n.language);
+  if (spokenLanguage !== i18n.language) {
+    setSpokenLanguage(i18n.language);
+    setAnnouncement("");
+  }
   // The page keeps its scroll from the step before, and the new step is read out by its own heading.
   const showNewStep = (block: Element) => {
     globalThis.scrollTo(0, 0);
     const title = block.querySelector("h2, h1:not(.sr-only)")?.textContent;
-    if (title) setAnnouncement({ text: `${progressText}: ${title}`, language: i18n.language });
+    if (title) setAnnouncement(`${progressText}: ${title}`);
   };
 
   const goToNext = useCallback(() => {
@@ -248,7 +253,7 @@ const Onboarding = () => {
         <div className="container mx-auto px-6 h-full">
           {/* Stays through every step: a region that comes with its text is not read out. */}
           <output aria-live="polite" aria-atomic="true" className="sr-only">
-            {announcement.language === i18n.language && announcement.text}
+            {announcement}
           </output>
           <AnimatePresence mode="wait" custom={direction}>
             <motion.div
