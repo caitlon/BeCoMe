@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { screen } from '@testing-library/react';
+import { act, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { render, framerMotionMock } from '@tests/utils';
 import Onboarding from '@/pages/Onboarding';
@@ -33,11 +33,16 @@ describe('Onboarding', () => {
     expect(screen.getByText('Welcome to BeCoMe')).toBeInTheDocument();
   });
 
-  it('Previous button is disabled on step 1', () => {
+  it('Previous button ignores a press on step 1', async () => {
+    const user = userEvent.setup();
     render(<Onboarding />, { initialEntries: ['/onboarding'] });
-
     const prevButton = screen.getByRole('button', { name: /previous/i });
-    expect(prevButton).toBeDisabled();
+    expect(prevButton).toHaveAttribute('aria-disabled', 'true');
+
+    act(() => prevButton.focus());
+    await user.keyboard('{Enter}');
+
+    expect(screen.getByText('Welcome to BeCoMe')).toBeInTheDocument();
   });
 
   it('Next button advances to step 2', async () => {
@@ -61,6 +66,32 @@ describe('Onboarding', () => {
     // Go back
     await user.click(screen.getByRole('button', { name: /previous/i }));
     expect(screen.getByText('Welcome to BeCoMe')).toBeInTheDocument();
+  });
+
+  // A browser drops the focus of a button that turns disabled, happy-dom does not.
+  it('Previous button keeps the focus when it leads to step 1', async () => {
+    const user = userEvent.setup();
+    render(<Onboarding />, { initialEntries: ['/onboarding'] });
+    await user.click(screen.getByRole('button', { name: /get started/i }));
+    const prevButton = screen.getByRole('button', { name: /previous/i });
+    expect(prevButton).not.toHaveAttribute('aria-disabled');
+
+    act(() => prevButton.focus());
+    await user.keyboard('{Enter}');
+
+    expect(screen.getByText('Welcome to BeCoMe')).toBeInTheDocument();
+    expect(prevButton).toHaveFocus();
+    expect(prevButton).toBeEnabled();
+  });
+
+  it('the last step keeps the focus on the button that led to it', async () => {
+    const user = userEvent.setup();
+    render(<Onboarding />, { initialEntries: ['/onboarding'] });
+    act(() => screen.getByRole('button', { name: /get started/i }).focus());
+
+    await user.keyboard('{Enter}{Enter}{Enter}{Enter}{Enter}');
+
+    expect(screen.getByRole('button', { name: 'Go to Projects' })).toHaveFocus();
   });
 
   it('clicking step dot navigates to that step', async () => {

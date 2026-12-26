@@ -72,7 +72,6 @@ const Onboarding = () => {
   }, [currentStep, totalSteps, steps]);
 
   const goToPrevious = useCallback(() => {
-    /* v8 ignore next */
     if (currentStep > 0) {
       setDirection(-1);
       setCurrentId(steps[currentStep - 1].id);
@@ -152,8 +151,9 @@ const Onboarding = () => {
               <Button
                 variant="outline"
                 onClick={goToPrevious}
-                disabled={isFirstStep}
-                className="gap-2"
+                // Not disabled: that would drop the focus of the press that leads to the first step.
+                aria-disabled={isFirstStep || undefined}
+                className="gap-2 aria-disabled:pointer-events-none aria-disabled:opacity-50"
               >
                 <ChevronLeft className="icon-sm" />
                 {t("buttons.previous")}
