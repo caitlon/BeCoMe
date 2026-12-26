@@ -1,12 +1,14 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { act, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { render } from '@tests/utils';
+import { listenToTheFocus } from '@tests/support/focus';
 import { mockTurnstileReset } from '@tests/support/turnstile-field';
 import i18n from '@/i18n';
 import ForgotPassword from '@/pages/ForgotPassword';
 import {
   ForbiddenError,
+  HttpError,
   NetworkError,
   RateLimitError,
   ServerError,
@@ -70,13 +72,42 @@ describe('ForgotPassword', () => {
   it('asks for the email when the form is submitted with it empty', async () => {
     const user = userEvent.setup();
     render(<ForgotPassword />);
+    const heard = listenToTheFocus();
 
     await user.click(getSubmitButton());
 
     expect(await screen.findByText('Email is required')).toBeInTheDocument();
+    expect(
+      screen.getByText("This form can't be sent yet. Check the field marked above.")
+    ).toBeInTheDocument();
+    expect(getEmailInput()).toHaveFocus();
+    expect(heard[heard.length - 1]).toBe('Email is required');
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     expect(screen.queryByText(/invalid.*email/i)).not.toBeInTheDocument();
     expect(getEmailInput()).toHaveAttribute('aria-invalid', 'true');
     expect(mockForgotPassword).not.toHaveBeenCalled();
+  });
+
+  it('marks the address as required, with no star to explain', () => {
+    render(<ForgotPassword />);
+
+    expect(getEmailInput()).toHaveAttribute('required');
+    expect(screen.queryByText(/fields marked/i)).not.toBeInTheDocument();
+  });
+
+  // Submitted through the form, not the button: the button ignores clicks while it is loading.
+  it('sends one request when the form is submitted twice in a row', async () => {
+    const user = userEvent.setup();
+    mockForgotPassword.mockImplementation(() => new Promise(() => {}));
+    render(<ForgotPassword />);
+    await user.type(getEmailInput(), 'user@example.com');
+
+    const form = getSubmitButton().closest('form')!;
+    fireEvent.submit(form);
+    fireEvent.submit(form);
+
+    await waitFor(() => expect(mockForgotPassword).toHaveBeenCalled());
+    expect(mockForgotPassword).toHaveBeenCalledOnce();
   });
 
   it('shows a validation error for an invalid email', async () => {
@@ -157,7 +188,10 @@ describe('ForgotPassword', () => {
   // the per-IP limiter). A server fault can be specific to a registered address, so
   // a 5xx or a dropped connection must look the same as success.
   it.each([
-    ['a 5xx response', new ServerError('Service Unavailable', 503)],
+    ['a 400', new HttpError('Refused', 400)],
+    ['a 409', new HttpError('Refused', 409)],
+    ['a 422', new HttpError('Refused', 422)],
+    ['a 500', new ServerError()],
     ['a network failure', new NetworkError()],
   ])('still shows the confirmation panel on %s (anti-enumeration)', async (_label, error) => {
     const user = userEvent.setup();
@@ -181,13 +215,11 @@ describe('ForgotPassword', () => {
     await user.type(getEmailInput(), 'user@example.com');
     await user.click(getSubmitButton());
 
-    await waitFor(() => {
-      expect(mockToast).toHaveBeenCalledWith({
-        title: 'Request failed',
-        description: 'Too many attempts. Please try again in 45s.',
-        variant: 'destructive',
-      });
-    });
+    const text = 'Too many attempts. Please try again in 45s.';
+    expect(await screen.findByRole('alert')).toHaveTextContent(text);
+    expect(mockToast).not.toHaveBeenCalled();
+    await user.type(getEmailInput(), 'x');
+    expect(screen.getByRole('alert')).toHaveTextContent(text);
     expect(screen.queryByText(/if that email is registered/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/reset link is on its way/i)).not.toBeInTheDocument();
     expect(getEmailInput()).toBeInTheDocument();
@@ -274,10 +306,7 @@ describe('ForgotPassword', () => {
 
       await user.type(getEmailInput(), 'user@example.com');
       await user.click(screen.getByRole('button', { name: /mint password_reset token/i }));
-
-      const submitButton = getSubmitButton();
-      await waitFor(() => expect(submitButton).not.toBeDisabled());
-      await user.click(submitButton);
+      await user.click(getSubmitButton());
 
       await waitFor(() => {
         expect(mockForgotPassword).toHaveBeenCalledWith(
@@ -309,13 +338,13 @@ describe('ForgotPassword', () => {
 
       await user.type(getEmailInput(), 'user@example.com');
       await user.click(screen.getByRole('button', { name: /mint password_reset token/i }));
-
-      const submitButton = getSubmitButton();
-      await waitFor(() => expect(submitButton).not.toBeDisabled());
-      await user.click(submitButton);
+      await user.click(getSubmitButton());
 
       await waitFor(() => expect(mockForgotPassword).toHaveBeenCalled());
       await waitFor(() => expect(mockTurnstileReset).toHaveBeenCalled());
+      expect(screen.getByRole('alert')).toHaveTextContent(
+        "We couldn't confirm you are human. Please try again."
+      );
 
       // Nothing was sent, so the confirmation panel would be a lie — and it would
       // unmount the widget, leaving the user with no way to earn a fresh challenge.
@@ -334,10 +363,7 @@ describe('ForgotPassword', () => {
 
       await user.type(getEmailInput(), 'user@example.com');
       await user.click(screen.getByRole('button', { name: /mint password_reset token/i }));
-
-      const submitButton = getSubmitButton();
-      await waitFor(() => expect(submitButton).not.toBeDisabled());
-      await user.click(submitButton);
+      await user.click(getSubmitButton());
 
       await waitFor(() => expect(mockForgotPassword).toHaveBeenCalled());
 

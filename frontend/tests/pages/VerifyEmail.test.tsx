@@ -71,6 +71,12 @@ describe('VerifyEmail', () => {
     expect(getSubmitButton()).toBeInTheDocument();
   });
 
+  it('marks the password as required', () => {
+    renderAt();
+
+    expect(getPasswordInput()).toHaveAttribute('required');
+  });
+
   it('does not call api.verifyEmail on mount', async () => {
     renderAt();
 

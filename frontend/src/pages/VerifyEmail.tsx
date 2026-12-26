@@ -141,6 +141,7 @@ const VerifyEmail = () => {
               ? { ...errors.password, message: t("verifyEmail.wrongPassword") }
               : errors.password
           }
+          required
           {...register("password")}
         />
 

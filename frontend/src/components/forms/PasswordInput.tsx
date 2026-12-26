@@ -41,7 +41,9 @@ function PasswordInput({
           <Input
             {...control}
             type={showPassword ? "text" : "password"}
-            aria-required="true"
+            // A native `required` brings the browser's own message unless the form is a `Form`,
+            // so a caller outside one leaves it out and the field is marked through ARIA.
+            aria-required={props.required ? undefined : true}
             className={cn("pr-10", control.className)}
             {...props}
           />

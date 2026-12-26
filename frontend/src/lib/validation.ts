@@ -98,10 +98,10 @@ export const buildEmailSchema = (
 
 /**
  * Hides the empty-field error until the form has been submitted, so leaving an
- * untouched email field does not scold the user. For forms whose submit button
- * is enabled while the form is invalid; Register does not use it. The empty case
- * is recognised by its zod code, not its message, because the message is
- * translated.
+ * untouched email field does not scold the user. Register does not use it: each
+ * of its required fields, the e-mail too, says on being left that it is missing.
+ * The empty case is recognised by its zod code, not its message, because the
+ * message is translated.
  */
 export const visibleEmailError = (
   error: FieldError | undefined,

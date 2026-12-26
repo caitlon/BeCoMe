@@ -1,10 +1,10 @@
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect, type Locator, type Page } from '@playwright/test';
 
 import { TEST_PASSWORD } from './helpers';
 
 /**
- * What the sign-in form and the confirmation of an address say, and when, to a person at the
- * keyboard. Nothing needs the API: a route answers every request.
+ * What the forms of an anonymous visitor say, and when, to a person at the keyboard. Nothing needs
+ * the API: a route answers every request.
  */
 
 const STRIP = /This form can't be sent yet/;
@@ -17,6 +17,10 @@ async function openAnonymous(page: Page, path: string) {
 /** Answers one endpoint with a refusal. */
 const refuse = (page: Page, endpoint: string, status: number, code?: string) =>
   page.route(`**/api/v1/${endpoint}`, (route) => route.fulfill({ status, json: { detail: 'Refused', code } }));
+
+/** Answers one endpoint with success from here on, over whatever answered it before. */
+const accept = (page: Page, endpoint: string, status: number) =>
+  page.route(`**/api/v1/${endpoint}`, (route) => route.fulfill({ status, json: {} }));
 
 /**
  * From here on, keeps the description each control has at the moment the focus reaches it, which is
@@ -34,8 +38,20 @@ async function listenToTheFocus(page: Page) {
   return () => page.evaluate(() => (window as unknown as { heard: string[] }).heard);
 }
 
+/**
+ * Presses Tab until the field has the focus, then types into it. A button may stand between two
+ * fields, and Chromium and Firefox stop on it where WebKit does not.
+ */
+async function tabAndType(page: Page, field: Locator, text: string) {
+  await expect(async () => {
+    await page.keyboard.press('Tab');
+    await expect(field).toBeFocused({ timeout: 50 });
+  }).toPass();
+  await page.keyboard.type(text);
+}
+
 const email = (page: Page) => page.getByRole('textbox', { name: 'Email' });
-const password = (page: Page) => page.getByLabel('Password', { exact: true });
+const password = (page: Page) => page.getByLabel(/^(Password( \*)?|New password)$/);
 const signIn = (page: Page) => page.getByRole('button', { name: 'Sign In' });
 
 async function sendSignIn(page: Page) {
@@ -198,5 +214,109 @@ test.describe('The confirmation of an address', () => {
     );
     await expect(password(page)).toBeFocused();
     await expect(page.getByRole('listitem').filter({ hasText: 'temporarily unavailable' })).toHaveCount(0);
+  });
+});
+
+test.describe('The registration', () => {
+  const create = (page: Page) => page.getByRole('button', { name: 'Create Account' });
+
+  test('names every missing field at once, and keeps a refusal until it is repaired', async ({ page }) => {
+    await openAnonymous(page, '/register');
+    await refuse(page, 'auth/register', 422);
+    await expect(page.getByText('Fields marked * are required.')).toBeVisible();
+    await create(page).focus();
+    const heard = await listenToTheFocus(page);
+
+    await page.keyboard.press('Enter');
+
+    await expect(email(page)).toBeFocused();
+    expect(await heard()).toEqual(['Email is required']);
+    await expect(page.getByText("This form can't be sent yet. Check the 5 fields marked above.")).toBeVisible();
+    await expect(page.getByRole('alert')).toHaveCount(0);
+
+    await page.keyboard.type('ada@example.com');
+    await tabAndType(page, password(page), TEST_PASSWORD);
+    await tabAndType(page, page.getByLabel('Confirm Password'), TEST_PASSWORD);
+    await tabAndType(page, page.getByLabel('First Name'), 'Ada');
+    await tabAndType(page, page.getByLabel('Last Name'), 'Lovelace');
+    await expect(page.getByText(STRIP)).toHaveCount(0);
+    await page.keyboard.press('Enter');
+
+    const failed = page.getByRole('alert');
+    await expect(failed).toHaveText('Failed to create account');
+    await page.keyboard.type('x');
+    await expect(failed).toHaveCount(0);
+
+    await accept(page, 'auth/register', 202);
+    await page.keyboard.press('Enter');
+
+    await expect(page.getByRole('heading', { name: 'Check your inbox', level: 1 })).toBeFocused();
+  });
+});
+
+test.describe('A forgotten password', () => {
+  const send = (page: Page) => page.getByRole('button', { name: 'Send reset link' });
+
+  test('asks for the address, and keeps a limit above the button until the next send', async ({ page }) => {
+    await openAnonymous(page, '/forgot-password');
+    await refuse(page, 'auth/forgot-password', 429);
+    await send(page).focus();
+    const heard = await listenToTheFocus(page);
+
+    await page.keyboard.press('Enter');
+
+    await expect(email(page)).toBeFocused();
+    expect(await heard()).toEqual(['Email is required']);
+    await expect(page.getByText("This form can't be sent yet. Check the field marked above.")).toBeVisible();
+    await expect(page.getByRole('alert')).toHaveCount(0);
+
+    await page.keyboard.type('ada@example.com');
+    await expect(page.getByText(STRIP)).toHaveCount(0);
+    await page.keyboard.press('Enter');
+
+    const limited = 'Too many attempts. Please wait a moment and try again.';
+    await expect(page.getByRole('alert')).toHaveText(limited);
+    await page.keyboard.type('x');
+    await expect(page.getByRole('alert')).toHaveText(limited);
+
+    await accept(page, 'auth/forgot-password', 202);
+    await page.keyboard.press('Enter');
+
+    await expect(page.getByRole('heading', { name: 'Check your inbox', level: 1 })).toBeFocused();
+  });
+});
+
+test.describe('A new password', () => {
+  const reset = (page: Page) => page.getByRole('button', { name: 'Reset password' });
+
+  test('names both fields, and keeps the answer to a bad link while the person types', async ({ page }) => {
+    await openAnonymous(page, '/reset-password?token=e2e-token');
+    await refuse(page, 'auth/reset-password', 400);
+    await reset(page).focus();
+    const heard = await listenToTheFocus(page);
+
+    await page.keyboard.press('Enter');
+
+    await expect(password(page)).toBeFocused();
+    expect(await heard()).toEqual(['At least 12 characters']);
+    await expect(page.getByText("This form can't be sent yet. Check the 2 fields marked above.")).toBeVisible();
+    await expect(page.getByRole('alert')).toHaveCount(0);
+
+    await page.keyboard.type(TEST_PASSWORD);
+    await tabAndType(page, page.getByLabel('Confirm new password'), TEST_PASSWORD);
+    await expect(page.getByText(STRIP)).toHaveCount(0);
+    await page.keyboard.press('Enter');
+
+    const badLink = page.getByRole('alert').filter({ hasText: 'This reset link is invalid or has expired.' });
+    await expect(badLink).toBeVisible();
+    // The confirmation no longer matches, and its own error appears beside the strip.
+    await page.keyboard.type('x');
+    await expect(badLink).toBeVisible();
+    await page.keyboard.press('Backspace');
+
+    await accept(page, 'auth/reset-password', 200);
+    await page.keyboard.press('Enter');
+
+    await expect(page).toHaveURL('/login');
   });
 });

@@ -14,14 +14,17 @@ const MARK = 3;
 /** WCAG 2.5.8: a target is at least 24 by 24 px. */
 const TARGET = 24;
 
-/** The forms that are sent empty, and what their strip then says. */
+/**
+ * The forms that are sent empty, what their strip then says, and the field whose border is measured.
+ */
+const CHECK_ONE = "This form can't be sent yet. Check the field marked above.";
+const checkMany = (fields: number) => `This form can't be sent yet. Check the ${fields} fields marked above.`;
 const FORMS = [
-  { path: '/login', button: 'Sign In', stopped: "This form can't be sent yet. Check the 2 fields marked above." },
-  {
-    path: '/verify-email?token=x',
-    button: 'Confirm email',
-    stopped: "This form can't be sent yet. Check the field marked above.",
-  },
+  { path: '/login', button: 'Sign In', stopped: checkMany(2), marked: 'password' },
+  { path: '/verify-email?token=x', button: 'Confirm email', stopped: CHECK_ONE, marked: 'password' },
+  { path: '/register', button: 'Create Account', stopped: checkMany(5), marked: 'password' },
+  { path: '/forgot-password', button: 'Send reset link', stopped: CHECK_ONE, marked: 'email' },
+  { path: '/reset-password?token=x', button: 'Reset password', stopped: checkMany(2), marked: 'confirmPassword' },
 ];
 
 async function openWithErrors(page: Page, theme: 'light' | 'dark', form = FORMS[0]) {
@@ -55,13 +58,14 @@ async function expectIcon(page: Page, icon: Locator, what: string) {
   expect(await bestPaintedContrast(page, across, { x: left - 3, y: midY }), what).toBeGreaterThanOrEqual(MARK);
 }
 
-async function expectMarks(page: Page, strip: Locator) {
-  // A field with the focus shows its ring where the border is read, and on `/verify-email` this one has it.
-  await page.locator('#password').blur();
-  await expectBorder(page, page.locator('#password'), 'border of the field');
+async function expectMarks(page: Page, strip: Locator, field = FORMS[0].marked) {
+  // A field with the focus shows its ring where the border is read, and on a page with one field
+  // that one has it.
+  await page.locator(`#${field}`).blur();
+  await expectBorder(page, page.locator(`#${field}`), 'border of the field');
   await expectBorder(page, strip, 'border of the strip');
-  await expectIcon(page, page.locator('div:has(> #password) + span svg'), 'icon in the field');
-  await expectIcon(page, page.locator('#password-error svg'), 'icon of the message');
+  await expectIcon(page, page.locator(`div.relative:has(#${field}) > span svg`), 'icon in the field');
+  await expectIcon(page, page.locator(`#${field}-error svg`), 'icon of the message');
   await expectIcon(page, strip.locator('svg'), 'icon of the strip');
 }
 
@@ -115,12 +119,13 @@ for (const theme of ['light', 'dark'] as const) {
           const results = await new AxeBuilder({ page }).withTags(WCAG_TAGS).analyze();
 
           expect(results.violations).toEqual([]);
-          await expectMarks(page, strip);
+          await expectMarks(page, strip, form.marked);
         });
       }
     });
   }
 
+  // The marks are the shared components', so one form answers for them in forced colours.
   for (const system of ['light', 'dark'] as const) {
     test(`Forced colours, ${system} system, ${theme} theme: a form with errors keeps its border and icon`, async ({
       page,
