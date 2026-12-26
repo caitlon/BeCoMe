@@ -101,13 +101,17 @@ const Projects = () => {
     queryClient.invalidateQueries({ queryKey: queryKeys.invitations });
   };
 
+  // The pressed button stays until the list is read again, so a second press can still come.
+  const sentAnswers = useRef(new Set<string>());
+
   const acceptInvitation = useMutation({
     mutationFn: (invitationId: string) => api.acceptInvitation(invitationId),
     onSuccess: () => {
       toast({ title: t("toast.invitationAccepted") });
       invalidateLists();
     },
-    onError: (error) => {
+    onError: (error, invitationId) => {
+      sentAnswers.current.delete(invitationId);
       // A 401 here already triggered the silent-refresh/session-expired flow in
       // the ApiClient; that toast is the single source of truth, so skip this one.
       if (isUnauthorized(error)) return;
@@ -122,20 +126,17 @@ const Projects = () => {
       toast({ title: t("toast.invitationDeclined") });
       invalidateLists();
     },
-    onError: (error) => {
+    onError: (error, invitationId) => {
+      sentAnswers.current.delete(invitationId);
       if (isUnauthorized(error)) return;
       showError(error, t("toast.error"), t("toast.declineFailed"));
       invalidateLists();
     },
   });
 
-  // The pressed button stays until the list is read again, so a second press can still come.
   const answerInvitation = (send: (id: string) => void, invitationId: string) => {
-    const isAnswered = [acceptInvitation, declineInvitation].some(
-      ({ variables, isPending, isSuccess }) =>
-        variables === invitationId && (isPending || isSuccess),
-    );
-    if (isAnswered) return;
+    if (sentAnswers.current.has(invitationId)) return;
+    sentAnswers.current.add(invitationId);
     noteAnswer(invitationId);
     send(invitationId);
   };

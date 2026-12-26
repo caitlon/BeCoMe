@@ -1292,10 +1292,12 @@ describe('Projects - focus after an action', () => {
       const { user, button } = await answer(/accept/i);
 
       await user.keyboard('{Enter}');
+      await press(user, screen.getAllByRole('button', { name: /accept/i })[1]);
+      await press(user, button);
       await press(user, screen.getAllByRole('button', { name: /decline/i })[0]);
 
       expect(button).toBeInTheDocument();
-      expect(mockApi.acceptInvitation).toHaveBeenCalledExactlyOnceWith('inv-1');
+      expect(mockApi.acceptInvitation.mock.calls).toEqual([['inv-1'], ['inv-2']]);
       expect(mockApi.declineInvitation).not.toHaveBeenCalled();
     });
 
