@@ -321,6 +321,17 @@ describe('what the SDK sends', () => {
     ]);
   });
 
+  it('keeps the frames of other sites in an ordinary error', async () => {
+    const failure = new TypeError('a is undefined');
+    failure.stack = 'TypeError: a is undefined\n    at render (https://widget.example/api.js:10:5)';
+    const sent = startSdk();
+
+    Sentry.captureException(failure);
+    await Sentry.flush();
+
+    expect(sentEvent(sent)).toContain('"filename":"https://widget.example/api.js"');
+  });
+
   it('carries no message as a frame when the class is not called an error', async () => {
     const failure = Object.assign(new Error('bad Jana at https://a.example/novak.js:1:2'), { name: 'Violation' });
     failure.stack = `Violation: ${failure.message}\n    at save (${window.location.origin}/assets/page.js:10:5)`;

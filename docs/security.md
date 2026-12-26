@@ -927,8 +927,9 @@ The message of an error is rebuilt from the texts that `frontend/src/lib/error-t
 what the browsers, the libraries and the app itself write, without the value they put beside
 it. A failed `JSON.parse` arrives as `Unexpected token [...] is not valid JSON`, a refused
 request as its status, and a message with no known text as `[redacted]`. The class of the
-error, its causes and its stack stay, without the lines that Chromium copies from the message
-into the stack, and the extra data the SDK puts beside it is dropped (`scrubEvent`).
+error, its causes and its stack stay. Chromium copies the message into the stack, so after a
+message of several lines only the files of this site count as frames. The extra data the SDK
+puts beside an error is dropped (`scrubEvent`).
 
 Retention depends on the provider, not on this code. Better Stack keeps log records for 3
 days, a setting on each of the two backend sources. The backend also writes those records to
