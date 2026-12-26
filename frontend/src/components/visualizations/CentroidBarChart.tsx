@@ -12,7 +12,7 @@ const INSET = 20;
 const PLOT_HEIGHT = 44;
 /** The dot is smaller than the button around it, which a finger can still hit. */
 const TARGET = 24;
-const DETAILS_WIDTH = 270;
+const DETAILS_WIDTH = 330;
 
 interface CentroidBarChartProps {
   readonly opinions: Opinion[];
