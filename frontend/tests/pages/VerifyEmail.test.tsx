@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { fireEvent, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { render } from '@tests/utils';
 import VerifyEmail from '@/pages/VerifyEmail';
@@ -269,6 +269,28 @@ describe('VerifyEmail', () => {
     await user.click(getSubmitButton());
 
     await waitFor(() => expect(screen.queryByText(/too many attempts/i)).not.toBeInTheDocument());
+  });
+
+  it('says the lockout in the other language once the page is switched to it', async () => {
+    const user = userEvent.setup();
+    mockVerifyEmail.mockRejectedValueOnce(new RateLimitError());
+    renderAt();
+    await user.type(getPasswordInput(), 'CorrectHorse123!');
+    await user.click(getSubmitButton());
+    await screen.findByRole('alert');
+
+    try {
+      await act(async () => {
+        await i18n.changeLanguage('cs');
+      });
+
+      expect(screen.getByRole('alert')).toHaveTextContent(i18n.t('auth:verifyEmail.lockedOut'));
+      expect(screen.getByRole('alert')).not.toHaveTextContent(/too many attempts/i);
+    } finally {
+      await act(async () => {
+        await i18n.changeLanguage('en');
+      });
+    }
   });
 
   it('lets a locked-out attempt be retried, which is what the message tells the user to do', async () => {

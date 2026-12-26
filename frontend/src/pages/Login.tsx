@@ -23,6 +23,7 @@ import { useAuth } from "@/contexts/AuthContext";
 import { useSubmitOnce } from "@/hooks/use-submit-once";
 import { useToast } from "@/hooks/use-toast";
 import { useDocumentTitle } from "@/hooks/useDocumentTitle";
+import { describeError } from "@/lib/errorMessages";
 import { ForbiddenError, isTurnstileRefusal } from "@/lib/errors";
 import { buildEmailSchema, visibleEmailError } from "@/lib/validation";
 
@@ -36,7 +37,9 @@ const Login = () => {
   const { t: tCommon } = useTranslation();
   const { login } = useAuth();
   const { toast } = useToast();
-  const refusal = useRefusal();
+  const refusal = useRefusal((error) =>
+    describeError(error, tCommon, t("login.errorMessage"))
+  );
 
   // The page that usually follows a sign-in, fetched while the form is being filled in. A failure is
   // left to the router's lazy page, which asks for the chunk again (lib/lazy-page.ts).
@@ -100,7 +103,7 @@ const Login = () => {
         setNotVerified({ email: data.email, password: data.password });
         return;
       }
-      refusal.refuse(error, t("login.errorMessage"));
+      refusal.refuse(error);
     }
   });
 

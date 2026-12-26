@@ -278,6 +278,32 @@ describe('Login', () => {
     expect(mockToast).not.toHaveBeenCalled();
   });
 
+  it('says the refusal in the other language once the page is switched to it', async () => {
+    const user = userEvent.setup();
+    mockLogin.mockRejectedValueOnce(new ServerError());
+
+    render(<Login />);
+
+    await user.type(getEmailInput(), 'test@example.com');
+    await user.type(getPasswordInput(), 'password123');
+    await user.click(screen.getByRole('button', { name: /sign in/i }));
+    await screen.findByRole('alert');
+
+    try {
+      await act(async () => {
+        await i18n.changeLanguage('cs');
+      });
+
+      expect(screen.getByRole('alert')).toHaveTextContent(
+        'Služba je dočasně nedostupná. Zkuste to prosím za chvíli.'
+      );
+    } finally {
+      await act(async () => {
+        await i18n.changeLanguage('en');
+      });
+    }
+  });
+
   it('has link to registration page', () => {
     render(<Login />);
 
