@@ -198,20 +198,17 @@ export function AssistantPanel({ open, onOpenChange, projectId, userId, mode }: 
       return;
     }
     // Safari passes over the buttons on a plain Tab, so this one may leave the panel from the question
-    // box. On a page in use it may go to a field there, but not to a guard, which nobody can see.
+    // box. On a page in use it may go to a field there, but not to a guard, which nobody can see. Out of
+    // a modal sheet Radix has brought it back to where it was.
     const panel = event.currentTarget;
-    const catchFocus = (focus: FocusEvent) => {
-      const next = focus.type === "focusout" ? focus.relatedTarget : focus.target;
-      if (!(next instanceof Element)) return;
-      if (isPageInUse ? !next.matches("[data-radix-focus-guard]") : panel.contains(next)) return;
-      // Radix would bring the focus of a modal sheet back to where it was.
-      focus.stopPropagation();
-      if (focus.type === "focusin") goOn();
-    };
-    const caught = new AbortController();
-    window.addEventListener("focusout", catchFocus, { capture: true, signal: caught.signal });
-    window.addEventListener("focusin", catchFocus, { capture: true, signal: caught.signal });
-    window.addEventListener("keyup", () => caught.abort(), { once: true });
+    const from = document.activeElement;
+    setTimeout(() => {
+      const now = document.activeElement;
+      const isLost = isPageInUse
+        ? now?.matches("[data-radix-focus-guard]")
+        : now === from || !panel.contains(now);
+      if (isLost) goOn();
+    });
   }
 
   return (
