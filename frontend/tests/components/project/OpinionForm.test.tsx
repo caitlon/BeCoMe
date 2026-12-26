@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { screen, waitFor } from '@testing-library/react';
+import { fireEvent, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { render } from '@tests/utils';
 import { OpinionForm, useOpinionForm, OpinionFormOutput } from '@/components/project';
@@ -112,7 +112,7 @@ describe('OpinionForm - Save/Update Button', () => {
     );
     for (const name of [/lower/i, /peak/i, /upper/i]) {
       expect(screen.getByLabelText(name)).toHaveAttribute('aria-invalid', 'true');
-      expect(screen.getByLabelText(name)).toHaveAccessibleDescription('Fill in all estimate fields');
+      expect(screen.getByLabelText(name)).toHaveAccessibleDescription('Enter a number Range: 0-100 %');
     }
     expect(screen.getByText("This form can't be sent yet. Check the 4 fields marked above.")).toBeInTheDocument();
     // The focus and the description it is read with say it; nothing else does.
@@ -169,7 +169,7 @@ describe('OpinionForm - Submission', () => {
     await user.click(screen.getByRole('button', { name: 'Save Opinion' }));
 
     await waitFor(() => {
-      expect(screen.getByText('Values must satisfy: lower ≤ peak ≤ upper')).toBeInTheDocument();
+      expect(screen.getByText('Lower must not be above the peak (50)')).toBeInTheDocument();
     });
     expect(onSubmit).not.toHaveBeenCalled();
   });
@@ -189,38 +189,30 @@ describe('OpinionForm - Submission', () => {
       expect(screen.getByText('Values must be within scale range: 0-100')).toBeInTheDocument();
     });
     expect(screen.getByLabelText(/upper/i)).toHaveAccessibleDescription(
-      'Values must be within scale range: 0-100'
+      'Values must be within scale range: 0-100 Range: 0-100 %'
     );
     expect(onSubmit).not.toHaveBeenCalled();
   });
 
-  it('clears the stale lower<=peak<=upper error once a sibling field is corrected', async () => {
+  it('clears the error of the order once the peak is corrected', async () => {
     const user = userEvent.setup();
     const onSubmit = vi.fn().mockResolvedValue(undefined);
     render(<Harness onSubmit={onSubmit} />);
 
     await user.type(screen.getByLabelText('Position'), 'Director');
-    await user.type(screen.getByLabelText(/lower/i), '20');
+    await user.type(screen.getByLabelText(/lower/i), '60');
     await user.type(screen.getByLabelText(/peak/i), '50');
-    await user.type(screen.getByLabelText(/upper/i), '40');
+    await user.type(screen.getByLabelText(/upper/i), '80');
     await user.click(screen.getByRole('button', { name: 'Save Opinion' }));
+    await screen.findByText('Lower must not be above the peak (50)');
 
-    // The ordering error attaches to `peak` (path: ["peak"]), even though
-    // `upper` is the field that needs correcting.
-    await waitFor(() => {
-      expect(screen.getByText('Values must satisfy: lower ≤ peak ≤ upper')).toBeInTheDocument();
-    });
-    expect(onSubmit).not.toHaveBeenCalled();
+    const peak = screen.getByLabelText(/peak/i);
+    await user.clear(peak);
+    await user.type(peak, '70');
 
-    const upperInput = screen.getByLabelText(/upper/i);
-    await user.clear(upperInput);
-    await user.type(upperInput, '80');
-
-    await waitFor(() => {
-      expect(
-        screen.queryByText('Values must satisfy: lower ≤ peak ≤ upper')
-      ).not.toBeInTheDocument();
-    });
+    await waitFor(() =>
+      expect(screen.queryByText(/must not be above the peak/)).not.toBeInTheDocument()
+    );
   });
 
   it('accepts a position of exactly 255 characters', async () => {
@@ -275,8 +267,9 @@ describe('OpinionForm - Submission', () => {
     await user.click(screen.getByRole('button', { name: 'Save Opinion' }));
 
     await waitFor(() => {
-      expect(screen.getByLabelText(/peak/i)).toHaveAttribute('aria-invalid', 'true');
+      expect(screen.getByLabelText(/lower/i)).toHaveAttribute('aria-invalid', 'true');
     });
+    expect(screen.getByLabelText(/peak/i)).toHaveAttribute('aria-invalid', 'false');
   });
 
   it('does not flash a validation error on the field being typed into before blur', async () => {
@@ -395,12 +388,176 @@ describe('OpinionForm - Hint Messages', () => {
 
     expect(screen.getByRole('button', { name: 'Save Opinion' })).not.toHaveAttribute('aria-describedby');
     expect(screen.queryByText('Enter your position to save')).not.toBeInTheDocument();
-    expect(screen.queryByText('Fill in all estimate fields')).not.toBeInTheDocument();
+    expect(screen.queryByText('Enter a number')).not.toBeInTheDocument();
   });
 
   it('shows no changes hint when existing opinion values unchanged', () => {
     render(<Harness myOpinion={existingOpinion()} />);
 
     expect(screen.getByText('No changes to save')).toBeInTheDocument();
+  });
+});
+
+const NOT_A_NUMBER = 'This is not a number. Enter one such as 12.5.';
+const ABOVE = (peak: number) => `Lower must not be above the peak (${peak})`;
+const BELOW = (peak: number) => `Upper must not be below the peak (${peak})`;
+
+const field = (name: 'lower' | 'peak' | 'upper') => screen.getByLabelText(new RegExp(name, 'i'));
+
+/**
+ * What a browser does when a person types "-" or "1e" into an empty number field: the value stays
+ * empty, so only the native input event fires, and the field alone knows that the text is no number.
+ * The test DOM has no such state, so it is put on the element.
+ */
+const typeNoNumber = (input: HTMLElement) => {
+  Object.defineProperty(input, 'validity', { configurable: true, get: () => ({ badInput: true }) });
+  fireEvent.input(input);
+};
+
+describe('OpinionForm - What is not a number', () => {
+  it('names it once the field is left, and an empty field asks for a number', async () => {
+    const user = userEvent.setup();
+    render(<Harness />);
+
+    await user.click(field('lower'));
+    typeNoNumber(field('lower'));
+    expect(field('lower')).toHaveAttribute('aria-invalid', 'false');
+    await user.tab();
+
+    await waitFor(() =>
+      expect(field('lower')).toHaveAccessibleDescription(`${NOT_A_NUMBER} Range: 0-100 %`)
+    );
+
+    await user.tab();
+    await waitFor(() =>
+      expect(field('peak')).toHaveAccessibleDescription('Enter a number Range: 0-100 %')
+    );
+  });
+
+  it('says it while typing into a field that was left before', async () => {
+    const user = userEvent.setup();
+    render(<Harness />);
+    await user.click(field('lower'));
+    await user.tab();
+    await screen.findByText('Enter a number');
+
+    await user.click(field('lower'));
+    typeNoNumber(field('lower'));
+
+    expect(await screen.findByText(NOT_A_NUMBER)).toBeInTheDocument();
+  });
+
+  it('names it at a submit, also in a field that was never left', async () => {
+    const onSubmit = vi.fn();
+    const user = userEvent.setup();
+    render(<Harness onSubmit={onSubmit} />);
+    typeNoNumber(field('peak'));
+
+    await user.click(screen.getByRole('button', { name: 'Save Opinion' }));
+
+    await waitFor(() =>
+      expect(field('peak')).toHaveAccessibleDescription(`${NOT_A_NUMBER} Range: 0-100 %`)
+    );
+    expect(onSubmit).not.toHaveBeenCalled();
+  });
+
+  it('empties the field of it when the form is emptied', async () => {
+    const opinion = existingOpinion();
+    const { rerender } = render(<Harness myOpinion={opinion} />);
+    // React writes to a field only when its value changes, and here it was empty already.
+    await userEvent.setup().clear(field('lower'));
+    const written = vi.spyOn(field('lower') as HTMLInputElement, 'value', 'set');
+
+    rerender(<Harness />);
+
+    expect(written).toHaveBeenCalledWith('');
+  });
+});
+
+describe('OpinionForm - The order of the three values', () => {
+  it.each([
+    ['lower is above the peak', { lower: '60', peak: '50' }, 'lower', ABOVE(50)],
+    ['upper is below the peak', { peak: '50', upper: '40' }, 'upper', BELOW(50)],
+  ] as const)('says at once that the %s, whatever the rest holds', async (_, typed, at, message) => {
+    const user = userEvent.setup();
+    render(<Harness />);
+
+    for (const [name, value] of Object.entries(typed)) {
+      await user.type(field(name as 'lower' | 'peak' | 'upper'), value);
+    }
+    await user.tab();
+
+    await waitFor(() =>
+      expect(field(at)).toHaveAccessibleDescription(`${message} Range: 0-100 %`)
+    );
+    expect(field('peak')).toHaveAttribute('aria-invalid', 'false');
+  });
+
+  it.each([
+    ['10', 'lower', ABOVE(10)],
+    ['90', 'upper', BELOW(90)],
+  ] as const)(
+    'says at a saved bound that was never touched that a peak of %s breaks it',
+    async (typed, at, message) => {
+      const user = userEvent.setup();
+      render(<Harness myOpinion={existingOpinion()} />);
+
+      await user.clear(field('peak'));
+      await user.type(field('peak'), typed);
+      // Quiet while the number it is compared with is still being typed.
+      expect(screen.queryByText(message)).not.toBeInTheDocument();
+      await user.tab();
+
+      await waitFor(() =>
+        expect(field(at)).toHaveAccessibleDescription(`${message} Range: 0-100 %`)
+      );
+      expect(field('peak')).toHaveAttribute('aria-invalid', 'false');
+
+      // Once it is said, it follows the typing.
+      await user.clear(field('peak'));
+      await user.type(field('peak'), '50');
+      await waitFor(() => expect(screen.queryByText(message)).not.toBeInTheDocument());
+    }
+  );
+
+  it('does not ask for an empty field that was never touched', async () => {
+    const user = userEvent.setup();
+    render(<Harness />);
+
+    await user.type(field('lower'), '20');
+    await user.tab();
+
+    expect(screen.queryByText('Enter a number')).not.toBeInTheDocument();
+    expect(field('upper')).toHaveAttribute('aria-invalid', 'false');
+  });
+
+  it.each(['150', '-5'])(
+    'says at a peak of %s that it is off the scale, and nothing of the order',
+    async (peak) => {
+      const user = userEvent.setup();
+      render(<Harness />);
+
+      await user.type(field('lower'), '20');
+      await user.type(field('peak'), peak);
+      await user.type(field('upper'), '80');
+      await user.tab();
+
+      await waitFor(() =>
+        expect(field('peak')).toHaveAccessibleDescription(
+          'Values must be within scale range: 0-100 Range: 0-100 %'
+        )
+      );
+      expect(field('lower')).toHaveAttribute('aria-invalid', 'false');
+      expect(field('upper')).toHaveAttribute('aria-invalid', 'false');
+    }
+  );
+
+  it('ties the range of the scale to each value, and shows no number in an empty field', () => {
+    render(<Harness />);
+
+    for (const name of ['lower', 'peak', 'upper'] as const) {
+      expect(field(name)).toHaveAccessibleDescription('Range: 0-100 %');
+      expect(field(name)).not.toHaveAttribute('placeholder');
+    }
   });
 });

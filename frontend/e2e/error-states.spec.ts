@@ -11,8 +11,8 @@ test.describe('Error States', () => {
     // Fill opinion with invalid values: lower > peak
     await submitOpinion(page, 'Tester', ['80', '50', '90']);
 
-    // Validation error should appear as a toast
-    await expect(page.getByText(/lower ≤ peak ≤ upper/i).first()).toBeVisible({ timeout: 10000 });
+    // The error stands at the bound that breaks the order.
+    await expect(page.getByText('Lower must not be above the peak (50)')).toBeVisible({ timeout: 10000 });
   });
 
   test('shows error for empty project name', async ({ page }) => {

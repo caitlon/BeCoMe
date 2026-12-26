@@ -101,3 +101,58 @@ for (const width of [1280, 1024, 640, 320]) {
     });
   });
 }
+
+test.describe('What is typed into an estimate and is no number', () => {
+  const NOT_A_NUMBER = 'This is not a number. Enter one such as 12.5.';
+
+  test('is named once the field is left, and the opinion is saved once corrected', async ({ page }) => {
+    let saves = 0;
+    await openProject(page, { onSave: () => saves++ });
+    const lower = estimate(page, 'Lower');
+
+    await position(page).fill('Director');
+    await page.keyboard.press('Tab');
+    await page.keyboard.type('-');
+    await expect(lower).toHaveAttribute('aria-invalid', 'false');
+    await page.keyboard.press('Tab');
+
+    await expect(lower).toHaveAccessibleDescription(`${NOT_A_NUMBER} Range: 100-1000 m`);
+
+    await lower.press('ControlOrMeta+a');
+    await page.keyboard.press('Backspace');
+    await expect(lower).toHaveAccessibleDescription('Enter a number Range: 100-1000 m');
+    // The example of the message, typed as it is written.
+    await page.keyboard.type('125.5');
+    await expect(lower).toHaveAttribute('aria-invalid', 'false');
+
+    const peak = estimate(page, 'Peak');
+    await peak.focus();
+    await page.keyboard.type('1e');
+    await page.keyboard.press('Tab');
+    await expect(peak).toHaveAccessibleDescription(`${NOT_A_NUMBER} Range: 100-1000 m`);
+
+    await peak.focus();
+    await page.keyboard.press('ControlOrMeta+a');
+    await page.keyboard.type('300');
+    await estimate(page, 'Upper').fill('400');
+    await save(page).click();
+
+    await expect(page.getByText('Opinion saved', { exact: true })).toBeVisible();
+    expect(saves).toBe(1);
+  });
+
+  test('is gone from the field once the opinion is deleted', async ({ page }) => {
+    await openProject(page, { saved: true });
+    const lower = estimate(page, 'Lower');
+    await lower.press('ControlOrMeta+a');
+    await page.keyboard.press('Backspace');
+    await page.keyboard.type('-');
+
+    // By keyboard: the error that appears as the field is left moves the link under a pointer.
+    await page.getByRole('button', { name: 'Delete my opinion' }).press('Enter');
+    await page.getByRole('button', { name: 'Delete opinion' }).press('Enter');
+    await expect(save(page)).toBeVisible();
+
+    await expect.poll(() => lower.evaluate((input: HTMLInputElement) => input.validity.badInput)).toBe(false);
+  });
+});
