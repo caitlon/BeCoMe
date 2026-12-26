@@ -321,6 +321,26 @@ describe('what the SDK sends', () => {
     ]);
   });
 
+  it('carries no token of the page as the file of an error that names none', async () => {
+    // GIVEN an error of another site's script, of which the browser tells nothing
+    window.history.pushState({}, '', `/reset-password?token=${RESET_TOKEN}`);
+    const sent = startSdk();
+
+    // WHEN
+    window.dispatchEvent(new ErrorEvent('error', { message: 'Script error.' }));
+    await Sentry.flush();
+
+    // THEN
+    window.history.pushState({}, '', '/');
+    const event = sentEvent(sent);
+    expect(event).toContain('/reset-password?token=%5Bredacted%5D","function":"?"');
+    expect(event).not.toContain(RESET_TOKEN);
+  });
+
+  it('sends an error whose name is no text', async () => {
+    expect(await errorsSentWith(Object.assign(new Error('Load failed'), { name: 7 }))).toEqual(['7: Load failed']);
+  });
+
   it('keeps the frames of other sites in an ordinary error', async () => {
     const failure = new TypeError('a is undefined');
     failure.stack = 'TypeError: a is undefined\n    at render (https://widget.example/api.js:10:5)';

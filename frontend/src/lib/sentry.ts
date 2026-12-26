@@ -62,11 +62,15 @@ export function scrubEvent(event: ErrorEvent, hint: EventHint = {}): ErrorEvent 
     // Chromium writes the message into the stack, and the SDK takes a line of it for a frame when it
     // looks like one. It knows the first line by a name that ends in `Error`. After any other line
     // only the files of this site count as frames.
-    const isReadAsStack = message.includes("\n") || !error.type?.endsWith("Error");
+    const isReadAsStack = message.includes("\n") || !String(error.type).endsWith("Error");
     if (isReadAsStack && error.stacktrace?.frames) {
       error.stacktrace.frames = error.stacktrace.frames.filter(
         ({ filename }) => filename?.startsWith(window.location.origin) && !message.includes(filename),
       );
+    }
+    // An error that names no file is given the address of the page.
+    for (const frame of error.stacktrace?.frames ?? []) {
+      if (frame.filename) frame.filename = scrubUrl(frame.filename);
     }
   }
   if (event.message) event.message = knownText(event.message);
