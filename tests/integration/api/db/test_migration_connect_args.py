@@ -49,13 +49,9 @@ def _run_upgrade(
     return mock_engine.call_args.args, mock_engine.call_args.kwargs
 
 
+@pytest.mark.usefixtures("no_dotenv")
 class TestMigrationConnectArgs:
     """The migrations connect the way the application does, without its timeouts."""
-
-    @pytest.fixture(autouse=True)
-    def _no_dotenv(self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-        """Keep the repository's real .env out of the Settings built by a test."""
-        monkeypatch.chdir(tmp_path)
 
     def test_deployed_run_requires_tls_and_carries_the_shared_arguments(
         self, monkeypatch: pytest.MonkeyPatch

@@ -13,14 +13,7 @@ from tests.shared.scripts import load_script
 
 captions_cli = load_script("scripts/assistant/captions.py")
 
-
-@pytest.fixture(autouse=True)
-def _isolated_from_dotenv(tmp_path, monkeypatch):
-    """Run each test where no .env exists, so Settings never sees a developer's real corpus."""
-    monkeypatch.chdir(tmp_path)
-    monkeypatch.delenv("ASSISTANT_PRIVATE_CORPUS_MANIFEST", raising=False)
-    monkeypatch.delenv("ASSISTANT_PRIVATE_CORPUS_DIRS", raising=False)
-    monkeypatch.delenv("ASSISTANT_CAPTIONS_FILE", raising=False)
+pytestmark = pytest.mark.usefixtures("no_dotenv")
 
 
 class TestReadCaptionsOrEmpty:

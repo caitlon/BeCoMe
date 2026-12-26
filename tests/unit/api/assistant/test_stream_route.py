@@ -26,11 +26,7 @@ from api.schemas.assistant import AssistantChatRequest
 from tests.shared.assistant_fakes import NoNetworkAdapter, ScriptedToolCallingModel
 from tests.shared.helpers import captured_log_records
 
-
-@pytest.fixture(autouse=True)
-def _no_dotenv(monkeypatch, tmp_path):
-    """Keep Settings away from the repository's own .env file."""
-    monkeypatch.chdir(tmp_path)
+pytestmark = pytest.mark.usefixtures("no_dotenv")
 
 
 def _turn() -> PreparedTurn:

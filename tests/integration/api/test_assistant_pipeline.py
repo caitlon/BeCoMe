@@ -3,12 +3,12 @@
 They run against real PostgreSQL+pgvector and a fake embedding HTTP server (fakes the
 model server, not the database)."""
 
+import itertools
 import json
 import subprocess
-import threading
 from dataclasses import replace
-from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
+from typing import override
 
 import psycopg
 import pytest
@@ -27,88 +27,48 @@ from api.assistant.rag.store import (
 )
 from api.config import Settings
 from tests.shared.assistant_fakes import verbatim_query_model
+from tests.shared.embedding_server import VECTOR_SIZE, EmbeddingHandler, serve
 from tests.shared.git_repo import track_files
-from tests.shared.pgvector import needs_pgvector
+from tests.shared.pgvector import connection_url, needs_pgvector
 
-pytestmark = needs_pgvector
-
-
-@pytest.fixture(autouse=True)
-def _isolated_from_dotenv(tmp_path, monkeypatch):
-    """Run each test where no .env exists, so Settings never sees a developer's real corpus."""
-    monkeypatch.chdir(tmp_path)
-    monkeypatch.delenv("ASSISTANT_PRIVATE_CORPUS_MANIFEST", raising=False)
-    monkeypatch.delenv("ASSISTANT_PRIVATE_CORPUS_DIRS", raising=False)
-    monkeypatch.delenv("ASSISTANT_CAPTIONS_FILE", raising=False)
+pytestmark = [*needs_pgvector, pytest.mark.usefixtures("no_dotenv")]
 
 
-class _FakeEmbeddingHandler(BaseHTTPRequestHandler):
-    """Answers any POST like a hosted /embeddings endpoint: one fixed 8-d vector per input."""
+class _ConstantEmbeddingHandler(EmbeddingHandler):
+    """Answers with one fixed vector for every input text."""
 
-    def do_POST(self) -> None:
-        length = int(self.headers["Content-Length"])
-        body = json.loads(self.rfile.read(length))
-        inputs = body.get("input", [""])
-        if isinstance(inputs, str):
-            inputs = [inputs]
-        payload = {
-            "data": [{"embedding": [0.1] * 8, "index": i} for i in range(len(inputs))],
-            "model": body.get("model", "fake"),
-            "usage": {"prompt_tokens": 0, "total_tokens": 0},
-        }
-        response = json.dumps(payload).encode("utf-8")
-        self.send_response(200)
-        self.send_header("Content-Type", "application/json")
-        self.send_header("Content-Length", str(len(response)))
-        self.end_headers()
-        self.wfile.write(response)
-
-    def log_message(self, format_str, *args):
-        pass  # keep pytest output free of one line per fake HTTP request
+    @override
+    def vectors(self, inputs: list[str]) -> list[list[float]]:
+        return [[0.1] * VECTOR_SIZE for _ in inputs]
 
 
 @pytest.fixture
 def fake_embedding_server():
     """Start a local HTTP server answering like a hosted embeddings endpoint."""
-    server = HTTPServer(("127.0.0.1", 0), _FakeEmbeddingHandler)
-    thread = threading.Thread(target=server.serve_forever, daemon=True)
-    thread.start()
-    try:
-        yield f"http://127.0.0.1:{server.server_port}/v1"
-    finally:
-        server.shutdown()
-        thread.join()
+    with serve(_ConstantEmbeddingHandler) as url:
+        yield url
 
 
-def _make_failing_after_first_handler() -> type[BaseHTTPRequestHandler]:
-    """Build a handler class that answers its first POST like _FakeEmbeddingHandler and
-    returns HTTP 400 to every later one.
+def _make_failing_after_first_handler() -> type[EmbeddingHandler]:
+    """Build a handler class that answers its first POST and returns HTTP 400 to every later one.
 
     A fresh class per call, closing over its own counter: http.server creates one
     handler instance per request, so counting on self would never see past request 1,
     and two servers built from this factory must not share a counter.
 
-    :return: A BaseHTTPRequestHandler subclass for HTTPServer.
+    :return: A handler class for ``serve``.
     """
-    request_count = {"n": 0}
+    requests = itertools.count(1)
 
-    class _FailingAfterFirstHandler(BaseHTTPRequestHandler):
+    class _FailingAfterFirstHandler(_ConstantEmbeddingHandler):
+        @override
         def do_POST(self) -> None:
-            request_count["n"] += 1
-            if request_count["n"] == 1:
-                _FakeEmbeddingHandler.do_POST(self)
+            if next(requests) == 1:
+                super().do_POST()
                 return
-            body = json.dumps(
-                {"error": {"message": "simulated failure", "type": "invalid_request_error"}}
-            ).encode("utf-8")
-            self.send_response(400)
-            self.send_header("Content-Type", "application/json")
-            self.send_header("Content-Length", str(len(body)))
-            self.end_headers()
-            self.wfile.write(body)
-
-        def log_message(self, format_str, *args):
-            pass  # keep pytest output free of one line per fake HTTP request
+            self.reply(
+                400, {"error": {"message": "simulated failure", "type": "invalid_request_error"}}
+            )
 
     return _FailingAfterFirstHandler
 
@@ -121,20 +81,8 @@ def failing_embedding_server():
     request after that - the document batch - gets HTTP 400, which the openai client
     does not retry, so a build against this server fails fast on the batch embed call.
     """
-    server = HTTPServer(("127.0.0.1", 0), _make_failing_after_first_handler())
-    thread = threading.Thread(target=server.serve_forever, daemon=True)
-    thread.start()
-    try:
-        yield f"http://127.0.0.1:{server.server_port}/v1"
-    finally:
-        server.shutdown()
-        thread.join()
-
-
-def _connection_url(postgresql) -> str:
-    """Build a postgresql+psycopg:// URL from pytest-postgresql's connection info."""
-    info = postgresql.info
-    return f"postgresql+psycopg://{info.user}:@{info.host}:{info.port}/{info.dbname}"
+    with serve(_make_failing_after_first_handler()) as url:
+        yield url
 
 
 class TestBuildCollection:
@@ -158,7 +106,7 @@ class TestBuildCollection:
         track_files(tmp_path)
         settings = Settings(
             secret_key="test-secret-key",
-            assistant_vector_db_url=_connection_url(postgresql),
+            assistant_vector_db_url=connection_url(postgresql),
             assistant_embedding_base_url=fake_embedding_server,
             assistant_embedding_model="fake-embedding-model",
             assistant_captions_file=_captions_file(
@@ -180,7 +128,7 @@ class TestBuildCollection:
         assert chunk_count == 1
         from api.assistant.rag.models import make_embeddings
 
-        engine = make_engine(_connection_url(postgresql))
+        engine = make_engine(connection_url(postgresql))
         try:
             query_embeddings = make_embeddings(settings)
             store = open_store(engine, table="docs_test_pipeline", embeddings=query_embeddings)
@@ -230,7 +178,7 @@ class TestBuildCollectionWithCaptions:
         )
         settings = Settings(
             secret_key="test-secret-key",
-            assistant_vector_db_url=_connection_url(postgresql),
+            assistant_vector_db_url=connection_url(postgresql),
             assistant_embedding_base_url=fake_embedding_server,
             assistant_embedding_model="fake-embedding-model",
             assistant_captions_file=str(captions_file),
@@ -248,7 +196,7 @@ class TestBuildCollectionWithCaptions:
         assert chunk_count == 2
         from api.assistant.rag.models import make_embeddings
 
-        engine = make_engine(_connection_url(postgresql))
+        engine = make_engine(connection_url(postgresql))
         try:
             query_embeddings = make_embeddings(settings)
             store = open_store(engine, table="docs_test_captions", embeddings=query_embeddings)
@@ -292,7 +240,7 @@ class TestBuildCollectionWithCaptions:
         )
         settings = Settings(
             secret_key="test-secret-key",
-            assistant_vector_db_url=_connection_url(postgresql),
+            assistant_vector_db_url=connection_url(postgresql),
             assistant_embedding_base_url=fake_embedding_server,
             assistant_embedding_model="fake-embedding-model",
             assistant_captions_file=str(captions_file),
@@ -305,7 +253,7 @@ class TestBuildCollectionWithCaptions:
         await build_collection(spec, settings, repo_root=tmp_path)
         from api.assistant.rag.models import make_embeddings
 
-        engine = make_engine(_connection_url(postgresql))
+        engine = make_engine(connection_url(postgresql))
         try:
             store = open_store(
                 engine, table="docs_test_captions_retrieval", embeddings=make_embeddings(settings)
@@ -363,7 +311,7 @@ def _build_settings(postgresql, fake_embedding_server, captions_file: str) -> Se
     """
     return Settings(
         secret_key="test-secret-key",
-        assistant_vector_db_url=_connection_url(postgresql),
+        assistant_vector_db_url=connection_url(postgresql),
         assistant_embedding_base_url=fake_embedding_server,
         assistant_embedding_model="fake-embedding-model",
         assistant_captions_file=captions_file,
@@ -400,7 +348,7 @@ def _plain_dsn(url: str) -> str:
 
 async def _registry_rows(postgresql, name: str) -> list[tuple]:
     """Read one collection's registry rows back through a plain psycopg connection."""
-    dsn = _plain_dsn(_connection_url(postgresql))
+    dsn = _plain_dsn(connection_url(postgresql))
     async with await psycopg.AsyncConnection.connect(dsn) as conn, conn.cursor() as cursor:
         await cursor.execute(
             "SELECT chunker_strategy, context_mode, wave, embedding_model, chunk_count, "
@@ -417,7 +365,7 @@ async def _registry_snapshot(postgresql, name: str) -> tuple | None:
     :param name: The collection name (assistant_collections.name).
     :return: That row, or None if there is no registry row for name.
     """
-    dsn = _plain_dsn(_connection_url(postgresql))
+    dsn = _plain_dsn(connection_url(postgresql))
     async with await psycopg.AsyncConnection.connect(dsn) as conn, conn.cursor() as cursor:
         await cursor.execute(
             "SELECT chunk_count, corpus_hash, created_at FROM assistant_collections "
@@ -476,7 +424,7 @@ def _tagged_corpus_settings(postgresql, fake_embedding_server, corpus) -> Settin
     """
     return Settings(
         secret_key="test-secret-key",
-        assistant_vector_db_url=_connection_url(postgresql),
+        assistant_vector_db_url=connection_url(postgresql),
         assistant_embedding_base_url=fake_embedding_server,
         assistant_embedding_model="fake-embedding-model",
         assistant_private_corpus_dirs=[str(corpus)],
@@ -504,7 +452,7 @@ class TestCollectionRegistry:
         track_files(tmp_path)
         settings = Settings(
             secret_key="test-secret-key",
-            assistant_vector_db_url=_connection_url(postgresql),
+            assistant_vector_db_url=connection_url(postgresql),
             assistant_embedding_base_url=fake_embedding_server,
             assistant_embedding_model="fake-embedding-model",
             assistant_captions_file=_captions_file(tmp_path, "One sentence."),
@@ -579,7 +527,7 @@ class TestRebuild:
         track_files(tmp_path)
         settings = Settings(
             secret_key="test-secret-key",
-            assistant_vector_db_url=_connection_url(postgresql),
+            assistant_vector_db_url=connection_url(postgresql),
             assistant_embedding_base_url=fake_embedding_server,
             assistant_embedding_model="fake-embedding-model",
             assistant_captions_file=_captions_file(tmp_path, "One alpha sentence."),
@@ -627,7 +575,7 @@ class TestRebuild:
             "# BeCoMe\n\nOne alpha sentence.\n", encoding="utf-8"
         )
         track_files(tmp_path)
-        vector_db_url = _connection_url(postgresql)
+        vector_db_url = connection_url(postgresql)
         captions_file = _captions_file(tmp_path, "One alpha sentence.", "One beta sentence.")
         settings = Settings(
             secret_key="test-secret-key",
@@ -822,7 +770,7 @@ class TestCollectionVersions:
         THEN it returns None rather than raising
         """
         # WHEN
-        row = collection_versions(_connection_url(postgresql), "does_not_exist")
+        row = collection_versions(connection_url(postgresql), "does_not_exist")
 
         # THEN
         assert row is None
@@ -838,7 +786,7 @@ class TestCollectionChunkCount:
         THEN it returns None rather than raising
         """
         # WHEN
-        count = collection_chunk_count(_connection_url(postgresql), "docs_default")
+        count = collection_chunk_count(connection_url(postgresql), "docs_default")
 
         # THEN
         assert count is None
