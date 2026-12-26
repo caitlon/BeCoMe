@@ -24,7 +24,7 @@ interface TeamTableProps {
   isAdmin: boolean;
   currentUserId?: string;
   selectedMemberId?: string;
-  onRemove: (userId: string) => void;
+  onRemove: (member: Member) => void;
   onRevokeInvitation?: (invitationId: string) => void;
   onTransfer: (member: Member) => void;
   onMemberClick: (member: Member) => void;
@@ -68,6 +68,7 @@ export const TeamTable = ({
               return (
                 <TableRow
                   key={member.user_id}
+                  id={`member-${member.user_id}`}
                   className="cursor-pointer hover:bg-muted/50 transition-colors"
                   onClick={(e) => {
                     // A click beside the name focuses nothing, and the profile needs
@@ -140,7 +141,7 @@ export const TeamTable = ({
                               className="h-8 w-8 text-destructive hover:text-destructive"
                               onClick={(e) => {
                                 e.stopPropagation();
-                                onRemove(member.user_id);
+                                onRemove(member);
                               }}
                               aria-label={tCommon("a11y.removeTeamMember", { name })}
                             >
@@ -157,7 +158,7 @@ export const TeamTable = ({
               const name = fullName(inv.invitee_first_name, inv.invitee_last_name);
               return (
                 <TableRow key={inv.id}>
-                  <TableCell className="font-medium opacity-50">
+                  <TableCell className="font-medium text-muted-foreground">
                     <div className="flex items-center gap-2">
                       <Avatar className="h-7 w-7" aria-hidden="true">
                         <AvatarFallback className="text-xs">
@@ -171,16 +172,16 @@ export const TeamTable = ({
                     </div>
                   </TableCell>
                   {isAdmin && (
-                    <TableCell className="text-muted-foreground opacity-50">
+                    <TableCell className="text-muted-foreground">
                       {inv.invitee_email}
                     </TableCell>
                   )}
-                  <TableCell className="opacity-50">
-                    <Badge variant="outline">
+                  <TableCell>
+                    <Badge variant="outline" className="text-muted-foreground">
                       {t("roles.invited")}
                     </Badge>
                   </TableCell>
-                  <NoDataCell className="opacity-50" />
+                  <NoDataCell />
                   {isAdmin && (
                     <TableCell>
                       {onRevokeInvitation && (

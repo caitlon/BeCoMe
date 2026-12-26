@@ -107,11 +107,12 @@ describe('TeamTable - Pending Invitations', () => {
     expect(screen.getByText('Cher')).toBeInTheDocument();
   });
 
-  it('dims the data cells of an invitation row but not the revoke button cell', () => {
+  it('draws an invitation row in the muted colour, with nothing faded', () => {
     const invitations = [
       createProjectInvitation({
         invitee_first_name: 'Sophie',
         invitee_last_name: 'Wagner',
+        invitee_email: 'sophie@example.com',
       }),
     ];
 
@@ -124,11 +125,16 @@ describe('TeamTable - Pending Invitations', () => {
       />,
     );
 
-    const row = screen.getByText('Sophie Wagner').closest('tr');
-    expect(row).not.toHaveClass('opacity-50');
-    expect(screen.getByText('Sophie Wagner').closest('td')).toHaveClass('opacity-50');
-    const revokeButton = screen.getByRole('button', { name: /revoke the invitation for sophie wagner/i });
-    expect(revokeButton.closest('td')).not.toHaveClass('opacity-50');
+    const row = screen.getByText('Sophie Wagner').closest('tr')!;
+    // The button's own disabled state is a variant class, which fades nothing by itself.
+    const faded = [row, ...row.querySelectorAll('*')].filter((element) =>
+      [...element.classList].some((name) => name.startsWith('opacity-')),
+    );
+    expect(faded).toEqual([]);
+    expect(screen.getByText('Sophie Wagner').closest('td')).toHaveClass('text-muted-foreground');
+    expect(screen.getByText('sophie@example.com')).toHaveClass('text-muted-foreground');
+    expect(screen.getByText('Invited')).toHaveClass('text-muted-foreground');
+    expect(screen.getByText('Invited')).not.toHaveClass('text-foreground');
   });
 });
 
@@ -340,7 +346,7 @@ describe('TeamTable - Member Row Interaction', () => {
 
     await user.click(screen.getByRole('button', { name: /remove jane smith from team/i }));
 
-    expect(onRemove).toHaveBeenCalledWith('user-2');
+    expect(onRemove).toHaveBeenCalledWith(members[0]);
     expect(onMemberClick).not.toHaveBeenCalled();
   });
 });

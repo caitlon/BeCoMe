@@ -38,6 +38,7 @@ import {
   ResultExportMenu,
   TeamTable,
   MemberProfileDialog,
+  RemoveMemberQuestion,
   useOpinionForm,
 } from "@/components/project";
 import { api, HttpError } from "@/lib/api";
@@ -88,6 +89,8 @@ const ProjectDetail = () => {
   const [profileMember, setProfileMember] = useState<Member | null>(null);
 
   const [transferTarget, setTransferTarget] = useState<Member | null>(null);
+  const [removeModalOpen, setRemoveModalOpen] = useState(false);
+  const [removeTarget, setRemoveTarget] = useState<Member | null>(null);
   const inviteReasonId = useId();
 
   /* v8 ignore next -- defensive fallback: id always provided by route params */
@@ -283,20 +286,6 @@ const ProjectDetail = () => {
     }
   };
 
-  const handleRemoveMember = async (userId: string) => {
-    try {
-      await api.removeMember(projectId, userId);
-      toast({ title: t("toast.memberRemoved") });
-      invalidateProject();
-    } catch {
-      toast({
-        title: t("toast.error"),
-        description: t("toast.removeMemberFailed"),
-        variant: "destructive",
-      });
-    }
-  };
-
   const handleRevokeInvitation = async (invitationId: string) => {
     try {
       await api.revokeInvitation(projectId, invitationId);
@@ -390,7 +379,10 @@ const ProjectDetail = () => {
       isAdmin={isAdmin}
       currentUserId={user?.id}
       selectedMemberId={profileMember?.user_id}
-      onRemove={handleRemoveMember}
+      onRemove={(member) => {
+        setRemoveTarget(member);
+        setRemoveModalOpen(true);
+      }}
       onRevokeInvitation={handleRevokeInvitation}
       onTransfer={(member) => setTransferTarget(member)}
       onMemberClick={(member) => setProfileMember(member)}
@@ -567,6 +559,14 @@ const ProjectDetail = () => {
         onConfirm={handleLeaveProject}
         confirmText={t("leaveProject.confirm")}
         loadingText={t("leaveProject.leaving")}
+      />
+
+      <RemoveMemberQuestion
+        projectId={projectId}
+        member={removeTarget}
+        open={removeModalOpen}
+        onOpenChange={setRemoveModalOpen}
+        onSettled={() => void invalidateProject()}
       />
 
       <DeleteConfirmModal

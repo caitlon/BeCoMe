@@ -88,6 +88,10 @@ test.describe.serial('Project Actions Flow', () => {
     const removeButton = ownerPage.getByRole('button', { name: /remove.*action expert/i });
     await expect(removeButton).toBeVisible({ timeout: 10000 });
     await removeButton.click();
+    await ownerPage
+      .getByRole('alertdialog')
+      .getByRole('button', { name: 'Remove member' })
+      .click();
 
     // Toast confirms removal
     await expect(ownerPage.getByText('Member removed', { exact: true }).first()).toBeVisible({ timeout: 5000 });

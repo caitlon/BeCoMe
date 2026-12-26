@@ -183,6 +183,12 @@
     "confirm": "Leave project",
     "leaving": "Leaving..."
   },
+  "removeMember": {
+    "title": "Remove from the project?",
+    "description": "{{name}} will lose access to the project. If they submitted an opinion, it will be removed and the result recalculated without it.",
+    "confirm": "Remove member",
+    "removing": "Removing..."
+  },
   "transferOwnership": {
     "title": "Transfer ownership?",
     "description": "{{name}} will become the project admin and you will become an expert. You will no longer be able to manage the project.",
