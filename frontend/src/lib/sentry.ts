@@ -74,7 +74,7 @@ const QUOTED_ATTRIBUTES = new Set(["id", "class", "type"]);
 const APP_LOG_LINE = /^\[(DEBUG|INFO|WARN|ERROR)\] /;
 
 /** What a breadcrumb keeps of the values logged beside such a line. */
-const KEPT_LOG_FIELDS = ["status", "requestId"];
+const KEPT_LOG_FIELDS = new Set(["status", "requestId"]);
 
 /**
  * Keep the app's own log lines and the class of a logged error.
@@ -89,7 +89,7 @@ function scrubConsoleBreadcrumb(breadcrumb: Breadcrumb): Breadcrumb {
     return { ...breadcrumb, message, data: undefined };
   }
 
-  const kept = Object.entries(context ?? {}).filter(([key]) => KEPT_LOG_FIELDS.includes(key));
+  const kept = Object.entries(context ?? {}).filter(([key]) => KEPT_LOG_FIELDS.has(key));
   return { ...breadcrumb, message: logged, data: Object.fromEntries(kept) };
 }
 
