@@ -24,7 +24,7 @@ function setup(overrides: Partial<React.ComponentProps<typeof AssistantComposer>
 
 const box = () => screen.getByRole('textbox', { name: 'Your question' });
 const send = () => screen.getByRole('button', { name: 'Send' });
-const TOO_LONG = 'This question is too long. Shorten it to 4000 characters to send it.';
+const TOO_LONG = 'This question is too long. Shorten it to 4000 characters or fewer to send it.';
 
 /** The composer with a draft of its own, for the tests that change the text. */
 function Harness({ initial, onSend = vi.fn() }: { readonly initial: string; readonly onSend?: () => void }) {
@@ -142,6 +142,12 @@ describe('AssistantComposer', () => {
       }
     );
 
+    it('ignores the pointer and looks faded while the draft is empty', () => {
+      setup({ value: '' });
+
+      expect(send()).toHaveClass('aria-disabled:pointer-events-none', 'aria-disabled:opacity-50');
+    });
+
     it('is not marked unavailable for a draft it can send', () => {
       setup({ value: 'hello' });
 
@@ -213,6 +219,7 @@ describe('AssistantComposer', () => {
       expect(screen.getByText('4001 / 4000')).toHaveClass('text-destructive');
       expect(send()).toHaveAttribute('aria-disabled', 'true');
       expect(send()).not.toBeDisabled();
+      expect(send()).toHaveAccessibleDescription(TOO_LONG);
     });
 
     it('keeps the changing number out of every live region', () => {
@@ -304,7 +311,7 @@ describe('AssistantComposer', () => {
       setup({ value: over });
 
       expect(screen.getByRole('alert')).toHaveTextContent(
-        'Otázka je příliš dlouhá. Zkraťte ji na 4000 znaků, pak ji půjde odeslat.'
+        'Otázka je příliš dlouhá. Zkraťte ji nejvýše na 4000 znaků, pak ji půjde odeslat.'
       );
     });
   });

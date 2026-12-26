@@ -1,6 +1,7 @@
 import { useId, useImperativeHandle, useLayoutEffect, useRef, useState, type KeyboardEvent, type Ref } from "react";
 import { useTranslation } from "react-i18next";
-import { CircleAlert, Send, Square } from "lucide-react";
+import { Send, Square } from "lucide-react";
+import { ErrorLine } from "@/components/forms";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
@@ -106,6 +107,7 @@ export function AssistantComposer({
             type="button"
             size="icon"
             aria-disabled={!canSend || undefined}
+            aria-describedby={tooLong ? errorId : undefined}
             // A click on a text that is too long has to arrive, to announce the message again.
             className={cn("aria-disabled:opacity-50", !tooLong && "aria-disabled:pointer-events-none")}
             onClick={submit}
@@ -117,10 +119,9 @@ export function AssistantComposer({
         )}
       </div>
       {tooLong && (
-        <p key={refusals} id={errorId} role="alert" className="mt-1.5 flex items-start gap-1.5 text-xs text-destructive">
-          <CircleAlert className="icon-sm shrink-0" aria-hidden="true" />
+        <ErrorLine key={refusals} id={errorId} role="alert" className="mt-1.5 gap-1.5 text-xs">
           {t("composer.tooLong", { max: MAX_QUESTION_LENGTH })}
-        </p>
+        </ErrorLine>
       )}
       <div className="mt-1.5 flex justify-between text-[11px] text-muted-foreground">
         <span>{t("composer.hint")}</span>

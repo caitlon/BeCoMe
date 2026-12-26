@@ -42,7 +42,7 @@
     "placeholder": "Napište otázku…",
     "hint": "Enter odešle · Shift+Enter nový řádek",
     "stop": "Zastavit",
-    "tooLong": "Otázka je příliš dlouhá. Zkraťte ji na {{max}} znaků, pak ji půjde odeslat."
+    "tooLong": "Otázka je příliš dlouhá. Zkraťte ji nejvýše na {{max}} znaků, pak ji půjde odeslat."
   },
   "feed": {
     "label": "Konverzace",

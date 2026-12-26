@@ -164,49 +164,54 @@ test.describe('Assistant panel', () => {
     });
   }
 
-  test('a pasted question over the limit is kept whole, explained and sent once it is shortened', async ({ page }) => {
-    const long = `${'abcd '.repeat(900).slice(0, 4499)}?`;
-    const tooLong = 'This question is too long. Shorten it to 4000 characters to send it.';
-    const sent: string[] = [];
-    page.on('request', (request) => {
-      if (request.url().includes('/assistant/chat/stream')) sent.push(questionOf(request));
+  for (const theme of ['light', 'dark'] as const) {
+    test(`a pasted question over the limit is kept whole, explained and sent once it is shortened, ${theme} theme`, async ({ page }) => {
+      const long = `${'abcd '.repeat(900).slice(0, 4499)}?`;
+      const tooLong = 'This question is too long. Shorten it to 4000 characters or fewer to send it.';
+      const sent: string[] = [];
+      page.on('request', (request) => {
+        if (request.url().includes('/assistant/chat/stream')) sent.push(questionOf(request));
+      });
+      await page.addInitScript((value) => localStorage.setItem('become-theme', value), theme);
+      await mockApp(page, streamed);
+      await openPanel(page);
+      await expect(page.locator('html')).toHaveClass(new RegExp(theme));
+      const dialog = page.getByRole('dialog', { name: 'Assistant' });
+      const send = dialog.getByRole('button', { name: 'Send' });
+      const alert = dialog.getByRole('alert');
+
+      // The whole text at once, as a paste arrives, without touching the system clipboard.
+      await box(page).focus();
+      await page.keyboard.insertText(long);
+
+      await expect(box(page)).toHaveValue(long);
+      await expect(alert).toHaveText(tooLong);
+      await expect(box(page)).toHaveAttribute('aria-invalid', 'true');
+      await expect(box(page)).toHaveAccessibleDescription(tooLong);
+      await expect(dialog.getByText('4500 / 4000')).toBeVisible();
+      // The sheet slides in: the audit and the forced click below need it in place.
+      await expect(send).toBeInViewport({ ratio: 1 });
+      expect(await auditDialog(page)).toEqual([]);
+
+      const first = await alert.elementHandle();
+      await box(page).press('Enter');
+      await expect.poll(() => first?.evaluate((node) => node.isConnected)).toBe(false);
+      const second = await alert.elementHandle();
+      // Playwright takes aria-disabled for disabled, so the click is forced. It still lands where a
+      // person's would.
+      await send.click({ force: true });
+      await expect.poll(() => second?.evaluate((node) => node.isConnected)).toBe(false);
+      await expect(box(page)).toHaveValue(long);
+
+      const shortened = long.slice(-4000);
+      await box(page).fill(shortened);
+      await expect(alert).toHaveCount(0);
+      await box(page).press('Enter');
+
+      await expect(page.getByRole('log')).toContainText('is the midpoint of the mean and the median');
+      expect(sent).toEqual([shortened.trim()]);
     });
-    await mockApp(page, streamed);
-    await openPanel(page);
-    const dialog = page.getByRole('dialog', { name: 'Assistant' });
-    const send = dialog.getByRole('button', { name: 'Send' });
-    const alert = dialog.getByRole('alert');
-
-    // The whole text at once, as a paste arrives, without touching the system clipboard.
-    await box(page).focus();
-    await page.keyboard.insertText(long);
-
-    await expect(box(page)).toHaveValue(long);
-    await expect(alert).toHaveText(tooLong);
-    await expect(box(page)).toHaveAttribute('aria-invalid', 'true');
-    await expect(box(page)).toHaveAccessibleDescription(tooLong);
-    await expect(dialog.getByText('4500 / 4000')).toBeVisible();
-    expect(await auditDialog(page)).toEqual([]);
-
-    const first = await alert.elementHandle();
-    await box(page).press('Enter');
-    await expect.poll(() => first?.evaluate((node) => node.isConnected)).toBe(false);
-    const second = await alert.elementHandle();
-    // Playwright takes aria-disabled for disabled, so the click is forced. It still lands where a
-    // person's would, and a forced click does not wait for the sheet to finish sliding in.
-    await expect(send).toBeInViewport({ ratio: 1 });
-    await send.click({ force: true });
-    await expect.poll(() => second?.evaluate((node) => node.isConnected)).toBe(false);
-    await expect(box(page)).toHaveValue(long);
-
-    const shortened = long.slice(-4000);
-    await box(page).fill(shortened);
-    await expect(alert).toHaveCount(0);
-    await box(page).press('Enter');
-
-    await expect(page.getByRole('log')).toContainText('is the midpoint of the mean and the median');
-    expect(sent).toEqual([shortened.trim()]);
-  });
+  }
 
   test('a rate limit names the wait and puts the question back in the box', async ({ page }) => {
     await mockApp(page, refused(429, { 'Retry-After': '2520' }));
