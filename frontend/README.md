@@ -27,7 +27,7 @@ React frontend for BeCoMe (Best Compromise Mean), the system that aggregates exp
 - Radix UI primitives, wrapped as the shadcn/ui components in `src/components/ui`
 - React Query (data fetching)
 - React Hook Form with Zod (forms and schema validation)
-- Recharts (charts)
+- Recharts (the round values of a chart axis; the charts themselves are drawn by hand)
 - Framer Motion (animation)
 - React Router (routing)
 - i18next with react-i18next (English and Czech)

@@ -61,22 +61,30 @@ interface OpinionDotsProps {
  */
 function OpinionDots({ opinions, label, toX, y, width }: OpinionDotsProps) {
   const { t } = useTranslation();
-  const [stop, setStop] = useState(0);
-  const [open, setOpen] = useState<string | null>(null);
+  const [stop, setStop] = useState<string | null>(null);
+  const [focused, setFocused] = useState<string | null>(null);
+  const [hovered, setHovered] = useState<string | null>(null);
   const list = useRef<HTMLUListElement>(null);
 
+  const open = hovered ?? focused;
   useEffect(() => {
     if (!open) return;
+    // Before the layers of the page: the first press closes the details and nothing else
     const close = (event: globalThis.KeyboardEvent) => {
-      if (event.key === "Escape") setOpen(null);
+      if (event.key !== "Escape") return;
+      event.stopPropagation();
+      setHovered(null);
+      setFocused(null);
     };
-    document.addEventListener("keydown", close);
-    return () => document.removeEventListener("keydown", close);
+    document.addEventListener("keydown", close, true);
+    return () => document.removeEventListener("keydown", close, true);
   }, [open]);
 
   const last = opinions.length - 1;
-  const current = Math.min(stop, last);
+  // By its opinion and not by its place: new answers move the dots while one of them has the focus
+  const current = Math.max(0, opinions.findIndex((opinion) => opinion.id === stop));
   const move = (event: KeyboardEvent) => {
+    if (event.altKey || event.ctrlKey || event.metaKey) return;
     const next = {
       ArrowRight: Math.min(current + 1, last),
       ArrowUp: Math.min(current + 1, last),
@@ -108,20 +116,20 @@ function OpinionDots({ opinions, label, toX, y, width }: OpinionDotsProps) {
             key={opinion.id}
             className="absolute hover:z-10 focus-within:z-10"
             style={{ left, top: y - TARGET / 2, width: TARGET, height: TARGET }}
-            onMouseEnter={() => setOpen(opinion.id)}
-            onMouseLeave={() => setOpen(null)}
+            onMouseEnter={() => setHovered(opinion.id)}
+            onMouseLeave={() => setHovered(null)}
           >
             <button
               type="button"
               tabIndex={index === current ? 0 : -1}
               aria-label={[name, opinion.position, centroid, ...values].filter(Boolean).join(", ")}
               className="flex size-full items-center justify-center rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-              onClick={() => setOpen(opinion.id)}
+              onClick={() => setFocused(opinion.id)}
               onFocus={() => {
-                setStop(index);
-                setOpen(opinion.id);
+                setStop(opinion.id);
+                setFocused(opinion.id);
               }}
-              onBlur={() => setOpen(null)}
+              onBlur={() => setFocused(null)}
               onKeyDown={move}
             >
               <span className="solid-mark size-2.5 rounded-full bg-primary/70" />
@@ -132,8 +140,9 @@ function OpinionDots({ opinions, label, toX, y, width }: OpinionDotsProps) {
                 aria-hidden="true"
                 className="absolute bottom-full pb-1"
                 style={{ left: detailsLeft - left, width: detailsWidth }}
+                onMouseDown={(event) => event.preventDefault()}
               >
-                <div className="rounded-lg border bg-background px-3 py-2 text-xs shadow-xl">
+                <div className="rounded-lg border bg-background px-3 py-2 text-xs shadow-xl wrap-anywhere">
                   <div className="font-medium">{name}</div>
                   {opinion.position && <div className="text-muted-foreground">{opinion.position}</div>}
                   <div className="mt-1.5 space-y-0.5 font-mono">
@@ -158,6 +167,7 @@ export function CentroidBarChart({
   scaleUnit,
 }: CentroidBarChartProps) {
   const { t } = useTranslation();
+  const { t: tProjects } = useTranslation("projects");
   const [ref, width] = useElementWidth<HTMLDivElement>(400);
 
   const sorted = [...opinions].sort((a, b) => a.centroid - b.centroid);
@@ -205,7 +215,7 @@ export function CentroidBarChart({
         </svg>
         <OpinionDots
           opinions={sorted}
-          label={t("projects:detail.experts")}
+          label={tProjects("detail.experts")}
           toX={toX}
           y={axisY - PLOT_HEIGHT / 2}
           width={width}

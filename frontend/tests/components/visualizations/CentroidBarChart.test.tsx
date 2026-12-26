@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { fireEvent, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { render } from '@tests/utils';
@@ -41,11 +41,12 @@ describe('CentroidBarChart', () => {
     expect(screen.getByTestId('mean-label')).toHaveTextContent('Mean 50.67');
     expect(screen.getByTestId('median-label')).toHaveTextContent('Median 52.67');
     expect(screen.getByTestId('best-label')).toHaveTextContent('Best 51.67');
-    const [mean, best, median] = ['mean', 'best', 'median'].map((measure) =>
-      Number(screen.getByTestId(`${measure}-line`).getAttribute('x1')),
-    );
-    expect(mean).toBeLessThan(best);
-    expect(best).toBeLessThan(median);
+    // The axis of these opinions runs from 20 to 80 over the 360 px between its ends
+    const place = (value: number) => 20 + ((value - 20) / 60) * 360;
+    for (const [measure, value] of [['mean', 50.67], ['median', 52.67], ['best', 51.67]] as const) {
+      expect(Number(screen.getByTestId(`${measure}-line`).getAttribute('x1'))).toBeCloseTo(place(value), 0);
+    }
+    expect(dots().map((dot) => Number.parseFloat(dot.closest('li')!.style.left) + 12)).toEqual([30, 45, 60].map(place));
   });
 
   it('says in the name of each dot who it is and the values', () => {
@@ -107,6 +108,7 @@ describe('CentroidBarChart - keyboard', () => {
     expect(document.activeElement).toBe(dots()[1]);
 
     await user.click(dots()[1]);
+    await user.unhover(dots()[1]);
     expect(screen.getByTestId('opinion-details')).toBeInTheDocument();
 
     await user.tab();
@@ -121,11 +123,72 @@ describe('CentroidBarChart - keyboard', () => {
 
     rerender(chart(opinions.slice(1)));
 
-    expect(dots().map((dot) => dot.tabIndex)).toEqual([-1, 0]);
+    expect(dots().map((dot) => dot.tabIndex)).toEqual([0, -1]);
+  });
+
+  it('goes on from the focused dot when a new answer lands before it', async () => {
+    const user = userEvent.setup();
+    const { rerender } = render(chart());
+    await user.tab();
+    await user.keyboard('{ArrowRight}');
+
+    rerender(chart([...opinions, createOpinion({ user_first_name: 'Dora', centroid: 20 })]));
+    expect(document.activeElement).toBe(dots()[2]);
+    await user.keyboard('{ArrowRight}');
+
+    expect(document.activeElement).toBe(dots()[3]);
+  });
+
+  it('leaves the shortcuts of the browser alone', async () => {
+    const user = userEvent.setup();
+    render(chart());
+    await user.tab();
+
+    await user.keyboard('{Alt>}{ArrowRight}{/Alt}{Meta>}{ArrowRight}{/Meta}{Control>}{End}{/Control}');
+
+    expect(document.activeElement).toBe(dots()[0]);
   });
 });
 
 describe('CentroidBarChart - pointer', () => {
+  it('shows the focused dot again when the pointer leaves another one', async () => {
+    const user = userEvent.setup();
+    render(chart());
+    await user.tab();
+
+    await user.hover(dots()[2]);
+    expect(screen.getByTestId('opinion-details')).toHaveTextContent('Anna Lee');
+    await user.unhover(dots()[2]);
+
+    expect(screen.getByTestId('opinion-details')).toHaveTextContent('Bob Smith');
+  });
+
+  it('keeps the focus on the dot when its details are pressed, so their text can be read on', async () => {
+    const user = userEvent.setup();
+    render(chart());
+    await user.tab();
+
+    await user.click(screen.getByText('Centroid: 30.00'));
+
+    expect(document.activeElement).toBe(dots()[0]);
+    expect(screen.getByTestId('opinion-details')).toBeInTheDocument();
+  });
+
+  it('closes the details with an Escape that nothing else on the page receives', async () => {
+    const user = userEvent.setup();
+    const onEscape = vi.fn();
+    document.addEventListener('keydown', onEscape);
+    render(chart());
+    await user.hover(dots()[0]);
+
+    await user.keyboard('{Escape}');
+    expect(screen.queryByTestId('opinion-details')).not.toBeInTheDocument();
+    expect(onEscape).not.toHaveBeenCalled();
+    await user.keyboard('{Escape}');
+    expect(onEscape).toHaveBeenCalledOnce();
+    document.removeEventListener('keydown', onEscape);
+  });
+
   it('keeps the details open while the pointer is on them and closes them when it leaves', async () => {
     const user = userEvent.setup();
     render(chart());
