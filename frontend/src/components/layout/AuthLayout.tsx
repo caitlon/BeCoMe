@@ -8,8 +8,8 @@ interface AuthLayoutProps {
   title: string;
   children: React.ReactNode;
   /**
-   * Which screen of the page is shown. When it changes, the heading takes the focus, because the
-   * control that changed it has gone with the old screen.
+   * Names a screen that stands in for the page's form. When it comes or goes, the heading takes
+   * the focus, because the control that changed the screen has gone with it.
    */
   screen?: string;
 }

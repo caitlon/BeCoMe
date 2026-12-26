@@ -106,7 +106,7 @@ const ForgotPassword = () => {
   }
 
   return (
-    <AuthLayout screen="form" title={t("forgotPassword.title")}>
+    <AuthLayout title={t("forgotPassword.title")}>
       <p className="text-sm text-muted-foreground mb-4">
         {t("forgotPassword.description")}
       </p>

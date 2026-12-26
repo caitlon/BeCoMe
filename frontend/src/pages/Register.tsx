@@ -168,7 +168,7 @@ const Register = () => {
   }
 
   return (
-    <AuthLayout screen="form" title={t("register.title")}>
+    <AuthLayout title={t("register.title")}>
       {/* eslint-disable-next-line react-hooks/refs -- handleSubmit defers to the browser's submit event; turnstileRef is only read/written once that event fires, never during render */}
       <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
         <div>

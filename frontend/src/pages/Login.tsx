@@ -127,7 +127,7 @@ const Login = () => {
   }
 
   return (
-    <AuthLayout screen="form" title={t("login.title")}>
+    <AuthLayout title={t("login.title")}>
       <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
         <FormField
           label={t("login.email")}
