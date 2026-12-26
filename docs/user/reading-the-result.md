@@ -46,10 +46,11 @@ The horizontal axis is your scale. The vertical axis is membership, running from
 strongly a value belongs to an opinion. A triangle peaks at 1 at the expert's most preferred value and
 falls to 0 at the bounds.
 
-Grey triangles are individual opinions. The blue dashed line is the arithmetic mean, the green
-dashed line the median, and the solid black line the best compromise. Turning on **Show individual
-opinions** puts the grey triangles behind the result, and that view answers the question the
-numbers cannot: whether your panel is one group with some spread, or two groups with a gap between
+Thin grey triangles are individual opinions. The three lines of the result carry their names and
+centroids: the arithmetic mean is dashed, the median dotted, and the best compromise is the thick
+solid line. The other two views and the exported report draw them the same way. Turning on **Show
+individual opinions** puts the grey triangles behind the result, and that view answers the question
+the numbers cannot: whether your panel is one group with some spread, or two groups with a gap between
 them.
 
 Those two situations can produce the same compromise. They do not mean the same thing.

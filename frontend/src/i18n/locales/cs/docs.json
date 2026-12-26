@@ -79,14 +79,14 @@
   },
   "visualization": {
     "title": "Čtení vizualizace",
-    "description": "Graf trojúhelníků zobrazuje všechna fuzzy čísla na stejné škále:",
+    "description": "Graf trojúhelníků zobrazuje všechna fuzzy čísla na stejné škále. U každé ze tří souhrnných čar stojí její název a centroid:",
     "elements": {
       "xAxis": "Osa X: hodnoty škály (např. 0-100)",
       "yAxis": "Osa Y: stupeň příslušnosti (0-1, kde 1 je nejjistější)",
-      "gray": "Šedé trojúhelníky: jednotlivé expertní názory",
-      "blue": "Modrá čárkovaná čára: aritmetický průměr",
-      "green": "Zelená čárkovaná čára: medián",
-      "black": "Černá plná čára: nejlepší kompromis"
+      "opinions": "Tenké šedé trojúhelníky: jednotlivé expertní názory",
+      "mean": "Čárkovaná čára: aritmetický průměr",
+      "median": "Tečkovaná čára: medián",
+      "best": "Silná plná čára: nejlepší kompromis"
     },
     "tip": "Přepněte \"Zobrazit jednotlivé názory\" pro zobrazení, jak se názor každého experta srovnává s agregovaným výsledkem."
   },
