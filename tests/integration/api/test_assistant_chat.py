@@ -50,8 +50,8 @@ from api.config import get_settings
 from api.current_user import get_current_user
 from api.db.models import User
 from api.db.session import get_session
-from api.logging_context import ContextFilter
 from api.middleware.rate_limit import LIMIT_ASSISTANT_CHAT, limiter
+from api.observability.logging_context import ContextFilter
 from api.services.user_cache import InMemoryUserCache, get_user_cache
 from tests.integration.api.conftest import (
     build_test_app,

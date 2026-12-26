@@ -27,7 +27,7 @@ from api.assistant.rag.pipeline import (
 )
 from api.assistant.rag.screening import FlaggedChunk
 from api.config import get_settings
-from api.error_hooks import install_process_hooks
+from api.observability.error_hooks import install_process_hooks
 from api.utils.invisible import strip_invisible
 
 

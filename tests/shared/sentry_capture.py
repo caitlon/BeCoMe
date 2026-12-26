@@ -11,7 +11,7 @@ import sentry_sdk.integrations as sentry_integrations
 from sentry_sdk.transport import Transport
 
 from api.config import get_settings
-from api.sentry_filter import data_collection
+from api.observability.sentry_filter import data_collection
 
 # Not a credential: the host is a Sentry ingest name no test reaches, and the key is a placeholder.
 FAKE_DSN = "https://public@o0.ingest.sentry.io/0"

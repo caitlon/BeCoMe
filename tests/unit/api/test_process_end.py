@@ -48,7 +48,7 @@ real_init = sentry_sdk.init
 sentry_sdk.init = lambda **kwargs: real_init(**kwargs, transport=ToFile())
 
 import api.main
-from api.logging_config import JsonLogFormatter
+from api.observability.logging_config import JsonLogFormatter
 
 to_stdout = logging.StreamHandler(sys.stdout)
 to_stdout.setFormatter(JsonLogFormatter())

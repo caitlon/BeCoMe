@@ -18,7 +18,7 @@ import sentry_sdk
 from sentry_sdk.utils import event_from_exception
 
 from api.db import error_text
-from api.sentry_filter import CONNECTION_FAILURE_TAG, scrub_request_data
+from api.observability.sentry_filter import CONNECTION_FAILURE_TAG, scrub_request_data
 from tests.shared.database_errors import (
     SENTINEL as DATABASE_SENTINEL,
 )

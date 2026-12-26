@@ -42,7 +42,7 @@ checked, is in [`data-location.md`](data-location.md).
 | Input validation | Implemented | `api/schemas/` |
 | Configuration invariants per profile | Implemented | `api/config.py` |
 | Network and edge: Cloudflare, Access on dev, CORS, headers | Implemented | `api/main.py`, `api/middleware/origin_lock.py`, Cloudflare |
-| Logging, observability, and PII scrubbing | Implemented | `api/logging_config.py`, `api/logging_context.py` |
+| Logging, observability, and PII scrubbing | Implemented | `api/observability/logging_config.py`, `api/observability/logging_context.py` |
 | Secrets management and rotation | Implemented | Railway variables, [below](#secrets) |
 | Dependencies and code scanning | Implemented | `.github/dependabot.yml`, `.github/workflows/`, [below](#dependencies-and-code-scanning) |
 | GDPR export and erasure | Implemented | `api/routes/users.py` |
@@ -878,7 +878,7 @@ otherwise (`api/middleware/request_logging.py`).
 
 The deployed profiles emit structured JSON. Each request carries an `X-Request-ID`, and a
 context filter binds that request id and the acting user id onto every `api.*` log record
-through contextvars (`api/logging_context.py`), so a service or security log line traces
+through contextvars (`api/observability/logging_context.py`), so a service or security log line traces
 back to a request without threading identifiers by hand. Personal data stays out of the
 logs: what goes into the record is a truncated keyed digest (`email_hash`), never the
 address itself. The key matters, because anyone holding the logs can reproduce a plain
@@ -909,7 +909,7 @@ CSRF and rate-limit events carry it too.
 The value comes from `get_client_ip`, so a request without the origin secret logs the
 `unverified-origin` constant instead of an address. The privacy notice discloses this.
 Sentry events hold no client address. The backend leaves it out, including the `ip` field of
-the log records the SDK turns into breadcrumbs and event extras (`api/sentry_filter.py`,
+the log records the SDK turns into breadcrumbs and event extras (`api/observability/sentry_filter.py`,
 below). The browser SDK runs with `userInfo` off (`reportingOptions` in
 `frontend/src/lib/sentry.ts`), which tells Sentry not to infer the address of the sender.
 Sentry would still look up the city of that address, so the browser's events carry an empty
@@ -934,12 +934,12 @@ exactly the oracle the key in `hash_email` prevents, so no record in those modul
 account. That covers the traceback too: redis-py writes the text of a failed pipeline command, key
 included, into the error's message. A log traceback prints only the class of the error, and the
 error tracker's event holds no message of a Redis error, so for both the cut is a second layer.
-`api/redis_error_text.py` still cuts the error back to the server's reason before the three
+`api/observability/redis_error_text.py` still cuts the error back to the server's reason before the three
 throttles and the revocation store log it. The `RevocationStoreError` the store raises has a fixed
 message and keeps the Redis error as its cause. A connection error keeps the address of
 the store. The two in `api/auth/` name the flow (`key_prefix`, `op`), and the assistant's names
 only its event. The address-scoped event belongs at the call site in `api/routes/auth.py`, which
-has the keyed tag. Second, `api/logging_config.py` pins `sqlalchemy.engine` at WARNING, and that
+has the keyed tag. Second, `api/observability/logging_config.py` pins `sqlalchemy.engine` at WARNING, and that
 logger must stay above DEBUG on any deployed service: its DEBUG level prints bound query
 parameters, which on this schema means bcrypt hashes, addresses, names, and reset-token hashes
 shipped to the log drain in the clear. That pin matters because the dev deploy now runs at
@@ -1053,7 +1053,7 @@ receive, so that trigger stays unwatched until it is decided where metrics live.
 What Sentry receives of a request, and the frame locals of a traceback, are limited by separate
 settings, and the product needs both. Two layers keep request data out, and each is tested without
 the other (`tests/unit/api/test_sentry_collection.py`). The first is the SDK's own `data_collection`
-option (sentry-sdk 3.1.0), which `data_collection()` in `api/sentry_filter.py` builds and
+option (sentry-sdk 3.1.0), which `data_collection()` in `api/observability/sentry_filter.py` builds and
 `api/main.py` passes to `sentry_sdk.init`. The SDK's defaults for it collect widely: the user, the
 query string, request bodies, model and GraphQL data, the parameters of a query and frame locals. So
 every key is set on purpose. `user_info` is off, which leaves the client address off events and
@@ -1075,7 +1075,7 @@ this, because it matches local *names* against a denylist and the leaking local 
 hook looks into frame variables, so frame locals are the one kind of request data that only the SDK
 setting keeps out. As a second line of defence, the credential fields in `api/schemas/auth.py` carry
 `repr=False`, so those values stay out of any `repr()` regardless of who calls it. The second layer
-is three hooks in `api/sentry_filter.py`: one for events, one for spans and one for the breadcrumbs
+is three hooks in `api/observability/sentry_filter.py`: one for events, one for spans and one for the breadcrumbs
 of library log records. `before_send` is `filter_event`. It drops the repeats of a
 failed start or stop, described below, and runs `scrub_request_data` on every other event, which
 includes the events of the logging integration and of the SDK's unraisable-exception hook. That
@@ -1111,7 +1111,7 @@ so all three are listed. A failure of the assistant reaches Sentry through its l
 names the exception type only. The app passes `LoggingIntegration(level=None, event_level=ERROR,
 breadcrumb_level=INFO)`. An ERROR record becomes an issue and an INFO record becomes a breadcrumb.
 The request lines of the HTTP clients stay out of those breadcrumbs: `httpx`, `httpx2`, `urllib3`
-and `botocore` are pinned at WARNING in `api/logging_config.py`, because `httpx2` logs every request
+and `botocore` are pinned at WARNING in `api/observability/logging_config.py`, because `httpx2` logs every request
 at INFO with its full URL and `urllib3` a redirect with its target and the new location. The
 WARNING records of `urllib3.connectionpool` and `urllib3.connection` carry a request target too,
 and the SDK's logging integration ignores both loggers by default. A test notices if it stops.
@@ -1180,7 +1180,7 @@ Four hooks of the interpreter and the event loop print the message on their own,
 formatters, to stderr, which Railway keeps: the loop's default handler, which puts the `repr()` of
 its context into a log message (for a task nobody awaited, that `repr()` holds
 `exception=<Type('message')>`), `threading.excepthook`, `sys.unraisablehook` and `sys.excepthook`.
-`api/error_hooks.py` takes their place. `api/main.py` calls `install_process_hooks` once, before it
+`api/observability/error_hooks.py` takes their place. `api/main.py` calls `install_process_hooks` once, before it
 imports the modules that read the settings and open the rate limiter's storage, so the three hooks
 of the interpreter cover every thread and every unraisable exception from the import to the exit of
 the process. The lifespan sets the handler of the server's event loop at startup and puts the
@@ -1215,7 +1215,7 @@ does not change.
 
 A library's own log call follows none of the rules for `api.*`. It can format the exception it caught,
 a request target or the `repr()` of a task into the message, and then no formatter finds an
-exception to reduce. So `reduce_foreign_record` (`api/foreign_records.py`) rewrites the record of
+exception to reduce. So `reduce_foreign_record` (`api/observability/foreign_records.py`) rewrites the record of
 every logger outside `api`. The level, the logger, the traceback of `exc_info` and the first line of
 the message template stay, followed by the module and line that logged it, as in
 `error connecting in %r: %s [pool:680] (OperationalError)`. The type of an exception among the

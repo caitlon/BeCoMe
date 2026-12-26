@@ -441,9 +441,9 @@ def unhandled_exception_handler(request: Request, exc: Exception) -> JSONRespons
     """Handle any exception not covered by a more specific handler.
 
     Logs the traceback at ERROR level, with the exceptions reduced as ``SafeTextFormatter`` in
-    ``api/logging_config.py`` reduces them, and returns an opaque 500 so internal details never
-    leak to the client. The record names the type of the exception and the type of the first
-    exception its traceback prints (``root_cause_type``), which differ when the exception was
+    ``api/observability/logging_config.py`` reduces them, and returns an opaque 500 so internal
+    details never leak to the client. The record names the type of the exception and the type of the
+    first exception its traceback prints (``root_cause_type``), which differ when the exception was
     raised from or while handling another.
 
     :param request: FastAPI request

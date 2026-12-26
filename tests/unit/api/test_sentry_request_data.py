@@ -17,7 +17,7 @@ from sentry_sdk.utils import event_from_exception
 from api.auth.login_throttle import LOGIN_KEY_PREFIX, RedisLoginThrottle
 from api.db.error_text import exception_chain
 from api.dependencies import get_email_address_policy, get_registration_service
-from api.sentry_filter import ALLOWED_REQUEST_HEADERS, scrub_request_data
+from api.observability.sentry_filter import ALLOWED_REQUEST_HEADERS, scrub_request_data
 from tests.shared.database_errors import (
     CONNECT_NAMES,
     SENTINEL,

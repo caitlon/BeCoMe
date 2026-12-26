@@ -100,7 +100,7 @@ def captured_log_records(name: str) -> Iterator[list[logging.LogRecord]]:
     """Collect the records one logger emits, whatever level and propagation are set.
 
     ``pytest``'s ``caplog`` captures through the root logger, and
-    :func:`api.logging_config.setup_logging` sets ``propagate = False`` on the ``api``
+    :func:`api.observability.logging_config.setup_logging` sets ``propagate = False`` on the ``api``
     tree, so a record logged after any test has built an app would never reach it. This
     attaches a handler to the named logger itself instead, and pins its level so an
     earlier ``LOG_LEVEL`` cannot filter the record out before the handler sees it.

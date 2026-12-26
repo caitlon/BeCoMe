@@ -41,8 +41,8 @@ from api.exceptions import (
     ProjectOwnershipChangedError,
     ScaleExcludesOpinionsError,
 )
+from api.observability.sentry_filter import scrub_request_data
 from api.schemas.project import ProjectUpdate
-from api.sentry_filter import scrub_request_data
 from api.services import account_deletion_service, opinion_service, project_membership_service
 from api.services.account_deletion_service import AccountDeletionService
 from api.services.calculation_service import CalculationService

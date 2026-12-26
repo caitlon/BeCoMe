@@ -13,7 +13,7 @@ from uuid import UUID, uuid4
 import pytest
 from botocore.exceptions import ClientError, EndpointConnectionError, ParamValidationError
 
-from api.logging_config import JsonLogFormatter, SafeTextFormatter
+from api.observability.logging_config import JsonLogFormatter, SafeTextFormatter
 from api.services.storage.base import account_prefix
 from api.services.storage.exceptions import (
     StorageConfigurationError,

@@ -26,7 +26,7 @@ from api.assistant.rag.chunkers import ChunkerConfig, split
 from api.assistant.rag.enrich import chunk_key
 from api.assistant.rag.pipeline import load_captions, load_corpus
 from api.config import Settings, get_settings
-from api.error_hooks import install_process_hooks
+from api.observability.error_hooks import install_process_hooks
 
 
 def _read_captions_or_empty(settings: Settings, repo_root: Path) -> dict[str, str]:

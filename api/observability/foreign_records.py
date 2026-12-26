@@ -8,8 +8,9 @@ its author wrote, and loses the values that were put into it. A library that nob
 reduced; :data:`READABLE_LOGGERS` names the exceptions.
 
 The reduction works on the record, not on the formatted line, because a handler writes the extra
-fields of a record as well. :func:`reduce_foreign_record` is a filter for a handler, and the
-Sentry hooks in :mod:`api.sentry_filter` call it on the record behind an event or a breadcrumb.
+fields of a record as well. :func:`reduce_foreign_record` is a filter for a handler, and the Sentry
+hooks in :mod:`api.observability.sentry_filter` call it on the record behind an event or a
+breadcrumb.
 """
 
 import copy

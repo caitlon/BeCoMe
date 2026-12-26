@@ -3,10 +3,10 @@
 The SDK records every outgoing request of the httpx and standard-library integrations as a
 breadcrumb that holds its address. It appends the fragment to that address whatever the
 ``data_collection`` option says, and it keeps the query when ``url_query_params`` allows it. The
-filter in ``api/sentry_filter.py`` cuts both, and the credentials of the address. Each test
-starts Sentry with the app's own initialisation, hooks included, makes a request to a stub and
-reads what reaches the transport. The requests go to a stub on loopback, or to httpx's own
-mock transport, so nothing leaves the process.
+filter in ``api/observability/sentry_filter.py`` cuts both, and the credentials of the address. Each
+test starts Sentry with the app's own initialisation, hooks included, makes a request to a stub and
+reads what reaches the transport. The requests go to a stub on loopback, or to httpx's own mock
+transport, so nothing leaves the process.
 """
 
 import http.client
@@ -24,8 +24,8 @@ import pytest
 import sentry_sdk
 
 from api.config import get_settings
-from api.logging_config import _EXTERNAL_LOG_LEVELS, setup_logging
-from api.sentry_filter import data_collection
+from api.observability.logging_config import _EXTERNAL_LOG_LEVELS, setup_logging
+from api.observability.sentry_filter import data_collection
 from tests.shared.sentry_capture import KeepEnvelopes, app_sentry
 
 # Obviously fake values that stand where a fragment, a query value and a password would be.

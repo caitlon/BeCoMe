@@ -18,7 +18,7 @@ from slowapi.errors import RateLimitExceeded
 from starlette.responses import Response
 
 from api.config import Settings, get_settings
-from api.foreign_records import reduce_foreign_record
+from api.observability.foreign_records import reduce_foreign_record
 from api.redis_timeouts import REDIS_TIMEOUTS
 from api.store_threads import run_in_store_thread
 from api.utils.client_ip import get_client_ip
