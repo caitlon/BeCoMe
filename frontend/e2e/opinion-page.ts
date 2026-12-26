@@ -19,16 +19,17 @@ export const OPINION = {
 
 interface Options {
   readonly scale?: readonly [number, number];
+  /** The expert has an opinion already, `OPINION`. */
+  readonly saved?: boolean;
   /** Answers a save; without it every save succeeds. */
   readonly refusal?: () => { status: number; code?: string } | null;
   readonly onSave?: (request: Request) => void;
 }
 
 /**
- * Opens a project of a signed-in expert who has no opinion yet. Nothing needs the API: routes
- * answer every request.
+ * Opens a project of a signed-in expert. Nothing needs the API: routes answer every request.
  */
-export async function openProject(page: Page, { scale = [100, 1000], refusal, onSave }: Options = {}) {
+export async function openProject(page: Page, { scale = [100, 1000], saved = false, refusal, onSave }: Options = {}) {
   const project = {
     id: 'p1',
     name: 'Flood protection',
@@ -42,7 +43,7 @@ export async function openProject(page: Page, { scale = [100, 1000], refusal, on
     is_example: false,
     role: 'expert',
   };
-  let opinions: unknown[] = [];
+  let opinions: unknown[] = saved ? [OPINION] : [];
   // The last route registered is asked first.
   await page.route('**/api/v1/**', (route) => route.fulfill({ status: 404, json: { detail: 'Not found' } }));
   await page.route('**/api/v1/auth/me', (route) => route.fulfill({ json: USER }));
@@ -51,6 +52,10 @@ export async function openProject(page: Page, { scale = [100, 1000], refusal, on
   await page.route('**/api/v1/projects/p1/members', (route) => route.fulfill({ json: [] }));
   await page.route('**/api/v1/projects/p1/opinions', (route) => {
     const request = route.request();
+    if (request.method() === 'DELETE') {
+      opinions = [];
+      return route.fulfill({ status: 204 });
+    }
     if (request.method() !== 'POST') return route.fulfill({ json: opinions });
     onSave?.(request);
     const refused = refusal?.();

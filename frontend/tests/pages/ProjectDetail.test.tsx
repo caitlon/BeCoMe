@@ -674,7 +674,7 @@ describe('ProjectDetail - Opinion Form Validations', () => {
 
     await waitFor(() => {
       expect(
-        screen.getAllByText('Values must satisfy: lower ≤ peak ≤ upper').length
+        screen.getAllByText('Upper must not be below the peak').length
       ).toBeGreaterThan(0);
     });
     expect(mockApi.createOrUpdateOpinion).not.toHaveBeenCalled();
@@ -705,7 +705,7 @@ describe('ProjectDetail - Opinion Form Validations', () => {
 
     await waitFor(() => {
       expect(
-        screen.getAllByText('Values must satisfy: lower ≤ peak ≤ upper').length
+        screen.getAllByText('Lower must not be above the peak').length
       ).toBeGreaterThan(0);
     });
     expect(mockApi.createOrUpdateOpinion).not.toHaveBeenCalled();
@@ -1732,18 +1732,18 @@ describe('ProjectDetail - Responsive single layout', () => {
     await user.type(screen.getByLabelText(/peak/i), '40');
     await user.type(screen.getByLabelText(/upper/i), '80');
 
-    const peakInput = screen.getByLabelText(/peak/i);
+    const lowerInput = screen.getByLabelText(/lower/i);
     await user.click(screen.getByRole('button', { name: 'Save Opinion' }));
 
-    // The order violation (lower > peak) makes zod flag the peak field; the
+    // The order violation (lower > peak) makes zod flag the lower field; the
     // single mounted copy is the visible one, so error focus lands on it
     // rather than on a hidden duplicate (which left activeElement on <body>).
     await waitFor(() => {
-      expect(document.activeElement).toBe(peakInput);
+      expect(document.activeElement).toBe(lowerInput);
     });
     expect(document.activeElement).not.toBe(document.body);
     expect(
-      screen.getByText('Values must satisfy: lower ≤ peak ≤ upper'),
+      screen.getByText('Lower must not be above the peak'),
     ).toBeInTheDocument();
     expect(mockApi.createOrUpdateOpinion).not.toHaveBeenCalled();
   });

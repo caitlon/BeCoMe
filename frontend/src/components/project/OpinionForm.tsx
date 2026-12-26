@@ -1,4 +1,4 @@
-import { useId } from "react";
+import { useEffect, useId } from "react";
 import { Controller, useWatch } from "react-hook-form";
 import { useTranslation } from "react-i18next";
 import { CircleAlert } from "lucide-react";
@@ -14,7 +14,12 @@ import type { Refusal } from "@/components/forms/useRefusal";
 import { cn } from "@/lib/utils";
 import { ProjectWithRole, Opinion } from "@/types/api";
 import { scaleToX, trianglePoints } from "./triangle-geometry";
-import { OpinionFormOutput, OpinionFormReturn } from "./use-opinion-form";
+import {
+  ESTIMATE_FIELDS,
+  type EstimateField,
+  type OpinionFormOutput,
+  type OpinionFormReturn,
+} from "./use-opinion-form";
 
 interface OpinionFormProps {
   form: OpinionFormReturn;
@@ -29,15 +34,26 @@ interface OpinionFormProps {
 
 interface NumericFieldProps {
   form: OpinionFormReturn;
-  name: "lower" | "peak" | "upper";
+  name: EstimateField;
   label: string;
-  placeholder?: string;
   fieldId: string;
+  /** The line that gives the range of the scale, read after the error. */
+  rangeId: string;
 }
 
-const NumericField = ({ form, name, label, placeholder, fieldId }: NumericFieldProps) => {
+const NumericField = ({ form, name, label, fieldId, rangeId }: NumericFieldProps) => {
   const error = form.formState.errors[name];
   const errorId = `${fieldId}-error`;
+  // A field may speak once it was left, after a submit, and while it speaks already.
+  const maySpeak = (field: EstimateField) => {
+    const { touchedFields, isSubmitted, errors } = form.formState;
+    return Boolean(isSubmitted || touchedFields[field] || errors[field]);
+  };
+  // A field mounted anew, with the layout or the tab, is empty where it held no number, and its
+  // message would then be about text that is gone.
+  useEffect(() => {
+    if (form.getFieldState(name).error) void form.trigger(name);
+  }, [form, name]);
 
   return (
     <div className="space-y-2">
@@ -53,27 +69,37 @@ const NumericField = ({ form, name, label, placeholder, fieldId }: NumericFieldP
               id={fieldId}
               type="number"
               required
-              placeholder={placeholder}
               // The padding also moves the spinner of the browser clear of the icon. It is tighter
               // than in a wide field: more would cut "1234.75" off in Firefox at 1024px.
               className={cn("font-mono", error && "border-destructive pr-8")}
               aria-invalid={!!error}
-              aria-describedby={error ? errorId : undefined}
+              aria-describedby={[error && errorId, rangeId].filter(Boolean).join(" ")}
               {...field}
+              ref={(input) => {
+                field.ref(input);
+                form.estimates.set(name, input);
+              }}
               onChange={(event) => {
                 field.onChange(event);
-                // The "lower <= peak <= upper" rule attaches its error to `peak`, so editing
-                // any sibling must re-check the group, or a corrected value leaves a
-                // stale cross-field error behind. Re-validate only the SIBLINGS already allowed
-                // to show errors (touched, or every field once submitted), never the field being
-                // typed into: form.trigger([name]) validates eagerly and would bypass
-                // mode:"onTouched", flashing an error mid-keystroke. RHF still revalidates the
-                // edited field itself through its own onTouched/reValidate path.
-                const { touchedFields, isSubmitted } = form.formState;
-                const group = (["lower", "peak", "upper"] as const).filter(
-                  (candidate) => candidate !== name && (isSubmitted || touchedFields[candidate]),
-                );
+                // A rule between two numbers stands at one field and is settled at another, so
+                // every standing error is judged anew. Only those: a first report comes when a
+                // field is left, not while the number it is compared with is half typed.
+                const group = ESTIMATE_FIELDS.filter((other) => form.formState.errors[other]);
                 if (group.length) void form.trigger(group);
+              }}
+              // React reports no change of a field whose value stays empty, as "-" leaves it.
+              onInput={(event) => {
+                if (event.currentTarget.value === "" && maySpeak(name)) void form.trigger(name);
+              }}
+              onBlur={() => {
+                field.onBlur();
+                // Now a filled field may speak too, one never touched, as a saved bound that the
+                // new peak passes. An empty one is not asked for yet.
+                void form.trigger(
+                  ESTIMATE_FIELDS.filter(
+                    (other) => other === name || maySpeak(other) || form.getValues(other),
+                  ),
+                );
               }}
             />
           )}
@@ -103,6 +129,7 @@ export const OpinionForm = ({
   const previewTitleId = useId();
   const hintId = useId();
   const fieldIdPrefix = useId();
+  const rangeId = `${fieldIdPrefix}-range`;
 
   const { lower, peak, upper } = useWatch({ control: form.control });
   const positionError = form.formState.errors.position;
@@ -164,24 +191,25 @@ export const OpinionForm = ({
                 form={form}
                 name="lower"
                 label={tFuzzy("fuzzy.lowerDesc")}
-                placeholder={String(project.scale_min)}
                 fieldId={`${fieldIdPrefix}-lower`}
+                rangeId={rangeId}
               />
               <NumericField
                 form={form}
                 name="peak"
                 label={tFuzzy("fuzzy.peakDesc")}
                 fieldId={`${fieldIdPrefix}-peak`}
+                rangeId={rangeId}
               />
               <NumericField
                 form={form}
                 name="upper"
                 label={tFuzzy("fuzzy.upperDesc")}
-                placeholder={String(project.scale_max)}
                 fieldId={`${fieldIdPrefix}-upper`}
+                rangeId={rangeId}
               />
             </div>
-            <p className="text-xs text-muted-foreground mt-2">
+            <p id={rangeId} className="text-xs text-muted-foreground mt-2">
               {t("detail.range")}: {project.scale_min}-{project.scale_max} {project.scale_unit}
             </p>
           </fieldset>

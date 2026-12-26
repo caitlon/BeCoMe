@@ -83,21 +83,119 @@ for (const width of [1280, 1024, 640, 320]) {
       const peak = estimate(page, 'Peak');
       const upper = estimate(page, 'Upper');
 
-      // Below the scale: the lower value is marked.
+      // All three below the scale.
       await lower.fill('99.5');
       await peak.fill('99.5');
       await upper.fill('99.5');
       await position(page).fill('Director');
       await save(page).click();
-      await expect(lower).toHaveAttribute('aria-invalid', 'true');
+      for (const field of [lower, peak, upper]) await expect(field).toHaveAttribute('aria-invalid', 'true');
       for (const field of [lower, peak, upper]) await expectWhole(field);
 
-      // Out of order and above the scale: the peak and the upper value are marked.
+      // Lower and upper above the scale, the peak still below it.
       await lower.fill('1234.75');
       await upper.fill('1234.75');
-      await expect(peak).toHaveAttribute('aria-invalid', 'true');
-      await expect(upper).toHaveAttribute('aria-invalid', 'true');
+      for (const field of [lower, peak, upper]) await expect(field).toHaveAttribute('aria-invalid', 'true');
       for (const field of [lower, peak, upper]) await expectWhole(field);
     });
   });
 }
+
+test.describe('What is typed into an estimate and is no number', () => {
+  const NOT_A_NUMBER = 'This is not a number. Enter one such as 12.5.';
+
+  test('is named once the field is left, and the opinion is saved once corrected', async ({ page }) => {
+    let saves = 0;
+    await openProject(page, { onSave: () => saves++ });
+    const lower = estimate(page, 'Lower');
+
+    await position(page).fill('Director');
+    await page.keyboard.press('Tab');
+    await page.keyboard.type('-');
+    await expect(lower).toHaveAttribute('aria-invalid', 'false');
+    await page.keyboard.press('Tab');
+
+    await expect(lower).toHaveAccessibleDescription(`${NOT_A_NUMBER} Range: 100-1000 m`);
+
+    await lower.press('ControlOrMeta+a');
+    await page.keyboard.press('Backspace');
+    await expect(lower).toHaveAccessibleDescription('Enter a number Range: 100-1000 m');
+    // With a decimal point, as the example of the message has it.
+    await page.keyboard.type('125.5');
+    await expect(lower).toHaveAttribute('aria-invalid', 'false');
+
+    const peak = estimate(page, 'Peak');
+    await peak.focus();
+    await page.keyboard.type('1e');
+    await page.keyboard.press('Tab');
+    await expect(peak).toHaveAccessibleDescription(`${NOT_A_NUMBER} Range: 100-1000 m`);
+
+    await peak.focus();
+    await page.keyboard.press('ControlOrMeta+a');
+    await page.keyboard.type('300');
+    await page.keyboard.press('Tab');
+    await page.keyboard.type('400');
+    await page.keyboard.press('Enter');
+
+    await expect(page.getByText('Opinion saved', { exact: true })).toBeVisible();
+    expect(saves).toBe(1);
+  });
+
+  test('is gone from the field once the opinion is deleted', async ({ page }) => {
+    await openProject(page, { saved: true });
+    const lower = estimate(page, 'Lower');
+    await lower.press('ControlOrMeta+a');
+    await page.keyboard.press('Backspace');
+    await page.keyboard.type('-');
+    await expect.poll(() => lower.evaluate((input: HTMLInputElement) => input.validity.badInput)).toBe(true);
+
+    // By keyboard: the error that appears as the field is left moves the link under a pointer.
+    await page.getByRole('button', { name: 'Delete my opinion' }).press('Enter');
+    await page.getByRole('button', { name: 'Delete opinion' }).press('Enter');
+    await expect(save(page)).toBeVisible();
+
+    await expect.poll(() => lower.evaluate((input: HTMLInputElement) => input.validity.badInput)).toBe(false);
+  });
+});
+
+test.describe('The order of the three values', () => {
+  test('is told at the field that breaks it, and the repaired opinion is saved, by keyboard', async ({ page }) => {
+    let saves = 0;
+    await openProject(page, { onSave: () => saves++ });
+    const lower = estimate(page, 'Lower');
+    const peak = estimate(page, 'Peak');
+    const upper = estimate(page, 'Upper');
+
+    await position(page).focus();
+    await page.keyboard.type('Director');
+    await page.keyboard.press('Tab');
+    await page.keyboard.type('500');
+    await page.keyboard.press('Tab');
+    await page.keyboard.type('300');
+    await page.keyboard.press('Tab');
+
+    await expect(lower).toHaveAccessibleDescription('Lower must not be above the peak Range: 100-1000 m');
+    await expect(peak).toHaveAttribute('aria-invalid', 'false');
+
+    await lower.focus();
+    await page.keyboard.press('ControlOrMeta+a');
+    await page.keyboard.type('200');
+    await expect(lower).toHaveAttribute('aria-invalid', 'false');
+    await upper.focus();
+    await page.keyboard.type('250');
+    await page.keyboard.press('Tab');
+
+    await expect(upper).toHaveAccessibleDescription('Upper must not be below the peak Range: 100-1000 m');
+    await expect(lower).toHaveAttribute('aria-invalid', 'false');
+    await expect(peak).toHaveAttribute('aria-invalid', 'false');
+
+    await upper.focus();
+    await page.keyboard.press('ControlOrMeta+a');
+    await page.keyboard.type('400');
+    await expect(upper).toHaveAttribute('aria-invalid', 'false');
+    await page.keyboard.press('Enter');
+
+    await expect(page.getByText('Opinion saved', { exact: true })).toBeVisible();
+    expect(saves).toBe(1);
+  });
+});
