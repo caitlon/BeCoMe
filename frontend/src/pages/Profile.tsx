@@ -37,7 +37,12 @@ import { useToast } from "@/hooks/use-toast";
 import { useDocumentTitle } from "@/hooks/useDocumentTitle";
 import { usePasswordChecklist } from "@/hooks/usePasswordChecklist";
 import { useSubmitOnce } from "@/hooks/use-submit-once";
-import { buildPasswordSchema, NAME_REGEX, requireMatchingPasswords } from "@/lib/validation";
+import {
+  buildPasswordSchema,
+  NAME_REGEX,
+  rejudgeConfirmation,
+  requireMatchingPasswords,
+} from "@/lib/validation";
 import { fullName, initials } from "@/lib/names";
 
 interface ProfileFormData {
@@ -417,7 +422,7 @@ const Profile = () => {
                     error={passwordForm.formState.errors.newPassword}
                     aria-describedby={passwordChecklist.shown ? passwordChecklist.id : undefined}
                     required
-                    {...passwordForm.register("newPassword")}
+                    {...passwordForm.register("newPassword", rejudgeConfirmation(passwordForm))}
                   />
                   <ValidationChecklist
                     id={passwordChecklist.id}

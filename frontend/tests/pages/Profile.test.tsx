@@ -1091,6 +1091,26 @@ describe('Profile - a password change sent wrongly', () => {
     expect(mockApi.changePassword).toHaveBeenCalledOnce();
   });
 
+  it('judges the confirmation anew when the new password is repaired', async () => {
+    const user = userEvent.setup();
+    render(<Profile />);
+    const next = screen.getByLabelText('New Password');
+    const again = screen.getByLabelText('Confirm New Password');
+    await user.type(screen.getByLabelText('Current Password'), 'OldPassword1!@#');
+    await user.type(next, 'BrandNewPass456!x');
+    await user.type(again, 'BrandNewPass456!');
+    await user.type(next, '{Backspace}');
+    await waitFor(() => expect(again).toHaveAttribute('aria-invalid', 'false'));
+    await user.type(next, 'x');
+    await user.click(getUpdate());
+    const mismatch = await screen.findByText('Passwords must match');
+    await user.type(next, 'y');
+    expect(screen.getByText('Passwords must match')).toBe(mismatch);
+    await user.type(next, '{Backspace}{Backspace}');
+    await waitFor(() => expect(mismatch).not.toBeInTheDocument());
+    expect(screen.queryByText(/can't be sent yet/)).not.toBeInTheDocument();
+  });
+
   it('tells a wrong current password at its field alone', async () => {
     const user = userEvent.setup();
     mockApi.changePassword.mockRejectedValueOnce(

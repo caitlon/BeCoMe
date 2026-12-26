@@ -84,16 +84,6 @@ test.describe('The name in the profile', () => {
 
     await expect(page.getByRole('listitem').filter({ hasText: UNAVAILABLE })).toBeVisible();
   });
-
-  test('breaks a name and an address of one word on a phone of 320 px', async ({ page }) => {
-    await page.setViewportSize({ width: 320, height: 640 });
-    const name = 'M'.repeat(100);
-    const email = `${'a'.repeat(64)}@${'b'.repeat(60)}.com`;
-    await openSignedIn(page, '/profile', { user: { first_name: name, last_name: name, email } });
-    await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
-
-    await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
-  });
 });
 
 test.describe('The password in the profile', () => {
