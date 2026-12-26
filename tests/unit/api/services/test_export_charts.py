@@ -7,9 +7,10 @@ reader had probably not been looking at.
 
 from dataclasses import replace
 from datetime import UTC, datetime
+from itertools import combinations
 
 import pytest
-from reportlab.graphics.shapes import Circle, Drawing, Line, PolyLine, String
+from reportlab.graphics.shapes import Circle, Drawing, Line, PolyLine, Rect, String
 from reportlab.pdfbase.pdfmetrics import stringWidth
 
 from api.services.export.data import (
@@ -18,6 +19,7 @@ from api.services.export.data import (
     ReportLang,
     ResultExportData,
 )
+from api.services.export.fonts import FONT_MONO
 from api.services.export.fuzzy_chart import (
     build_centroid_chart,
     build_landscape_chart,
@@ -58,6 +60,83 @@ def _shapes(drawing: Drawing, kind: type) -> list:
     return [shape for shape in drawing.contents if isinstance(shape, kind)]
 
 
+def _dots(drawing: Drawing) -> list:
+    """Return the circles on a strip's axis, leaving out the key under it."""
+    circles = _shapes(drawing, Circle)
+    key_height = min(circle.cy for circle in circles)
+    return [circle for circle in circles if circle.cy > key_height]
+
+
+_BUILDERS = [build_landscape_chart, build_triangle_chart, build_centroid_chart]
+
+# Scale bounds, then where the mean and the median stand on that scale.
+_CASES = {
+    "far-apart": (0.0, 100.0, 20.0, 70.0),
+    "equal": (0.0, 100.0, 40.0, 40.0),
+    "nearly-equal": (0.0, 100.0, 40.0, 40.01),
+    "median-smaller": (0.0, 100.0, 70.0, 20.0),
+    "at-start": (0.0, 100.0, 0.0, 0.0),
+    "at-end": (0.0, 100.0, 100.0, 100.0),
+    "one-each-end": (0.0, 100.0, 0.0, 100.0),
+    "low-spread": (0.0, 100.0, 0.0, 20.0),
+    "high-spread": (0.0, 100.0, 80.0, 100.0),
+    "long-numbers": (0.0, 2_000_000.0, 1_250_000.0, 1_250_000.0),
+}
+
+
+def _case(name: str) -> ResultExportData:
+    """Build a result whose measures stand where a named case puts them."""
+    scale_min, scale_max, mean, median = _CASES[name]
+    best = (mean + median) / 2
+    return replace(
+        _data(),
+        scale_min=scale_min,
+        scale_max=scale_max,
+        max_error=abs(mean - median) / 2,
+        arithmetic_mean=FuzzyTriple(mean, mean, mean),
+        median=FuzzyTriple(median, median, median),
+        best_compromise=FuzzyTriple(best, best, best),
+        opinions=tuple(OpinionRow("E", "A", v, v, v) for v in (mean, median)),
+    )
+
+
+def _extent(shape) -> tuple[float, float, float, float]:
+    """Return the left, bottom, right and top of one shape."""
+    if isinstance(shape, Circle):
+        return shape.cx - shape.r, shape.cy - shape.r, shape.cx + shape.r, shape.cy + shape.r
+    if isinstance(shape, Rect):
+        return shape.x, shape.y, shape.x + shape.width, shape.y + shape.height
+    if isinstance(shape, String):
+        width = stringWidth(shape.text, shape.fontName, shape.fontSize)
+        left = shape.x - {"start": 0.0, "middle": width / 2, "end": width}[shape.textAnchor]
+        return left, shape.y, left + width, shape.y + shape.fontSize
+    points = (
+        shape.points if isinstance(shape, PolyLine) else [shape.x1, shape.y1, shape.x2, shape.y2]
+    )
+    return min(points[::2]), min(points[1::2]), max(points[::2]), max(points[1::2])
+
+
+def _assert_inside(drawing: Drawing) -> None:
+    """Assert that every shape lies within the canvas."""
+    for shape in drawing.contents:
+        left, bottom, right, top = _extent(shape)
+        assert left >= -0.01 and right <= drawing.width + 0.01, f"{shape.__dict__}"
+        assert bottom >= -0.01 and top <= drawing.height + 0.01, f"{shape.__dict__}"
+
+
+def _measure_labels(drawing: Drawing, labels) -> list[String]:
+    """Return the labels of the mean, the median and the compromise, in that order."""
+    names = (labels.legend_mean, labels.legend_median, labels.best_short)
+    return [
+        next(s for s in _shapes(drawing, String) if s.text.startswith(f"{name} ")) for name in names
+    ]
+
+
+def _measure_colors(palette) -> tuple:
+    """Return the colours of the mean, the median and the compromise, in that order."""
+    return palette.chart_mean, palette.chart_median, palette.foreground
+
+
 class TestLandscapeChart:
     """One axis, a dot per expert, and the three aggregates marked on it."""
 
@@ -71,7 +150,7 @@ class TestLandscapeChart:
         drawing = build_landscape_chart(_data(count), get_labels(ReportLang.EN), palette)
 
         # THEN there is a dot for each opinion, plus the compromise marker
-        assert len(_shapes(drawing, Circle)) == count + 1
+        assert len(_dots(drawing)) == count + 1
 
     def test_the_compromise_marker_sits_at_its_centroid(self):
         """The marker's x is the compromise centroid mapped onto the axis."""
@@ -89,19 +168,7 @@ class TestLandscapeChart:
 
 
 class TestCentroidChart:
-    """One dot per opinion centroid, with the three aggregates as dashed lines."""
-
-    def test_each_aggregate_gets_a_dashed_line(self):
-        """Mean, median and compromise are dashed, as they are on the page."""
-        # GIVEN a result
-        palette = get_palette(ReportTheme.LIGHT)
-
-        # WHEN the centroid view is built
-        drawing = build_centroid_chart(_data(), get_labels(ReportLang.EN), palette)
-
-        # THEN exactly three lines are dashed
-        dashed = [line for line in _shapes(drawing, Line) if line.strokeDashArray]
-        assert len(dashed) == 3
+    """One dot per opinion centroid, with the three aggregates as lines."""
 
     def test_it_draws_one_dot_per_opinion(self):
         """Every expert's centroid is a dot."""
@@ -112,7 +179,7 @@ class TestCentroidChart:
         )
 
         # THEN each opinion is represented
-        assert len(_shapes(drawing, Circle)) == 7
+        assert len(_dots(drawing)) == 7
 
 
 class TestAllThreeViewsAreInTheReport:
@@ -129,41 +196,153 @@ class TestAllThreeViewsAreInTheReport:
 
         # THEN there are three, and the first has a dot per expert
         assert len(drawings) == 3
-        assert len(_shapes(drawings[0], Circle)) == len(_data().opinions) + 1
+        assert len(_dots(drawings[0])) == len(_data().opinions) + 1
         assert _shapes(drawings[1], PolyLine), "the second view is the triangle"
 
 
+class TestTheMeasuresReadWithoutColour:
+    """Line style and a label beside each line say what colour alone used to."""
+
+    @pytest.mark.parametrize("build", _BUILDERS)
+    def test_each_measure_has_its_own_dash_or_width(self, build):
+        """The mean is dashed, the median dotted and the compromise solid and heavier."""
+        # GIVEN a result
+        palette = get_palette(ReportTheme.LIGHT)
+
+        # WHEN a view is built
+        drawing = build(_data(), get_labels(ReportLang.EN), palette)
+
+        # THEN every line of one measure carries its dash, whatever the colour
+        lines = _shapes(drawing, Line) + _shapes(drawing, PolyLine)
+        dashes = [
+            {tuple(s.strokeDashArray or ()) for s in lines if s.strokeColor == colour}
+            for colour in _measure_colors(palette)
+        ]
+        assert dashes == [{(6, 3)}, {(1.5, 3)}, {()}]
+
+        # AND the compromise is the heaviest
+        widths = [
+            max(s.strokeWidth for s in lines if s.strokeColor == colour)
+            for colour in _measure_colors(palette)
+        ]
+        assert widths[2] > max(widths[:2])
+
+    @pytest.mark.parametrize("lang", list(ReportLang))
+    @pytest.mark.parametrize("build", _BUILDERS)
+    def test_each_line_carries_its_name_and_value(self, build, lang: ReportLang):
+        """The labels give the centroid to two decimals."""
+        # GIVEN a result
+        data = _data()
+        labels = get_labels(lang)
+
+        # WHEN a view is built
+        drawing = build(data, labels, get_palette(ReportTheme.LIGHT))
+
+        # THEN each measure is named with its value
+        mean, median, best = (label.text for label in _measure_labels(drawing, labels))
+        assert mean == f"{labels.legend_mean} {data.arithmetic_mean.centroid:.2f}"
+        assert median == f"{labels.legend_median} {data.median.centroid:.2f}"
+        caption = f"{labels.best_short} {data.best_compromise.centroid:.2f}"
+        if build is build_landscape_chart:
+            caption = f"{caption} \u00b1 {data.max_error:.2f}"
+        assert best == caption
+
+    @pytest.mark.parametrize("case", list(_CASES))
+    @pytest.mark.parametrize("build", _BUILDERS)
+    def test_each_line_reaches_the_row_of_its_own_label(self, build, case: str):
+        """The mean and median stand beside their labels, the compromise under its own."""
+        # GIVEN a result
+        labels = get_labels(ReportLang.EN)
+        palette = get_palette(ReportTheme.LIGHT)
+
+        # WHEN a view is built
+        drawing = build(_case(case), labels, palette)
+
+        # THEN each line ends level with the text of its row
+        tops = [
+            next(s.y2 for s in _shapes(drawing, Line) if s.strokeColor == colour)
+            for colour in _measure_colors(palette)
+        ]
+        mean, median, best = _measure_labels(drawing, labels)
+        assert mean.y < tops[0] <= mean.y + mean.fontSize
+        assert median.y < tops[1] <= median.y + median.fontSize
+        assert tops[2] < best.y
+
+    @pytest.mark.parametrize("build", _BUILDERS[:2])
+    def test_a_label_crossed_by_a_line_stands_on_the_background(self, build):
+        """A patch of the page colour goes under the text and over the line."""
+        # GIVEN a compromise line that runs through the mean's label
+        labels = get_labels(ReportLang.CS)
+        palette = get_palette(ReportTheme.LIGHT)
+
+        # WHEN a view is built
+        drawing = build(_case("low-spread"), labels, palette)
+
+        # THEN the label has a patch behind it, drawn after the line
+        mean = _measure_labels(drawing, labels)[0]
+        left, _, right, _ = _extent(mean)
+        shapes = drawing.contents
+        crossing = [
+            s
+            for s in _shapes(drawing, Line)
+            if s.x1 == s.x2 and left < s.x1 < right and s.y2 > mean.y
+        ]
+        assert crossing
+        patch = next(
+            s
+            for s in _shapes(drawing, Rect)
+            if s.fillColor == palette.background and _extent(s)[1] < mean.y < _extent(s)[3]
+        )
+        assert patch.x <= left and patch.x + patch.width >= right
+        assert max(map(shapes.index, crossing)) < shapes.index(patch) < shapes.index(mean)
+
+
 class TestNothingIsDrawnOutsideItsCanvas:
-    """A shape drawn past the drawing's own height overprints what follows it."""
+    """A shape drawn past the drawing's own edges overprints what surrounds it."""
 
-    @pytest.mark.parametrize(
-        "build", [build_landscape_chart, build_triangle_chart, build_centroid_chart]
-    )
-    def test_every_shape_stays_within_the_drawing(self, build):
-        """No shape sits above the drawing's height or below zero.
+    @pytest.mark.parametrize("case", list(_CASES))
+    @pytest.mark.parametrize("lang", list(ReportLang))
+    @pytest.mark.parametrize("build", _BUILDERS)
+    def test_every_shape_stays_within_the_drawing_and_no_text_overlaps(
+        self, build, lang: ReportLang, case: str
+    ):
+        """Nothing leaves the canvas, and no text covers another.
 
-        The legend used to be placed from a module constant sized for the triangle
-        plot, so on the half-height strips it landed outside its own canvas and
+        A legend placed from a module constant once landed outside its own canvas and
         printed over the table beneath. Nothing failed; the page had to be looked at.
         """
         # GIVEN one of the three views
-        drawing = build(_data(), get_labels(ReportLang.EN), get_palette(ReportTheme.LIGHT))
+        drawing = build(_case(case), get_labels(lang), get_palette(ReportTheme.LIGHT))
 
-        # WHEN the vertical extent of every shape is measured
-        tops: list[float] = []
-        for shape in drawing.contents:
-            if isinstance(shape, Circle):
-                tops.append(shape.cy + shape.r)
-            elif isinstance(shape, Line):
-                tops.extend([shape.y1, shape.y2])
-            elif isinstance(shape, String):
-                tops.append(shape.y + shape.fontSize)
-            elif isinstance(shape, PolyLine):
-                tops.extend(shape.points[1::2])
+        # WHEN the extent of every shape is measured
+        boxes = [(s.text, _extent(s)) for s in _shapes(drawing, String)]
 
         # THEN all of it fits inside the canvas
-        assert max(tops) <= drawing.height, f"{max(tops)} > {drawing.height}"
-        assert min(tops) >= 0
+        _assert_inside(drawing)
+        # AND no two texts share any ground
+        for (first, a), (second, b) in combinations(boxes, 2):
+            apart = a[2] <= b[0] or b[2] <= a[0] or a[3] <= b[1] or b[3] <= a[1]
+            assert apart, f"{first!r} overlaps {second!r}"
+
+    @pytest.mark.parametrize("case", ["at-start", "low-spread", "high-spread", "at-end"])
+    @pytest.mark.parametrize("build", _BUILDERS)
+    def test_no_measure_line_strikes_through_an_axis_number(self, build, case: str):
+        """A value at either end of the scale must leave the scale's numbers readable."""
+        # GIVEN measures standing at or near an end of the scale
+        palette = get_palette(ReportTheme.LIGHT)
+
+        # WHEN a view is drawn
+        drawing = build(_case(case), get_labels(ReportLang.EN), palette)
+
+        # THEN no line of a measure passes through a number
+        lines = [s for s in _shapes(drawing, Line) if s.strokeColor in _measure_colors(palette)]
+        for number in (s for s in _shapes(drawing, String) if s.fontName == FONT_MONO):
+            left, bottom, right, top = _extent(number)
+            for line in lines:
+                half = line.strokeWidth / 2
+                beside = line.x1 + half <= left or line.x1 - half >= right
+                crosses = not beside and line.y1 < top and line.y2 > bottom
+                assert not crosses, f"a line crosses {number.text!r}"
 
 
 class TestNothingIsDrawnPastTheSides:
@@ -171,8 +350,9 @@ class TestNothingIsDrawnPastTheSides:
 
     @pytest.mark.parametrize("lang", list(ReportLang))
     @pytest.mark.parametrize("centroid", [0.0, 3.0, 50.0, 97.0, 100.0])
+    @pytest.mark.parametrize("build", _BUILDERS)
     def test_the_compromise_caption_stays_inside_the_drawing(
-        self, lang: ReportLang, centroid: float
+        self, build, lang: ReportLang, centroid: float
     ):
         """A compromise at either end of the scale must not push its label off.
 
@@ -184,23 +364,11 @@ class TestNothingIsDrawnPastTheSides:
         # GIVEN a compromise sitting at some point of the scale
         data = replace(_data(), best_compromise=FuzzyTriple(centroid, centroid, centroid))
 
-        # WHEN the landscape is drawn
-        drawing = build_landscape_chart(data, get_labels(lang), get_palette(ReportTheme.LIGHT))
+        # WHEN a view is drawn
+        drawing = build(data, get_labels(lang), get_palette(ReportTheme.LIGHT))
 
-        # THEN every label lies within the canvas, whichever way it is anchored
-        for shape in drawing.contents:
-            if not isinstance(shape, String):
-                continue
-            width = stringWidth(shape.text, shape.fontName, shape.fontSize)
-            left = {
-                "start": shape.x,
-                "end": shape.x - width,
-                "middle": shape.x - width / 2,
-            }[shape.textAnchor]
-            assert left >= -0.01, f"{shape.text!r} starts at {left:.1f}"
-            assert left + width <= drawing.width + 0.01, (
-                f"{shape.text!r} ends at {left + width:.1f}, past {drawing.width}"
-            )
+        # THEN every shape lies within the canvas, whichever way it is anchored
+        _assert_inside(drawing)
 
 
 class TestCentroidZoomsToTheData:
@@ -233,7 +401,7 @@ class TestCentroidZoomsToTheData:
         )
 
         # THEN the dots are spread out, not stacked
-        dots = sorted(shape.cx for shape in _shapes(drawing, Circle))
+        dots = sorted(shape.cx for shape in _dots(drawing))
         assert dots[-1] - dots[0] > drawing.width / 4
 
     def test_an_identical_panel_still_draws_an_axis(self):
@@ -254,6 +422,6 @@ class TestCentroidZoomsToTheData:
         )
 
         # THEN nothing divides by zero and the dots land in the middle
-        dots = [shape.cx for shape in _shapes(drawing, Circle)]
+        dots = [shape.cx for shape in _dots(drawing)]
         assert dots
         assert all(0 < x < drawing.width for x in dots)
