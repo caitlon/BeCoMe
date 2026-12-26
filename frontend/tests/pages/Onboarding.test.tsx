@@ -298,6 +298,12 @@ describe('Onboarding - Keyboard Navigation', () => {
 
     // Should still be on step 2 (keyboard nav skipped)
     expect(screen.getByText('Create a Project')).toBeInTheDocument();
+
+    // A click on a label puts the focus there too, and Escape still leaves the tour
+    await user.click(screen.getByText('Project Name'));
+    expect(inputs[0]).toHaveFocus();
+    await user.keyboard('{Escape}');
+    expect(mockNavigate).toHaveBeenCalledWith('/projects');
   });
 
   it('an Escape that an open menu has used does not leave the tour', async () => {

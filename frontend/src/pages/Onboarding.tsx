@@ -95,9 +95,11 @@ const Onboarding = () => {
   const progressText = t("progress", { current: currentStep + 1, total: totalSteps });
 
   const [announcement, setAnnouncement] = useState("");
-  const [spokenLanguage, setSpokenLanguage] = useState(i18n.language);
-  if (spokenLanguage !== i18n.language) {
-    setSpokenLanguage(i18n.language);
+  // In another language, or among another number of steps, the sentence no longer holds.
+  const wording = `${i18n.language} ${totalSteps}`;
+  const [spokenWording, setSpokenWording] = useState(wording);
+  if (spokenWording !== wording) {
+    setSpokenWording(wording);
     setAnnouncement("");
   }
   // The page keeps its scroll from the step before, and the new step is read out by its own heading.
@@ -132,13 +134,11 @@ const Onboarding = () => {
       // A menu or a dialog that has used the key marks it so.
       if (e.defaultPrevented) return;
       const target = e.target as HTMLElement | null;
-      if (
-        target &&
-        (target.isContentEditable ||
-          ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName))
-      ) {
-        return;
-      }
+      const isField =
+        target?.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(target?.tagName ?? "");
+      // Nothing is typed into a sample field, so Escape has nothing to undo there.
+      const isSample = target instanceof HTMLInputElement && target.readOnly;
+      if (isField && !(isSample && e.key === "Escape")) return;
       if (e.key !== "Escape" && isArrowTaken(e)) return;
 
       if (e.key === "ArrowRight" && !isLastStep) {
