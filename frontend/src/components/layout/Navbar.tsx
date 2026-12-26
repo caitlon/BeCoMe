@@ -23,10 +23,6 @@ import { CSRF_INVALID_CODE, HttpError } from "@/lib/errors";
 import { fullName, initials } from "@/lib/names";
 import { useMediaQuery } from "@/hooks/use-media-query";
 
-const FOCUSABLE = "a[href], button:not([disabled]), input, select, textarea, [tabindex]:not([tabindex='-1'])";
-/** What may be opened over the menu and then holds the focus itself. */
-const FOCUS_HOLDERS = "[role=dialog], [role=alertdialog], [role=menu]";
-
 export function Navbar() {
   const { t } = useTranslation();
   const { isAuthenticated, user, logout } = useAuth();
@@ -80,13 +76,13 @@ export function Navbar() {
     globalThis.location.href = '/';
   };
 
-  // While the menu covers the page, Tab stays in the header and Escape closes the menu.
+  // While the menu is open, Tab does not leave the header and Escape closes the menu.
   useEffect(() => {
     if (!isMenuOpen) return;
     const listening = new AbortController();
     const listen = <K extends keyof DocumentEventMap>(type: K, listener: (e: DocumentEventMap[K]) => void) =>
       document.addEventListener(type, listener, { signal: listening.signal });
-    // Set while a Tab is held down: only a focus moved by that key is taken back.
+    // Set while a Tab is held down: only a focus that this key moved out of the header is taken back.
     let tab: { backward: boolean; scrollY: number } | null = null;
     const forgetTab = () => {
       tab = null;
@@ -104,10 +100,11 @@ export function Navbar() {
     listen("pointerdown", forgetTab);
     listen("focusin", (e) => {
       const nav = navRef.current;
-      const target = e.target as Element;
-      if (!tab || !nav || nav.contains(target) || target.closest(FOCUS_HOLDERS)) return;
+      if (!tab || !nav || nav.contains(e.target as Node)) return;
+      // From a field of the page, a dialog or a toast the person goes on where they are.
+      if (e.relatedTarget && !nav.contains(e.relatedTarget as Node)) return;
       // The wide-layout row is in the DOM too, but not rendered.
-      const inHeader = Array.from(nav.querySelectorAll<HTMLElement>(FOCUSABLE)).filter(
+      const inHeader = Array.from(nav.querySelectorAll<HTMLElement>("a[href], button")).filter(
         (element) => element.getClientRects().length > 0
       );
       // The page behind the menu has scrolled to the control that had the focus for a moment. It goes
@@ -248,7 +245,7 @@ export function Navbar() {
             id="mobile-menu"
             role="region"
             aria-label={t("a11y.mobileNavigation")}
-            className="xl:hidden max-h-[calc(100dvh-4rem)] overflow-y-auto overscroll-contain bg-background/95 backdrop-blur-md border-b border-border"
+            className="xl:hidden max-h-[calc(100dvh-4rem)] scroll-py-2 overflow-y-auto overscroll-contain bg-background/95 backdrop-blur-md border-b border-border"
             initial={{ opacity: 0, height: 0 }}
             animate={{ opacity: 1, height: "auto" }}
             exit={{ opacity: 0, height: 0 }}

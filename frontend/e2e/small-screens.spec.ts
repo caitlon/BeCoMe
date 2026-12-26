@@ -20,6 +20,7 @@ async function openMenu(page: Page, { signedIn = true, language = 'en' as keyof 
   await page.getByRole('button', { name: NAMES[language].open }).press('Enter');
   const menu = page.locator('#mobile-menu');
   await expect(menu).toHaveAttribute('style', /height: auto/);
+  if (signedIn) await expect(menu.getByRole('button', { name: NAMES[language].signOut })).toBeVisible();
   return { menu, button: page.getByRole('button', { name: NAMES[language].close }) };
 }
 
@@ -98,13 +99,28 @@ test('the menu closes when the window grows to the wide layout', async ({ page }
 test('the page behind the open menu stays where it was', async ({ page }, testInfo) => {
   await page.setViewportSize(SIZES[1]);
   await openMenu(page);
-  await page.evaluate(() => window.scrollTo(0, 900));
+  await page.evaluate(() => window.scrollTo(0, 2000));
   const presses = await page.locator('nav[aria-label]').locator('a:visible, button:visible').count();
 
   for (let press = 0; press <= presses; press++) await page.keyboard.press(tabKey(testInfo));
 
   await focus(page);
-  expect(await page.evaluate(() => window.scrollY)).toBe(900);
+  // WebKit moves the page by a few pixels of its own.
+  expect(Math.abs((await page.evaluate(() => window.scrollY)) - 2000)).toBeLessThan(20);
+});
+
+test('a field of the page beside the open menu keeps the focus and its Tab', async ({ page }, testInfo) => {
+  await page.setViewportSize({ width: 1100, height: 900 });
+  await page.goto('/forgot-password');
+  await page.getByRole('button', { name: NAMES.en.open }).press('Enter');
+  await page.keyboard.press(tabKey(testInfo));
+  const field = page.getByRole('main').getByRole('textbox');
+
+  await field.click();
+  await expect(field).toBeFocused();
+  await page.keyboard.press(tabKey(testInfo));
+
+  await expect(page.getByRole('main').getByRole('button').first()).toBeFocused();
 });
 
 test('Sign Out under the pointer stays readable on the light page', async ({ page }) => {
