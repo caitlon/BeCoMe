@@ -128,6 +128,7 @@ function OpinionDots({ opinions, label, toX, y, width }: OpinionDotsProps) {
               onFocus={() => {
                 setStop(opinion.id);
                 setFocused(opinion.id);
+                setHovered(null);
               }}
               onBlur={() => setFocused(null)}
               onKeyDown={move}

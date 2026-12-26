@@ -163,6 +163,17 @@ describe('CentroidBarChart - pointer', () => {
     expect(screen.getByTestId('opinion-details')).toHaveTextContent('Bob Smith');
   });
 
+  it('follows the keys while the pointer rests on a dot', async () => {
+    const user = userEvent.setup();
+    render(chart());
+    await user.tab();
+    await user.hover(dots()[0]);
+
+    await user.keyboard('{ArrowRight}');
+
+    expect(screen.getByTestId('opinion-details')).toHaveTextContent('Clara');
+  });
+
   it('keeps the focus on the dot when its details are pressed, so their text can be read on', async () => {
     const user = userEvent.setup();
     render(chart());
