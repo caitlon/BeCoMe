@@ -19,7 +19,7 @@ from reportlab.pdfbase.pdfmetrics import stringWidth
 from api.services.export.data import ResultExportData
 from api.services.export.fonts import FONT_MONO, FONT_SANS, register_fonts
 from api.services.export.labels import ResultLabels
-from api.services.export.measure_labels import Measure, place_labels
+from api.services.export.measure_labels import Measure, centred, place_labels
 from api.services.export.theme import ExportPalette
 
 _WIDTH = 440.0
@@ -36,7 +36,7 @@ _MEAN_DASH: list[float] = [6, 3]
 _MEDIAN_DASH: list[float] = [1.5, 3]
 _BEST_WIDTH = 2.5
 
-_ROW_HEIGHT = 12.0
+_ROW_HEIGHT = 16.0
 # Height of a label's baseline above the bottom of its row, and of its text above that.
 _BASELINE = 3.0
 _TEXT_RISE = 7.0
@@ -219,9 +219,16 @@ def _add_axes(
 ) -> None:
     """Draw the plot box, membership ticks and value ticks."""
     for end_x, end_y in ((_PLOT_X1, _PLOT_Y0), (_PLOT_X0, _PLOT_Y1)):
-        axis = Line(_PLOT_X0, _PLOT_Y0, end_x, end_y, strokeColor=palette.subtitle)
-        axis.strokeWidth = 0.5
-        drawing.add(axis)
+        drawing.add(
+            Line(
+                _PLOT_X0,
+                _PLOT_Y0,
+                end_x,
+                end_y,
+                strokeColor=palette.subtitle,
+                strokeWidth=0.5,
+            )
+        )
     for membership in (0.0, 1.0):
         drawing.add(
             String(
@@ -256,12 +263,14 @@ def _add_axes(
 _STRIP_WIDTH = 440.0
 _STRIP_INSET = _STRIP_WIDTH * 0.1
 _STRIP_SPAN = _STRIP_WIDTH * 0.8
-_STRIP_AXIS_Y = 32.0
+_STRIP_AXIS_Y = 44.0
+# The compromise line reaches lowest under the axis, and the end numbers stand below it.
+_BEST_DEPTH = 18.0
+_END_BASELINE = _STRIP_AXIS_Y - _BEST_DEPTH - _TICK_SIZE - 2
 # The lowest label row starts clear of the dots.
 _STRIP_LABEL_FLOOR = _STRIP_AXIS_Y + 10
 _KEY_BASELINE = 4.0
 _KEY_RADIUS = 2.5
-_END_GAP = 3.0
 _DOT_OPACITY = 0.7
 
 
@@ -298,24 +307,19 @@ def _strip_axis(
             strokeWidth=0.5,
         )
     )
-    # The end values stand outside the axis, where no line of a measure strikes them out.
-    for value, anchor in ((low, "end"), (high, "start")):
+    for value, end in ((low, _STRIP_INSET), (high, _STRIP_INSET + _STRIP_SPAN)):
         text = f"{value:.1f}"
         room = stringWidth(text, FONT_MONO, _TICK_SIZE)
-        outer = (
-            max(_STRIP_INSET - _END_GAP, room)
-            if anchor == "end"
-            else min(_STRIP_INSET + _STRIP_SPAN + _END_GAP, drawing.width - room)
-        )
+        place = centred(Measure(end, room), drawing.width)
         drawing.add(
             String(
-                outer,
-                axis_y - 14,
+                place.x,
+                _END_BASELINE,
                 text,
                 fontName=FONT_MONO,
                 fontSize=_TICK_SIZE,
                 fillColor=palette.subtitle,
-                textAnchor=anchor,
+                textAnchor=place.anchor,
             )
         )
     return to_x
@@ -381,7 +385,7 @@ def build_landscape_chart(
         drawing,
         _marks(data, labels, palette, width=1.5, best_note=f" \u00b1 {data.max_error:.2f}"),
         xs,
-        feet=[axis_y - 10, axis_y - 10, axis_y - 18],
+        feet=[axis_y - 10, axis_y - 10, axis_y - _BEST_DEPTH],
         floor=_STRIP_LABEL_FLOOR,
         palette=palette,
     )

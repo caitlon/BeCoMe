@@ -7,7 +7,7 @@ reader had probably not been looking at.
 
 from dataclasses import replace
 from datetime import UTC, datetime
-from itertools import combinations
+from itertools import combinations, product
 
 import pytest
 from reportlab.graphics.shapes import Circle, Drawing, Line, PolyLine, Rect, String
@@ -81,6 +81,10 @@ _CASES = {
     "low-spread": (0.0, 100.0, 0.0, 20.0),
     "high-spread": (0.0, 100.0, 80.0, 100.0),
     "long-numbers": (0.0, 2_000_000.0, 1_250_000.0, 1_250_000.0),
+    "millions-at-start": (0.0, 10_000_000.0, 0.0, 0.0),
+    "millions-at-end": (0.0, 10_000_000.0, 10_000_000.0, 10_000_000.0),
+    "signed-at-start": (-1_000_000.0, 1_000_000.0, -1_000_000.0, -1_000_000.0),
+    "signed-at-end": (-1_000_000.0, 1_000_000.0, 1_000_000.0, 1_000_000.0),
 }
 
 
@@ -296,6 +300,29 @@ class TestTheMeasuresReadWithoutColour:
         assert patch.x <= left and patch.x + patch.width >= right
         assert max(map(shapes.index, crossing)) < shapes.index(patch) < shapes.index(mean)
 
+    @pytest.mark.parametrize("build", _BUILDERS[:2])
+    def test_a_covered_line_shows_again_above_its_patch(self, build):
+        """Enough of the line shows under the label above for the eye to follow it."""
+        # GIVEN every case, some of which stack a patched label under another
+        palette = get_palette(ReportTheme.LIGHT)
+        covered = 0
+
+        for case in _CASES:
+            # WHEN a view is built
+            drawing = build(_case(case), get_labels(ReportLang.EN), palette)
+
+            # THEN a line that goes on above a patch is seen there
+            patches = [s for s in _shapes(drawing, Rect) if s.fillColor == palette.background]
+            for patch, line in product(patches, _shapes(drawing, Line)):
+                left, _, right, top = _extent(patch)
+                if not (line.x1 == line.x2 and left < line.x1 < right and line.y1 < top < line.y2):
+                    continue
+                covered += 1
+                above = [_extent(s) for s in _shapes(drawing, String)]
+                bottoms = [b for x0, b, x1, _ in above if x0 <= line.x1 <= x1 and b >= top]
+                assert min([line.y2, *bottoms]) - top >= 4, case
+        assert covered
+
 
 class TestNothingIsDrawnOutsideItsCanvas:
     """A shape drawn past the drawing's own edges overprints what surrounds it."""
@@ -324,7 +351,19 @@ class TestNothingIsDrawnOutsideItsCanvas:
             apart = a[2] <= b[0] or b[2] <= a[0] or a[3] <= b[1] or b[3] <= a[1]
             assert apart, f"{first!r} overlaps {second!r}"
 
-    @pytest.mark.parametrize("case", ["at-start", "low-spread", "high-spread", "at-end"])
+    @pytest.mark.parametrize(
+        "case",
+        [
+            "at-start",
+            "low-spread",
+            "high-spread",
+            "at-end",
+            "millions-at-start",
+            "millions-at-end",
+            "signed-at-start",
+            "signed-at-end",
+        ],
+    )
     @pytest.mark.parametrize("build", _BUILDERS)
     def test_no_measure_line_strikes_through_an_axis_number(self, build, case: str):
         """A value at either end of the scale must leave the scale's numbers readable."""

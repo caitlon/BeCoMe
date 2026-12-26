@@ -38,11 +38,14 @@ class ExportPalette:
     """Colours used to render a report in one theme.
 
     :ivar background: Page fill, from ``--background``.
-    :ivar foreground: Body text and the triangle's compromise line, from ``--foreground``.
-    :ivar primary: The compromise marker on the strip charts, from ``--primary``.
+    :ivar foreground: Body text, the card frame and the compromise line of every chart,
+        from ``--foreground``.
+    :ivar primary: The compromise marker of the landscape and the dots of the centroid chart,
+        from ``--primary``.
     :ivar table_header: Fill behind table header rows, from ``--muted``.
-    :ivar subtitle: Secondary text and axis labels, from ``--muted-foreground``.
-    :ivar grid: Table rules and chart axes, from ``--border``.
+    :ivar subtitle: Secondary text, chart axes and the dots of the landscape, from
+        ``--muted-foreground``.
+    :ivar grid: Table rules and the track of the Δmax bar, from ``--border``.
     :ivar chart_mean: Arithmetic-mean series, from ``--chart-mean``.
     :ivar chart_median: Median series, from ``--chart-median``.
     :ivar agreement_high: Badge fill for high agreement, from ``--success``.
