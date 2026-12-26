@@ -182,8 +182,8 @@ The three calls that send a localised email, `register`, `resendVerification` an
   to `#main-content`, and announces `document.title` in a polite live region. It does nothing
   on the first load, so the skip link stays the first Tab stop.
 - **Dialogs.** Closing a dialog or a sheet gives the focus back to what opened it, the menu's
-  button when a menu row did (`src/hooks/use-return-focus.ts`). When that is gone or disabled,
-  the focus goes to `#main-content`.
+  button when a menu row did (`src/hooks/use-return-focus.ts`). When that is gone or disabled as
+  the dialog closes, the focus goes to `#main-content`.
 - **Loading placeholder.** While a page or the session check loads, `PageLoader` is the skip
   link's target and, if it held focus when the page replaces it, hands focus to that page's `main`.
 - **Page titles.** `useDocumentTitle` sets the title to `<page> - BeCoMe`; the home page passes

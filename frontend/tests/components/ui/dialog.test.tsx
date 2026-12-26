@@ -128,7 +128,11 @@ describe('DialogContent focus after closing', () => {
     const user = userEvent.setup();
     render(<Page />);
     const opener = screen.getByRole('button', { name: 'opener' });
-    opener.addEventListener('mousedown', (event) => event.preventDefault());
+    // Safari hands the focus of such a click to the nearest ancestor that can take it.
+    opener.addEventListener('mousedown', (event) => {
+      event.preventDefault();
+      screen.getByRole('main').focus();
+    });
     await user.click(opener);
     await screen.findByRole('dialog');
 

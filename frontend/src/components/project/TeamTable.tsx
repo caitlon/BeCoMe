@@ -72,7 +72,7 @@ export const TeamTable = ({
                   onClick={(e) => {
                     // A click beside the name focuses nothing, and the profile needs
                     // an element to give the focus back to.
-                    e.currentTarget.querySelector("button")?.focus();
+                    e.currentTarget.querySelector("button")?.focus({ preventScroll: true });
                     onMemberClick(member);
                   }}
                 >

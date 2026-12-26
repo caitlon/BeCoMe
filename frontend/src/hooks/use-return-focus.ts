@@ -48,10 +48,9 @@ export function useReturnFocus({ onOpenAutoFocus, onCloseAutoFocus }: AutoFocusH
       onCloseAutoFocus?.(event);
       if (event.defaultPrevented || !hasNoFocus()) return;
 
-      openerRef.current?.focus();
+      openerRef.current?.focus({ preventScroll: true });
       // The opener may be gone, disabled or never known.
       if (hasNoFocus()) document.getElementById("main-content")?.focus({ preventScroll: true });
-      if (!hasNoFocus()) event.preventDefault();
     },
   };
 }
