@@ -40,7 +40,8 @@ async function openPhone(browser: Browser, options = {}) {
 test('a toast shown before a dialog is closed over it, and the dialog stays', async ({ browser }) => {
   const { context, page } = await openPhone(browser);
   const { toast, close } = await openToast(page);
-  await page.getByRole('button', { name: 'New Project' }).tap();
+  // Not a tap: the toast may lie over the button, which is not what this test is about.
+  await page.getByRole('button', { name: 'New Project' }).dispatchEvent('click');
   const dialog = page.getByRole('dialog');
   await expect(dialog).toBeVisible();
 
