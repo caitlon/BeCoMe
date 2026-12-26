@@ -66,7 +66,7 @@
         "upperHint": "Optimistický odhad"
       },
       "tryIt": "Vyzkoušejte si to:",
-      "rule": "Hodnoty musí splňovat: Dolní ≤ Vrchol ≤ Horní",
+      "rule": "Hodnoty musí splňovat: 0 ≤ Dolní ≤ Vrchol ≤ Horní ≤ 100",
       "preview": "Váš trojúhelník se zobrazí zde",
       "previewTitle": "Náhled trojúhelníku",
       "yAxisLabel": "příslušnost",

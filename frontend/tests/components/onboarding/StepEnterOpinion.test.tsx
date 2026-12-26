@@ -167,6 +167,21 @@ describe('StepEnterOpinion', () => {
 
     expect(screen.getByText('Your triangle will appear here')).toBeInTheDocument();
     expect(screen.getByLabelText(/triangle preview/i).querySelector('polygon')).toBeNull();
+    expect(screen.getByText(/0 ≤ Lower ≤ Peak ≤ Upper ≤ 100/)).toBeInTheDocument();
+  });
+
+  it.each([
+    [/lower|dolní/i, '0'],
+    [/upper|horní/i, '100'],
+  ])('draws the triangle for a value at the end of the scale: %s %s', async (label, typed) => {
+    const user = userEvent.setup();
+    render(<StepEnterOpinion />);
+
+    const input = screen.getByLabelText(label);
+    await user.clear(input);
+    await user.type(input, typed);
+
+    expect(screen.getByLabelText(/triangle preview/i).querySelector('polygon')).not.toBeNull();
   });
 
   it('updates upper input value on change', async () => {

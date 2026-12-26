@@ -35,7 +35,7 @@ const parseOrFallback = (value: string, fallback: number) => {
   return Number.isNaN(parsed) ? fallback : parsed;
 };
 
-// A longer number is wider than the drawing of a narrow screen.
+// Two longer numbers do not fit side by side in the drawing of a narrow screen.
 const asDrawn = (value: number) => Math.round(value * 100) / 100;
 
 export function StepEnterOpinion() {
