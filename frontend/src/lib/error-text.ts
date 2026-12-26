@@ -166,7 +166,8 @@ export function knownText(message: string): string {
   const found = KNOWN_TEXTS.filter((text) => message.includes(text));
   const whole = found.filter((text) => !found.some((other) => other !== text && other.includes(text)));
   if (whole.length === 0) return REDACTED;
-  return whole.sort((a, b) => message.indexOf(a) - message.indexOf(b)).join(" [...] ");
+  whole.sort((a, b) => message.indexOf(a) - message.indexOf(b));
+  return whole.join(" [...] ");
 }
 
 /** An error with its causes and the errors it groups, as deep as the SDK follows them. */
