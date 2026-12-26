@@ -65,6 +65,17 @@ test.describe('Beside the page, on a desktop', () => {
     await expect(question).toHaveCount(1);
   });
 
+  // Safari passes over the buttons with a plain Tab, unless its user has set it otherwise.
+  test('a plain Tab from the question box leads to the page as well', async ({ page }) => {
+    await openPanel(page, '/faq');
+    await expect(box(page)).toBeFocused();
+
+    await page.keyboard.press('Tab');
+    if (await panel(page).locator(':focus').count()) await page.keyboard.press('Tab');
+
+    await expect(main(page)).toBeFocused();
+  });
+
   test('both ends of the panel lead to the page, and the end of the page leads back', async ({ page }, testInfo) => {
     const tab = tabKey(testInfo);
     await openPanel(page, '/faq');
@@ -207,6 +218,12 @@ test('on a phone the panel keeps the focus', async ({ page }, testInfo) => {
   for (let press = 0; press < 20; press++) {
     await page.keyboard.press(tabKey(testInfo));
     expect(await panel(page).evaluate((dialog) => dialog.contains(document.activeElement))).toBe(true);
+  }
+
+  for (const key of ['Tab', 'Shift+Tab']) {
+    await box(page).focus();
+    await page.keyboard.press(key);
+    await expect(panel(page).getByRole('button').and(page.locator(':focus')), key).toBeVisible();
   }
 });
 

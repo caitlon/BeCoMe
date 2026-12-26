@@ -660,6 +660,65 @@ describe('AssistantPanel', () => {
       expect(last).not.toHaveFocus();
     });
 
+    // Safari passes over the buttons with a plain Tab, so its focus leaves from the question box.
+    function tabFromTheBoxTo(next: HTMLElement, shiftKey: boolean) {
+      const question = screen.getByRole('textbox', { name: 'Your question' });
+      act(() => question.focus());
+      fireEvent.keyDown(question, { key: 'Tab', shiftKey });
+      act(() => next.focus());
+    }
+
+    // Radix keeps an invisible one at the start and at the end of the page.
+    function guard(end: 'first' | 'last') {
+      const guards = [...document.querySelectorAll<HTMLElement>('[data-radix-focus-guard]')];
+      return end === 'first' ? guards[0] : guards[guards.length - 1];
+    }
+
+    it.each([
+      ['Tab', false, 'last'],
+      ['Shift+Tab', true, 'first'],
+    ] as const)('goes to the page when a plain %s in Safari ends on a guard', async (_key, shift, end) => {
+      await openFrom('header opener');
+
+      tabFromTheBoxTo(guard(end), shift);
+
+      await waitFor(() => expect(screen.getByRole('main')).toHaveFocus());
+    });
+
+    it.each([
+      ['Tab', false, 'Close'],
+      ['Shift+Tab', true, 'Send'],
+    ] as const)('goes round on a phone when a plain %s in Safari leaves the sheet', async (_key, shift, name) => {
+      mockIsDesktop = false;
+      await openFrom('page opener');
+
+      tabFromTheBoxTo(screen.getByText('page opener'), shift);
+
+      await waitFor(() => expect(screen.getByRole('button', { name })).toHaveFocus());
+    });
+
+    it('goes round over the open menu of the header when a plain Tab in Safari ends on a guard', async () => {
+      await openFrom('header opener');
+      const menu = document.createElement('div');
+      menu.id = 'mobile-menu';
+      document.body.append(menu);
+
+      tabFromTheBoxTo(guard('last'), false);
+
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Close' })).toHaveFocus());
+      menu.remove();
+    });
+
+    it('leaves a field of the page the focus that a plain Shift+Tab in Safari gave it', async () => {
+      await openFrom('header opener');
+      const field = screen.getByRole('button', { name: 'page opener' });
+
+      tabFromTheBoxTo(field, true);
+      await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
+
+      expect(field).toHaveFocus();
+    });
+
     it('goes round in the panel on a phone with Option held', async () => {
       mockIsDesktop = false;
       const last = await openFrom('page opener');

@@ -184,16 +184,31 @@ export function AssistantPanel({ open, onOpenChange, projectId, userId, mode }: 
       ...event.currentTarget.querySelectorAll<HTMLElement>("a[href], button:not(:disabled), textarea"),
     ];
     if (event.shiftKey) controls.reverse();
-    if (document.activeElement !== controls[controls.length - 1]) return;
-
     const main = document.getElementById("main-content");
     const opener = main?.contains(openerRef.current) ? openerRef.current : null;
     const isPageInUse = isDesktop && !document.getElementById("mobile-menu");
     const target = isPageInUse ? (opener ?? main) : controls[0];
     if (!target) return;
-    event.preventDefault();
     // The start of the content is the whole page: a scroll to it would lose the place.
-    target.focus({ preventScroll: target === main });
+    const goOn = () => target.focus({ preventScroll: target === main });
+
+    if (document.activeElement === controls[controls.length - 1]) {
+      event.preventDefault();
+      goOn();
+      return;
+    }
+    // Safari passes over the buttons on a plain Tab, so this one may leave the panel from the question
+    // box. On a page in use it may go to a field there, but not to a guard, which nobody can see. Out of
+    // a modal sheet Radix has brought it back to where it was.
+    const panel = event.currentTarget;
+    const from = document.activeElement;
+    setTimeout(() => {
+      const now = document.activeElement;
+      const isLost = isPageInUse
+        ? now?.matches("[data-radix-focus-guard]")
+        : now === from || !panel.contains(now);
+      if (isLost) goOn();
+    });
   }
 
   return (
