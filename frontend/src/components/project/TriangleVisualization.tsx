@@ -72,7 +72,7 @@ export const TriangleVisualization = ({
           x={scale.x0 + scale.width}
           y={baseY + 16}
           width={width}
-          text={`${project.scale_max}${project.scale_unit ? ` ${project.scale_unit}` : ""}`}
+          text={[String(project.scale_max), project.scale_unit].filter(Boolean).join(" ")}
         />
 
         {showIndividual &&
