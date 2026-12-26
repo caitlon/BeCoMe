@@ -26,6 +26,7 @@ import {
 } from '@tests/factories/project';
 import { FakeBroadcastChannel } from '@tests/support/fake-broadcast-channel';
 import { reconnect } from '@tests/support/reconnect';
+import { deferred } from '@tests/support/deferred';
 import { setLanguage, setTimeZone } from '@tests/support/reader-settings';
 
 // Mock api
@@ -996,16 +997,20 @@ describe('Projects - Pagination', () => {
     expect(mockApi.getProjects).toHaveBeenLastCalledWith({ limit: 24, cursor: fresh[23].cursor });
   });
 
-  it('disables the load-more button while the list is refetching', async () => {
+  it('turns the load-more button off, still focusable, while the list is refetching', async () => {
     mockApi.getProjects.mockResolvedValueOnce(fullPage());
+    const user = userEvent.setup();
     render(<Projects />);
     const button = await screen.findByRole('button', { name: /load more/i });
-    expect(button).toBeEnabled();
+    expect(button).not.toHaveAttribute('aria-disabled');
 
     mockApi.getProjects.mockImplementation(() => new Promise(() => {}));
     refetchInBackground();
 
-    await waitFor(() => expect(button).toBeDisabled());
+    await waitFor(() => expect(button).toHaveAttribute('aria-disabled', 'true'));
+    expect(button).toBeEnabled();
+    await user.click(button);
+    expect(mockApi.getProjects).toHaveBeenCalledTimes(2);
   });
 });
 
@@ -1133,5 +1138,273 @@ describe('Projects - assistant history of a deleted project', () => {
 
     await waitFor(() => expect(storedKeys()).not.toContain(OWN));
     expect(screen.getByLabelText('panel project')).toHaveTextContent('proj-kept');
+  });
+});
+
+describe('Projects - focus after an action', () => {
+  const cards = (...names: string[]) =>
+    names.map((name) => createProjectWithRole({ id: `id-${name}`, name, role: 'admin' }));
+  const page = (first: number, length: number) =>
+    Array.from({ length }, (_, i) => createProjectListItem({ name: `Project ${first + i}` }));
+
+  type User = ReturnType<typeof userEvent.setup>;
+
+  const press = async (user: User, control: HTMLElement) => {
+    control.focus();
+    await user.keyboard('{Enter}');
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockApi.getProjects.mockReset();
+    mockApi.getInvitations.mockReset();
+    mockApi.getProjects.mockResolvedValue([]);
+    mockApi.getInvitations.mockResolvedValue([]);
+  });
+
+  describe('deleting a project', () => {
+    const deleteCard = async (names: string[], removed: string) => {
+      const user = userEvent.setup();
+      const loaded = cards(...names);
+      mockApi.getProjects.mockResolvedValue(loaded);
+      mockApi.deleteProject.mockResolvedValue(undefined);
+      render(<Projects />);
+      await screen.findByRole('link', { name: removed });
+      const refetch = deferred<unknown[]>();
+      mockApi.getProjects.mockReturnValue(refetch.promise);
+
+      await press(user, screen.getAllByRole('button', { name: /project options/i })[names.indexOf(removed)]);
+      await press(user, await screen.findByRole('menuitem', { name: /delete project/i }));
+      const question = await screen.findByRole('alertdialog');
+      await press(user, within(question).getByRole('button', { name: /delete project/i }));
+      await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
+
+      const arrive = async () => {
+        await act(async () => refetch.resolve(loaded.filter(({ name }) => name !== removed)));
+        await waitFor(() => expect(screen.queryByRole('link', { name: removed })).not.toBeInTheDocument());
+      };
+      return arrive;
+    };
+
+    it.each([
+      ['the next card', 'Second', 'Third'],
+      ['the card before when the last one goes', 'Third', 'Second'],
+    ])('leaves the focus on %s', async (_case, removed, expected) => {
+      const arrive = await deleteCard(['First', 'Second', 'Third'], removed);
+
+      const target = screen.getByRole('link', { name: expected });
+      await waitFor(() => expect(target).toHaveFocus());
+      await arrive();
+      expect(target).toHaveFocus();
+    });
+
+    it('leaves the focus on the list when the only card goes', async () => {
+      const arrive = await deleteCard(['Only'], 'Only');
+
+      const list = screen.getByRole('tabpanel');
+      await waitFor(() => expect(list).toHaveFocus());
+      await arrive();
+      expect(screen.getByText(/no projects yet/i)).toBeInTheDocument();
+      expect(list).toHaveFocus();
+    });
+  });
+
+  describe('creating the first project', () => {
+    const openFromEmptyState = async (user: User) => {
+      render(<Projects />);
+      const opener = await screen.findByRole('button', { name: /create your first project/i });
+      await press(user, opener);
+      await screen.findByRole('dialog');
+      return opener;
+    };
+
+    it('moves the focus to New Project once the project is created', async () => {
+      const user = userEvent.setup();
+      mockApi.createProject.mockResolvedValue({});
+      await openFromEmptyState(user);
+      const refetch = deferred<unknown[]>();
+      mockApi.getProjects.mockReturnValue(refetch.promise);
+
+      await user.type(screen.getByLabelText(/project name/i), 'My Project');
+      await press(user, screen.getByRole('button', { name: 'Create Project' }));
+
+      await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+      const target = screen.getByRole('button', { name: /new project/i });
+      await waitFor(() => expect(target).toHaveFocus());
+      await act(async () => refetch.resolve(cards('My Project')));
+      await screen.findByRole('link', { name: 'My Project' });
+      expect(target).toHaveFocus();
+    });
+
+    it('gives the focus back to the button that asked when it is cancelled', async () => {
+      const user = userEvent.setup();
+      const opener = await openFromEmptyState(user);
+
+      await press(user, screen.getByRole('button', { name: 'Cancel' }));
+
+      await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+      await waitFor(() => expect(opener).toHaveFocus());
+    });
+  });
+
+  describe('answering an invitation', () => {
+    const first = () => createInvitation({ id: 'inv-1', project_name: 'First invitation' });
+    const second = () => createInvitation({ id: 'inv-2', project_name: 'Second invitation' });
+
+    const answer = async (buttonName: RegExp) => {
+      mockApi.getInvitations.mockResolvedValue([first(), second()]);
+      const user = await openInvitationsTab();
+      const refetch = deferred<unknown[]>();
+      mockApi.getInvitations.mockReturnValue(refetch.promise);
+      const button = screen.getAllByRole('button', { name: buttonName })[0];
+      await press(user, button);
+      await waitFor(() => expect(mockApi.getInvitations).toHaveBeenCalledTimes(2));
+      return { user, button, refetch };
+    };
+
+    it.each([
+      ['accepted', /accept/i, 'acceptInvitation', () => Promise.resolve({})],
+      ['declined', /decline/i, 'declineInvitation', () => Promise.resolve()],
+      ['gone when declining fails', /decline/i, 'declineInvitation', () => Promise.reject(new Error('gone'))],
+    ] as const)('moves the focus to the invitations once one is %s', async (_case, name, method, outcome) => {
+      mockApi[method].mockImplementation(outcome);
+      const { button, refetch } = await answer(name);
+      expect(button).toHaveFocus();
+
+      await act(async () => refetch.resolve([second()]));
+
+      await waitFor(() => expect(screen.queryByText('First invitation')).not.toBeInTheDocument());
+      await waitFor(() => expect(screen.getByRole('tabpanel')).toHaveFocus());
+    });
+
+    it('keeps the focus on the pressed button when declining fails and the invitation stays', async () => {
+      mockApi.declineInvitation.mockRejectedValue(new Error('Decline failed'));
+      const { button, refetch } = await answer(/decline/i);
+
+      await act(async () => refetch.resolve([first(), second()]));
+
+      expect(screen.getByText('First invitation')).toBeInTheDocument();
+      expect(button).toHaveFocus();
+    });
+
+    it('does not send an answer again while the answered invitation is still listed', async () => {
+      mockApi.acceptInvitation.mockResolvedValue({});
+      const { user, button } = await answer(/accept/i);
+
+      await user.keyboard('{Enter}');
+      await press(user, screen.getAllByRole('button', { name: /accept/i })[1]);
+      await press(user, button);
+      await press(user, screen.getAllByRole('button', { name: /decline/i })[0]);
+
+      expect(button).toBeInTheDocument();
+      expect(mockApi.acceptInvitation.mock.calls).toEqual([['inv-1'], ['inv-2']]);
+      expect(mockApi.declineInvitation).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['accept', /accept/i, 'acceptInvitation'],
+      ['decline', /decline/i, 'declineInvitation'],
+    ] as const)('sends an %s again after one that failed', async (_case, name, method) => {
+      mockApi[method].mockRejectedValueOnce(new Error('It failed')).mockResolvedValueOnce(undefined);
+      const { user, refetch } = await answer(name);
+      await act(async () => refetch.resolve([first(), second()]));
+
+      await user.keyboard('{Enter}');
+
+      await waitFor(() => expect(mockApi[method]).toHaveBeenCalledTimes(2));
+    });
+
+    it('leaves the focus where the person has taken it meanwhile', async () => {
+      mockApi.acceptInvitation.mockResolvedValue({});
+      const { refetch } = await answer(/accept/i);
+      const tab = screen.getByRole('tab', { name: /invitations/i });
+      tab.focus();
+
+      await act(async () => refetch.resolve([second()]));
+
+      await waitFor(() => expect(screen.queryByText('First invitation')).not.toBeInTheDocument());
+      expect(tab).toHaveFocus();
+    });
+  });
+
+  describe('loading more projects', () => {
+    const loadMore = async () => {
+      const user = userEvent.setup();
+      const next = deferred<unknown[]>();
+      mockApi.getProjects.mockResolvedValueOnce(page(1, 24)).mockReturnValueOnce(next.promise);
+      render(<Projects />);
+      const button = await screen.findByRole('button', { name: /load more/i });
+      await press(user, button);
+      await waitFor(() => expect(button).toHaveAttribute('aria-disabled', 'true'));
+      return { user, button, next };
+    };
+
+    it('keeps the focus on the button, which sends nothing a second time', async () => {
+      const { user, button, next } = await loadMore();
+      expect(button).toBeEnabled();
+      expect(button).toHaveFocus();
+
+      await user.keyboard('{Enter}');
+
+      expect(mockApi.getProjects).toHaveBeenCalledTimes(2);
+      await act(async () => next.resolve(page(25, 24)));
+      await screen.findByRole('link', { name: 'Project 25' });
+      await waitFor(() => expect(button).not.toHaveAttribute('aria-disabled'));
+      expect(button).toHaveFocus();
+    });
+
+    it('moves the focus to the first new card when the last page takes the button away', async () => {
+      const { button, next } = await loadMore();
+
+      await act(async () => next.resolve(page(25, 2)));
+
+      await waitFor(() => expect(button).not.toBeInTheDocument());
+      await waitFor(() => expect(screen.getByRole('link', { name: 'Project 25' })).toHaveFocus());
+    });
+
+    it('moves the focus to the list when the last page is empty', async () => {
+      const { button, next } = await loadMore();
+
+      await act(async () => next.resolve([]));
+
+      await waitFor(() => expect(button).not.toBeInTheDocument());
+      await waitFor(() => expect(screen.getByRole('tabpanel')).toHaveFocus());
+    });
+
+    it('leaves the focus where the person has taken it meanwhile', async () => {
+      const { button, next } = await loadMore();
+      const tab = screen.getByRole('tab', { name: /my projects/i });
+      tab.focus();
+
+      await act(async () => next.resolve(page(25, 2)));
+
+      await waitFor(() => expect(button).not.toBeInTheDocument());
+      expect(tab).toHaveFocus();
+    });
+  });
+
+  it('keeps the focus in the page through a retry of the load', async () => {
+    const user = userEvent.setup();
+    mockApi.getProjects.mockRejectedValue(new Error('Network error'));
+    mockApi.getInvitations.mockRejectedValue(new Error('Network error'));
+    render(<Projects />);
+    const retry = await screen.findByRole('button', { name: /try again/i });
+    const main = screen.getByRole('main');
+    const projects = deferred<unknown[]>();
+    const invitations = deferred<unknown[]>();
+    mockApi.getProjects.mockReturnValue(projects.promise);
+    mockApi.getInvitations.mockReturnValue(invitations.promise);
+
+    await press(user, retry);
+
+    await screen.findByRole('status');
+    expect(main).toHaveFocus();
+    await act(async () => {
+      projects.resolve(cards('Back again'));
+      invitations.resolve([]);
+    });
+    await screen.findByRole('link', { name: 'Back again' });
+    expect(screen.getByRole('main')).toBe(main);
+    expect(main).toHaveFocus();
   });
 });

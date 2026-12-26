@@ -1,5 +1,5 @@
 import "@/i18n/english/projects";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Link } from "react-router";
 import { m as motion } from "framer-motion";
 import { useTranslation } from "react-i18next";
@@ -28,10 +28,12 @@ import { api } from "@/lib/api";
 import { queryKeys } from "@/lib/queryKeys";
 import { ProjectWithRole } from "@/types/api";
 import { isUnauthorized } from "@/lib/errors";
+import { neighbourControl } from "@/lib/focus";
 import { useErrorToast } from "@/hooks/use-error-toast";
 import { useToast } from "@/hooks/use-toast";
 import { useDocumentTitle } from "@/hooks/useDocumentTitle";
 import { formatDate } from "@/lib/formatDate";
+import { useFocusAfterAnswer, useFocusAfterLoadMore } from "./projects-focus";
 
 // Multiple of the 1/2/3-column grid so every full page fills whole rows.
 const PAGE_SIZE = 24;
@@ -59,6 +61,9 @@ const Projects = () => {
   const [inviteModalOpen, setInviteModalOpen] = useState(false);
   const [deleteModalOpen, setDeleteModalOpen] = useState(false);
   const [selectedProject, setSelectedProject] = useState<ProjectWithRole | null>(null);
+  const newProjectButton = useRef<HTMLButtonElement>(null);
+  const projectsPanel = useRef<HTMLDivElement>(null);
+  const invitationsPanel = useRef<HTMLDivElement>(null);
 
   const projectsQuery = useInfiniteQuery({
     queryKey: queryKeys.projects,
@@ -81,10 +86,23 @@ const Projects = () => {
   // screen and should not replace it with the inline error state.
   const hasLoadError = projectsQuery.isLoadingError || invitationsQuery.isLoadingError;
 
+  const noteAnswer = useFocusAfterAnswer(invitationsQuery.data, invitationsPanel);
+  const noteLoadMore = useFocusAfterLoadMore(
+    {
+      ids: projects.map(({ id }) => id),
+      hasNextPage: projectsQuery.hasNextPage,
+      isFetchingNextPage: projectsQuery.isFetchingNextPage,
+    },
+    projectsPanel,
+  );
+
   const invalidateLists = () => {
     queryClient.invalidateQueries({ queryKey: queryKeys.projects });
     queryClient.invalidateQueries({ queryKey: queryKeys.invitations });
   };
+
+  // The pressed button stays until the list is read again, so a second press can still come.
+  const sentAnswers = useRef(new Set<string>());
 
   const acceptInvitation = useMutation({
     mutationFn: (invitationId: string) => api.acceptInvitation(invitationId),
@@ -92,7 +110,8 @@ const Projects = () => {
       toast({ title: t("toast.invitationAccepted") });
       invalidateLists();
     },
-    onError: (error) => {
+    onError: (error, invitationId) => {
+      sentAnswers.current.delete(invitationId);
       // A 401 here already triggered the silent-refresh/session-expired flow in
       // the ApiClient; that toast is the single source of truth, so skip this one.
       if (isUnauthorized(error)) return;
@@ -107,12 +126,20 @@ const Projects = () => {
       toast({ title: t("toast.invitationDeclined") });
       invalidateLists();
     },
-    onError: (error) => {
+    onError: (error, invitationId) => {
+      sentAnswers.current.delete(invitationId);
       if (isUnauthorized(error)) return;
       showError(error, t("toast.error"), t("toast.declineFailed"));
       invalidateLists();
     },
   });
+
+  const answerInvitation = (send: (id: string) => void, invitationId: string) => {
+    if (sentAnswers.current.has(invitationId)) return;
+    sentAnswers.current.add(invitationId);
+    noteAnswer(invitationId);
+    send(invitationId);
+  };
 
   const deleteProject = useMutation({
     mutationFn: (projectId: string) => api.deleteProject(projectId),
@@ -154,6 +181,8 @@ const Projects = () => {
           <p className="text-muted-foreground max-w-sm">{t("error.description")}</p>
           <Button
             onClick={() => {
+              // This button leaves for the spinner; <main> stays through it and into the page.
+              document.getElementById("main-content")?.focus({ preventScroll: true });
               projectsQuery.refetch();
               invitationsQuery.refetch();
             }}
@@ -182,13 +211,13 @@ const Projects = () => {
               </TabsTrigger>
             </TabsList>
 
-            <Button onClick={() => setCreateModalOpen(true)} className="gap-2">
+            <Button ref={newProjectButton} onClick={() => setCreateModalOpen(true)} className="gap-2">
               <Plus className="icon-sm" />
               {t("buttons.newProject")}
             </Button>
           </div>
 
-          <TabsContent value="projects" className="space-y-6">
+          <TabsContent ref={projectsPanel} value="projects" className="space-y-6">
             {projects.length === 0 ? (
               <EmptyState
                 icon={Inbox}
@@ -206,6 +235,7 @@ const Projects = () => {
                 {projects.map((project) => (
                   <motion.div
                     key={project.id}
+                    id={`project-${project.id}`}
                     {...cardFade}
                     whileHover={{ y: -4, transition: { duration: 0.2 } }}
                   >
@@ -307,11 +337,16 @@ const Projects = () => {
                 <div className="flex justify-center pt-2">
                   <Button
                     variant="outline"
-                    onClick={() => projectsQuery.fetchNextPage()}
-                    // fetchNextPage cancels a refetch in flight and would append to the
-                    // stale pages.
-                    disabled={projectsQuery.isFetching}
-                    className="gap-2"
+                    onClick={() => {
+                      // fetchNextPage cancels a refetch in flight and would append to the
+                      // stale pages.
+                      if (projectsQuery.isFetching) return;
+                      noteLoadMore();
+                      projectsQuery.fetchNextPage();
+                    }}
+                    // Not disabled, which would drop the focus.
+                    aria-disabled={projectsQuery.isFetching || undefined}
+                    className="gap-2 aria-disabled:pointer-events-none aria-disabled:opacity-50"
                   >
                     {projectsQuery.isFetchingNextPage && (
                       <Loader2 className="icon-sm animate-spin" />
@@ -324,7 +359,7 @@ const Projects = () => {
             )}
           </TabsContent>
 
-          <TabsContent value="invitations" className="space-y-6">
+          <TabsContent ref={invitationsPanel} value="invitations" className="space-y-6">
             {invitations.length === 0 ? (
               <EmptyState
                 icon={Mail}
@@ -378,13 +413,13 @@ const Projects = () => {
                               <Button
                                 variant="outline"
                                 size="sm"
-                                onClick={() => declineInvitation.mutate(invitation.id)}
+                                onClick={() => answerInvitation(declineInvitation.mutate, invitation.id)}
                               >
                                 {t("buttons.decline")}
                               </Button>
                               <Button
                                 size="sm"
-                                onClick={() => acceptInvitation.mutate(invitation.id)}
+                                onClick={() => answerInvitation(acceptInvitation.mutate, invitation.id)}
                               >
                                 {t("buttons.accept")}
                               </Button>
@@ -404,6 +439,8 @@ const Projects = () => {
         open={createModalOpen}
         onOpenChange={setCreateModalOpen}
         onSuccess={() => queryClient.invalidateQueries({ queryKey: queryKeys.projects })}
+        // "Create your first project" leaves with the empty state.
+        focusAfter={() => newProjectButton.current}
       />
 
       <InviteExpertModal
@@ -426,6 +463,10 @@ const Projects = () => {
         onConfirm={handleDeleteProject}
         confirmText={t("deleteModal.confirm")}
         loadingText={t("deleteModal.deleting")}
+        focusAfter={() =>
+          neighbourControl(document.getElementById(`project-${selectedProject?.id}`)) ??
+          projectsPanel.current
+        }
       />
     </PageShell>
   );

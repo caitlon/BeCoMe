@@ -18,6 +18,7 @@ import { FormField, FormTextarea } from "@/components/forms/FormField";
 import { SubmitButton } from "@/components/forms/SubmitButton";
 import { api } from "@/lib/api";
 import { useErrorToast } from "@/hooks/use-error-toast";
+import { useFocusAfter } from "@/hooks/use-focus-after";
 import { useSubmitOnce } from "@/hooks/use-submit-once";
 import { useToast } from "@/hooks/use-toast";
 import { cn } from "@/lib/utils";
@@ -46,6 +47,8 @@ interface CreateProjectModalProps {
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
   readonly onSuccess: () => void;
+  /** Gets the focus after success: what opened the dialog may leave once the project is listed. */
+  readonly focusAfter?: () => HTMLElement | null;
 }
 
 interface ScaleFieldProps extends React.ComponentProps<"input"> {
@@ -91,11 +94,13 @@ export function CreateProjectModal({
   open,
   onOpenChange,
   onSuccess,
+  focusAfter,
 }: CreateProjectModalProps) {
   const { t } = useTranslation("projects");
   const { toast } = useToast();
   const showError = useErrorToast();
   const scaleId = useId();
+  const afterSuccess = useFocusAfter(focusAfter);
 
   const createProjectSchema = useMemo(
     () =>
@@ -159,6 +164,7 @@ export function CreateProjectModal({
       });
       toast({ title: t("create.successTitle") });
       reset();
+      afterSuccess.aim();
       onOpenChange(false);
       onSuccess();
     } catch (error) {
@@ -168,7 +174,11 @@ export function CreateProjectModal({
 
   return (
     <Dialog open={open} onOpenChange={isLoading ? undefined : onOpenChange}>
-      <DialogContent closeDisabled={isLoading} className="sm:max-w-md">
+      <DialogContent
+        closeDisabled={isLoading}
+        className="sm:max-w-md"
+        onCloseAutoFocus={afterSuccess.onCloseAutoFocus}
+      >
         <DialogHeader>
           <DialogTitle className="font-display text-xl font-normal">
             {t("create.title")}

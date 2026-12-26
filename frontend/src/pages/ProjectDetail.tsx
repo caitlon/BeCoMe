@@ -1,5 +1,5 @@
 import "@/i18n/english/projects";
-import { useState, useEffect, useId } from "react";
+import { useState, useEffect, useId, useRef } from "react";
 import { useParams, Link, useNavigate } from "react-router";
 import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
@@ -52,6 +52,7 @@ import { useErrorToast } from "@/hooks/use-error-toast";
 import { useToast } from "@/hooks/use-toast";
 import { useDocumentTitle } from "@/hooks/useDocumentTitle";
 import { useMediaQuery } from "@/hooks/use-media-query";
+import { useFocusAfterRetry } from "./projects-focus";
 
 // The 404 answers already acted on. Outside the component: the query cache keeps the error
 // after the page unmounts.
@@ -120,6 +121,9 @@ const ProjectDetail = () => {
     queryFn: () => api.getResult(projectId),
     enabled: !!id,
   });
+  // Only one of the two layouts is mounted, and this is the part of it that holds the results.
+  const resultsPart = useRef<HTMLDivElement>(null);
+  const noteResultRetry = useFocusAfterRetry(resultQuery.isSuccess, resultsPart);
   const membersQuery = useQuery({
     queryKey: queryKeys.projectMembers(projectId),
     queryFn: () => api.getMembers(projectId),
@@ -347,7 +351,10 @@ const ProjectDetail = () => {
         setShowCalculations={setShowCalculations}
         opinions={opinions}
         loadFailed={resultQuery.isError || (resultQuery.isPending && resultQuery.errorUpdatedAt > 0)}
-        onRetry={() => void resultQuery.refetch()}
+        onRetry={() => {
+          noteResultRetry();
+          void resultQuery.refetch();
+        }}
       />
     </ErrorBoundary>
   );
@@ -465,7 +472,9 @@ const ProjectDetail = () => {
               {opinionsColumn}
 
               {/* Right Column - Results */}
-              <div className="space-y-6">{resultsColumn}</div>
+              <div ref={resultsPart} tabIndex={-1} className="space-y-6 outline-hidden">
+                {resultsColumn}
+              </div>
             </div>
 
             {/* Team Section - Desktop Collapsible */}
@@ -508,7 +517,9 @@ const ProjectDetail = () => {
 
             <TabsContent value="opinions">{opinionsColumn}</TabsContent>
 
-            <TabsContent value="results">{resultsColumn}</TabsContent>
+            <TabsContent ref={resultsPart} value="results">
+              {resultsColumn}
+            </TabsContent>
 
             <TabsContent value="team">{teamTable}</TabsContent>
           </Tabs>
@@ -579,6 +590,11 @@ const ProjectDetail = () => {
         onConfirm={handleTransferOwnership}
         confirmText={t("transferOwnership.confirm")}
         loadingText={t("transferOwnership.transferring")}
+        // The crown button leaves with the ownership; the member's name stays.
+        focusAfter={() =>
+          document.getElementById(`member-${transferTarget?.user_id}`)?.querySelector("button") ??
+          null
+        }
       />
 
       <MemberProfileDialog

@@ -238,8 +238,13 @@ export const OpinionForm = ({
           <div className="flex flex-col gap-2">
             <div className="flex gap-3">
               <SubmitButton
-                disabled={!lower || !peak || !upper || !position?.trim() || !hasChanges}
+                disabled={!lower || !peak || !upper || !position?.trim()}
                 isLoading={isSaving}
+                // Not disabled for "no changes": a save ends there with the focus on this button.
+                aria-disabled={isSaving || !hasChanges || undefined}
+                onClick={(event) => {
+                  if (!hasChanges) event.preventDefault();
+                }}
                 className="flex-1"
                 aria-describedby={hintMessage ? hintId : undefined}
               >
