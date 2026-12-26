@@ -294,7 +294,7 @@ class TestInMemoryAssistantThrottle:
 
         assert all(throttle.charge(user_id).allowed for _ in range(100))
 
-    def test_concurrent_hits_never_exceed_the_budget(self):
+    def test_concurrent_charges_never_exceed_the_budget(self):
         """
         GIVEN a budget of 1000 and 8 threads sending 200 messages each, with the
               interpreter switching threads as often as it can
@@ -305,7 +305,7 @@ class TestInMemoryAssistantThrottle:
         whole loop before it is preempted, and a lock-free table passes anyway.
         """
         # GIVEN
-        threads_count, hits_each, budget = 8, 200, 1000
+        threads_count, charges_each, budget = 8, 200, 1000
         throttle = InMemoryAssistantThrottle(max_per_hour=budget)
         user_id = uuid4()
         start = threading.Barrier(threads_count)
@@ -313,7 +313,7 @@ class TestInMemoryAssistantThrottle:
 
         def worker(index: int) -> None:
             start.wait()
-            results[index] = [throttle.charge(user_id).allowed for _ in range(hits_each)]
+            results[index] = [throttle.charge(user_id).allowed for _ in range(charges_each)]
 
         threads = [threading.Thread(target=worker, args=(i,)) for i in range(threads_count)]
         previous_interval = sys.getswitchinterval()
@@ -330,7 +330,7 @@ class TestInMemoryAssistantThrottle:
 
         # THEN
         allowed = [outcome for chunk in results for outcome in chunk]
-        assert len(allowed) == threads_count * hits_each
+        assert len(allowed) == threads_count * charges_each
         assert allowed.count(True) == budget
 
     def test_a_fixed_key_is_counted_apart_from_users(self):
@@ -519,7 +519,7 @@ class TestRedisAssistantThrottle:
         # THEN
         assert 0 < fake.ttl(_key(fake)) <= 3600
 
-    def test_later_hits_do_not_refresh_the_ttl(self):
+    def test_later_charges_do_not_refresh_the_ttl(self):
         """
         GIVEN a key whose TTL has been shortened to 100 seconds
         WHEN the user is charged again

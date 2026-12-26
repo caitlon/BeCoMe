@@ -658,12 +658,12 @@ async def open_chat_turn(
     retriever comes in through ``Depends``, so ``app.dependency_overrides`` can replace it.
 
     A turn that raises before :meth:`~api.assistant.agent.service.AssistantService.prepare` has
-    finished gives back the three messages it spent, and re-raises. That covers an error of the
-    retriever's translation of the query, which is retrieval and not the answer model. Only an
-    ``Exception`` triggers the refund, so a cancellation does not. Once the client and the context
-    are built, this function owns the address's charge (``address.taken_over``), so
-    :func:`charge_address_turn` leaves it alone; an error while building them leaves the charge to
-    that dependency.
+    finished gives back the three messages it spent, and re-raises. Where ``prepare`` searches, that
+    covers an error of the retriever's translation of the query, which is retrieval and not the
+    answer model. Only an ``Exception`` triggers the refund, so a cancellation does not. Once the
+    client and the context are built, this function owns the address's charge
+    (``address.taken_over``), so :func:`charge_address_turn` leaves it alone; an error while
+    building them leaves the charge to that dependency.
 
     An exception the app has no handler for, raised after this function yields, leaves here as
     :class:`~api.assistant.errors.AssistantTurnFailedError`, with its type and place and none of
