@@ -232,7 +232,6 @@ const Profile = () => {
   };
 
   const handleExportData = async () => {
-    if (isExporting) return;
     setIsExporting(true);
     try {
       const data = await api.exportData();
@@ -435,25 +434,16 @@ const Profile = () => {
               <p className="text-sm text-muted-foreground mb-4">
                 {t("dataExport.description")}
               </p>
-              {/* Not disabled while exporting, which would drop the focus. */}
-              <Button
+              <SubmitButton
+                type="button"
                 variant="outline"
+                isLoading={isExporting}
+                loadingText={t("dataExport.downloading")}
                 onClick={handleExportData}
-                aria-disabled={isExporting || undefined}
-                className="aria-disabled:pointer-events-none aria-disabled:opacity-50"
               >
-                {isExporting ? (
-                  <>
-                    <Loader2 className="mr-2 icon-sm animate-spin" />
-                    {t("dataExport.downloading")}
-                  </>
-                ) : (
-                  <>
-                    <Download className="mr-2 icon-sm" />
-                    {t("dataExport.button")}
-                  </>
-                )}
-              </Button>
+                <Download className="mr-2 icon-sm" />
+                {t("dataExport.button")}
+              </SubmitButton>
             </CardContent>
           </Card>
 

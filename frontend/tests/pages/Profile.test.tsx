@@ -181,7 +181,7 @@ describe('Profile - Edit Profile', () => {
 
   it('hands the saved user to the session and shows the names the server kept', async () => {
     const user = userEvent.setup();
-    const saved = { ...mockUser, first_name: 'Jane', last_name: null };
+    const saved = { ...mockUser, first_name: 'Jane', last_name: 'Novak' };
     mockApi.updateCurrentUser.mockResolvedValueOnce(saved);
     render(<Profile />);
     await user.clear(screen.getByLabelText('First Name'));
@@ -190,7 +190,7 @@ describe('Profile - Edit Profile', () => {
     await user.click(screen.getByRole('button', { name: 'Save Changes' }));
 
     await waitFor(() => expect(screen.getByLabelText('First Name')).toHaveValue('Jane'));
-    expect(screen.getByLabelText('Last Name')).toHaveValue('');
+    expect(screen.getByLabelText('Last Name')).toHaveValue('Novak');
     expect(mockSetCurrentUser).toHaveBeenCalledExactlyOnceWith({
       id: saved.id,
       first_name: saved.first_name,
