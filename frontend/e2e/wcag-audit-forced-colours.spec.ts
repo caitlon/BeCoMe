@@ -1,6 +1,7 @@
 import { test, expect, type Locator, type Page } from '@playwright/test';
 
-import { boxOf, paintedContrast, settled } from './contrast';
+import { openChart, openChartProject, PANELS } from './chart-panel';
+import { bestPaintedContrast, boxOf, paintedContrast, settled } from './contrast';
 import { registerUser, uniqueId } from './helpers';
 
 /**
@@ -95,6 +96,29 @@ for (const system of ['light', 'dark'] as const) {
         const dot = await boxOf(page.getByRole('button', { name: `Go to step ${step}` }).locator('span'));
         await expectPainted(page, { x: dot.midX, y: dot.top }, { x: dot.midX, y: dot.top - 3 }, `dot ${step}`);
       }
+    });
+
+    test('the lines, a name and a dot of a chart', async ({ page }) => {
+      const show = await openChartProject(page);
+      // The whole chart in the window, below the bar at the top
+      await page.setViewportSize({ width: 1280, height: 1600 });
+      await show(PANELS.spread);
+      const panel = await openChart(page, 'Landscape');
+      await settled(panel.getByTestId('best-line'));
+
+      for (const measure of ['mean', 'median', 'best']) {
+        const { x, y, height } = (await panel.getByTestId(`${measure}-line`).boundingBox())!;
+        // Below the axis, where nothing else is drawn: eight rows cross a dash of either pattern
+        const points = Array.from({ length: 8 }, (_, row) => [x - 0.5, x + 0.5].map((at) => ({ x: at, y: y + height - 1 - row }))).flat();
+        expect(await bestPaintedContrast(page, points, { x: x + 4, y: y + height - 3 }), `${measure} line`).toBeGreaterThanOrEqual(MARK);
+      }
+      const name = (await panel.getByTestId('mean-label').boundingBox())!;
+      const letters = Array.from({ length: Math.floor(name.width) }, (_, dx) => ({ x: name.x + dx, y: name.y + name.height / 2 }));
+      expect(await bestPaintedContrast(page, letters, { x: name.x - 4, y: name.y }), 'name').toBeGreaterThanOrEqual(MARK);
+
+      // The fifth opinion of the panel stands alone on the axis
+      const dot = await boxOf(panel.getByTestId('opinion-dot').nth(4));
+      await expectPainted(page, { x: dot.midX, y: dot.midY }, { x: dot.midX, y: dot.top - 4 }, 'dot');
     });
 
     test('the current section of the documentation', async ({ page }) => {

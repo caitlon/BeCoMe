@@ -14,9 +14,9 @@ export interface TriangleScale {
   width: number;
 }
 
-/** The scale of the result charts, whose viewBox is 400 wide with a margin of 40 on each side. */
-export function resultChartScale(project: { scale_min: number; scale_max: number }): TriangleScale {
-  return { scaleMin: project.scale_min, scaleMax: project.scale_max, x0: 40, width: 320 };
+/** The scale of a result chart drawn at the given width, with a margin of a tenth of it on each side. */
+export function resultChartScale(project: { scale_min: number; scale_max: number }, width: number): TriangleScale {
+  return { scaleMin: project.scale_min, scaleMax: project.scale_max, x0: width * 0.1, width: width * 0.8 };
 }
 
 /**

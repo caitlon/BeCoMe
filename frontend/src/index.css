@@ -265,7 +265,7 @@
 
     /* Chart series (mean/median in visualizations) */
     --chart-mean: 217 91% 60%;
-    --chart-median: 142 71% 45%;
+    --chart-median: 142 71% 36%;
 
     --destructive: 0 65% 47%;
     --destructive-foreground: 0 0% 100%;
@@ -483,6 +483,20 @@
 
   [role='tab'][aria-selected='false'] {
     border-color: Canvas;
+  }
+
+  /* A drawing keeps its own colours in this mode, which can be black on black. Names keep a clear edge. */
+  svg [stroke^='hsl'] {
+    stroke: CanvasText;
+  }
+
+  svg [fill^='hsl'] {
+    fill: CanvasText;
+  }
+
+  svg text {
+    fill: CanvasText;
+    stroke: Canvas;
   }
 
   /* The section of a page and the page of the site a person is at. A step of the tour tells it by its dot. */

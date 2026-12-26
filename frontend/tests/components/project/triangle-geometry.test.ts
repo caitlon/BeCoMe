@@ -41,10 +41,13 @@ describe('trianglePoints', () => {
 });
 
 describe('resultChartScale', () => {
-  it('puts the ends of the project scale 40 units from the sides of a 400-unit chart', () => {
-    const scale = resultChartScale({ scale_min: -5, scale_max: 15 });
+  it.each([
+    { width: 400, left: 40, right: 360 },
+    { width: 1000, left: 100, right: 900 },
+  ])('puts the ends of the project scale a tenth of $width from its sides', ({ width, left, right }) => {
+    const scale = resultChartScale({ scale_min: -5, scale_max: 15 }, width);
 
-    expect(scaleToX(-5, scale)).toBe(40);
-    expect(scaleToX(15, scale)).toBe(360);
+    expect(scaleToX(-5, scale)).toBe(left);
+    expect(scaleToX(15, scale)).toBe(right);
   });
 });
