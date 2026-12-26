@@ -5,8 +5,10 @@ import userEvent from '@testing-library/user-event';
 import { useForm } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
 import { render } from '@tests/utils';
-import { Form, FormField, FormProblem, useRefusal } from '@/components/forms';
+import { deferred } from '@tests/support/deferred';
+import { Form, FormField, FormProblem, SubmitButton, useRefusal } from '@/components/forms';
 import { Toaster } from '@/components/ui/toaster';
+import { useSubmitOnce } from '@/hooks/use-submit-once';
 import { useToast } from '@/hooks/use-toast';
 import i18n from '@/i18n';
 import { describeError } from '@/lib/errorMessages';
@@ -50,7 +52,7 @@ function Harness({ send = async () => {}, serverError, untilSubmit, link }: Harn
     shouldFocusError: false,
     defaultValues: { name: '', city: '' },
   });
-  const submit = handleSubmit(async (values) => {
+  const { isLoading, run } = useSubmitOnce(async (values: Values) => {
     if (serverError !== undefined) {
       setError('name', { type: 'server', message: serverError });
       return;
@@ -61,6 +63,7 @@ function Harness({ send = async () => {}, serverError, untilSubmit, link }: Harn
       refusal.refuse(error, { untilSubmit });
     }
   });
+  const submit = handleSubmit(run);
 
   return (
     <>
@@ -90,7 +93,7 @@ function Harness({ send = async () => {}, serverError, untilSubmit, link }: Harn
           {...register('city', { required: 'City is required' })}
         />
         <FormProblem />
-        <button type="submit">Send</button>
+        <SubmitButton isLoading={isLoading}>Send</SubmitButton>
       </Form>
     </>
   );
@@ -256,6 +259,47 @@ describe('Form: a submit that the rules stop', () => {
 
     await screen.findByText(strip(1));
     expect(send()).toHaveFocus();
+  });
+});
+
+// react-hook-form counts a submit only once its handler has finished, so what broke while the request
+// ran looks like what stopped it.
+describe('Form: a field that breaks while the request is out', () => {
+  it.each([
+    ['that goes through', null],
+    ['that is refused', new ServerError()],
+  ] as const)('is left where it is by a send %s', async (_case, refusal) => {
+    const user = userEvent.setup();
+    const answer = deferred<void>();
+    render(<Harness send={() => answer.promise} />);
+    await fillAndSend(user);
+    await user.clear(city());
+    await user.click(name());
+    await screen.findByText('City is required');
+    const inserted = recordAlerts();
+
+    await act(async () => (refusal ? answer.reject(refusal) : answer.resolve()));
+
+    expect(name()).toHaveFocus();
+    expect(screen.queryByText(/can't be sent yet/)).not.toBeInTheDocument();
+    expect(inserted.filter((text) => text === 'City is required')).toEqual([]);
+  });
+
+  it('stops the next press all the same', async () => {
+    const user = userEvent.setup();
+    const answer = deferred<void>();
+    const sent = vi.fn(() => answer.promise);
+    render(<Harness send={sent} />);
+    await fillAndSend(user);
+    await user.clear(city());
+    await user.click(name());
+    await act(async () => answer.resolve());
+
+    await user.click(send());
+
+    await waitFor(() => expect(city()).toHaveFocus());
+    expect(screen.getByText(strip(1))).toBeInTheDocument();
+    expect(sent).toHaveBeenCalledOnce();
   });
 });
 

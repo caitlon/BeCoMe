@@ -109,13 +109,38 @@ describe('SubmitButton', () => {
 
   // Leaving a field can put its error on the page and move the button from under the pointer.
   const where = { pressed: { clientX: 10, clientY: 10 }, away: { clientX: 10, clientY: 300 } };
+
+  /** A button that stands at one place when it is pressed, and `movedDown` px lower from then on. */
+  function pressable(button: HTMLElement, movedDown = 14) {
+    vi.spyOn(button, 'getBoundingClientRect')
+      .mockReturnValue(new DOMRect(0, movedDown, 100, 40))
+      .mockReturnValueOnce(new DOMRect(0, 0, 100, 40));
+  }
+
   it.each([
-    ['clicks a submit button that moved from under the pointer', 'submit', 0, 'page', 'pressed', 1],
-    ['leaves a press that was dragged away called off', 'submit', 0, 'page', 'away', 0],
-    ['leaves the click to the browser when the release is on the button', 'submit', 0, 'button', 'pressed', 0],
-    ['leaves a press of another mouse button alone', 'submit', 2, 'page', 'pressed', 0],
-    ['leaves a button that does not submit alone', 'button', 0, 'page', 'pressed', 0],
-  ] as const)('%s', (_case, type, mouseButton, releasedOn, releasedAt, clicks) => {
+    ['clicks a submit button that moved from under the pointer', {}, 1],
+    ['leaves a press that was dragged away called off', { releasedAt: 'away' }, 0],
+    ['leaves the click to the browser when the release is on the button', { releasedOn: 'button' }, 0],
+    ['leaves a press of another mouse button alone', { mouseButton: 2 }, 0],
+    ['leaves a button that does not submit alone', { type: 'button' }, 0],
+    ['leaves a button that stayed put: the pointer left it, or something lies over it', { movedDown: 0 }, 0],
+    ['calls off a press during which the person scrolled', { scrolled: true }, 0],
+  ] as const)('%s', (_case, press, clicks) => {
+    const {
+      type = 'submit',
+      mouseButton = 0,
+      releasedOn = 'page',
+      releasedAt = 'pressed',
+      movedDown = 14,
+      scrolled = false,
+    }: {
+      type?: 'submit' | 'button';
+      mouseButton?: number;
+      releasedOn?: 'page' | 'button';
+      releasedAt?: keyof typeof where;
+      movedDown?: number;
+      scrolled?: boolean;
+    } = press;
     const onClick = vi.fn();
     const onMouseDown = vi.fn();
     render(
@@ -127,9 +152,10 @@ describe('SubmitButton', () => {
       </>
     );
     const button = screen.getByRole('button');
-    vi.spyOn(button, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 100, 40));
+    pressable(button, movedDown);
 
     fireEvent.mouseDown(button, { button: mouseButton });
+    if (scrolled) fireEvent.wheel(screen.getByText('Page'));
     fireEvent.mouseUp(releasedOn === 'button' ? button : screen.getByText('Page'), {
       button: mouseButton,
       ...where[releasedAt],
@@ -148,13 +174,34 @@ describe('SubmitButton', () => {
       </>
     );
     const button = screen.getByRole('button');
-    vi.spyOn(button, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 100, 40));
+    pressable(button);
     fireEvent.mouseDown(button);
 
     fireEvent.mouseDown(screen.getByText('Page'));
     fireEvent.mouseUp(screen.getByText('Page'), where.pressed);
 
     expect(onClick).not.toHaveBeenCalled();
+  });
+
+  // The bot check's frame lets the pointer through while its form is marked.
+  it.each([
+    ['the release', () => fireEvent.mouseUp(document.body)],
+    ['the next press', () => fireEvent.mouseDown(document.body)],
+    ['a scroll', () => fireEvent.wheel(document.body)],
+    ['the button leaving the page', (view: ReturnType<typeof render>) => view.rerender(<form aria-label="Form" />)],
+  ])('marks its form while it is held, until %s', (_case, end) => {
+    const view = render(
+      <form aria-label="Form">
+        <SubmitButton>Go</SubmitButton>
+      </form>
+    );
+    const form = screen.getByRole('form');
+
+    fireEvent.mouseDown(screen.getByRole('button'));
+    expect(form).toHaveAttribute('data-pressing');
+
+    end(view);
+    expect(form).not.toHaveAttribute('data-pressing');
   });
 
   it('is disabled when disabled prop is true', () => {

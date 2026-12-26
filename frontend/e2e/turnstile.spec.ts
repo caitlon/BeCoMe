@@ -28,6 +28,23 @@ const FAKE_TURNSTILE = `
   };
 `;
 
+/** The widget's frame as Cloudflare draws it: of another origin, inside a closed shadow root. */
+const FRAMED_TURNSTILE = `
+  window.turnstile = {
+    render: (container) => {
+      const frame = document.createElement('iframe');
+      frame.style.cssText = 'display:block;width:300px;height:65px;border:0';
+      frame.onload = () => { window.widgetFrameLoaded = true; };
+      frame.src = 'https://bot-check.invalid/widget';
+      const host = container.appendChild(document.createElement('div'));
+      host.attachShadow({ mode: 'closed' }).append(frame);
+      return 'widget-1';
+    },
+    reset: () => {},
+    remove: () => {},
+  };
+`;
+
 type FakeWidgetWindow = Window & {
   turnstileWidget: { callback: (token: string) => void; 'error-callback': () => void };
 };
@@ -70,6 +87,28 @@ test.describe('The sign-in form with the bot check', () => {
     await expect(page.getByRole('heading', { level: 1, name: 'Projects' })).toBeVisible();
     await expect(page).toHaveURL(`${app.origin}/projects`);
     expect(tokens).toEqual(['e2e-token']);
+  });
+
+  test("judges the first press though the left field's error moves the button under the check's frame", async ({
+    page,
+  }) => {
+    // Too low to centre the card, so the button moves down by the whole line and a press near its upper
+    // edge is released over the frame.
+    await page.setViewportSize({ width: 667, height: 375 });
+    await page.route('**/api/v1/**', (route) => route.fulfill({ status: 401, json: { detail: 'Not signed in' } }));
+    await page.route('https://bot-check.invalid/**', (route) => route.fulfill({ contentType: 'text/html', body: '' }));
+    await page.route('https://challenges.cloudflare.com/turnstile/v0/api.js*', (route) =>
+      route.fulfill({ contentType: 'application/javascript', body: FRAMED_TURNSTILE }),
+    );
+    await page.goto(`${app.origin}/login`);
+    await page.waitForFunction(() => 'widgetFrameLoaded' in window);
+    const email = page.getByPlaceholder('you@example.com');
+    await email.fill('anna@');
+
+    await signInButton(page).click({ position: { x: 40, y: 4 }, delay: 100 });
+
+    await expect(page.getByText("This form can't be sent yet. Check the 2 fields marked above.")).toBeVisible();
+    await expect(email).toBeFocused();
   });
 
   test('says so and sends nothing when the check fails', async ({ page }) => {

@@ -225,7 +225,8 @@ function TurnstileField({ action, ref }: TurnstileFieldProps) {
 
   return (
     <div className="space-y-2">
-      <div ref={containerRef} />
+      {/* While the form's button is held, the frame lets the release through (`SubmitButton`). */}
+      <div ref={containerRef} className="in-data-pressing:pointer-events-none" />
       {failed && <ErrorLine role="alert">{t("turnstile.error")}</ErrorLine>}
     </div>
   );
