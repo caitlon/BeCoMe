@@ -855,19 +855,19 @@ class TestGetResult:
         assert response.json()["agreement_level"] == "high"
 
     def test_the_readings_follow_the_stored_numbers(self, client):
-        """A panel whose mean and median lie apart is not labelled as high agreement.
+        """The level is read from Δmax and the verdict from the compromise.
 
-        Peaks of 10, 30 and 90 put Δmax at 6.67, between the bounds of 5 and 10 percent
-        of the 0-100 scale. The compromise is read as a verdict of 25, the mean would be 50.
+        Opinions of 10, 10 and 100 put the mean at 40, the median at 10 and the compromise
+        at 25, with a Δmax of 15. Each of the three would be read as another verdict.
         """
         # GIVEN three opinions, one of them far from the other two
         admin_token = register_and_login(client, "admin@example.com")
         project = create_project(client, admin_token)
         expert1_token, _ = join_project(client, admin_token, project["id"], "expert1@example.com")
         expert2_token, _ = join_project(client, admin_token, project["id"], "expert2@example.com")
-        submit_opinion(client, admin_token, project["id"], 0.0, 10.0, 20.0)
-        submit_opinion(client, expert1_token, project["id"], 20.0, 30.0, 40.0)
-        submit_opinion(client, expert2_token, project["id"], 80.0, 90.0, 100.0)
+        submit_opinion(client, admin_token, project["id"], 10.0, 10.0, 10.0)
+        submit_opinion(client, expert1_token, project["id"], 10.0, 10.0, 10.0)
+        submit_opinion(client, expert2_token, project["id"], 100.0, 100.0, 100.0)
 
         # WHEN the result is read
         response = client.get(
@@ -875,10 +875,10 @@ class TestGetResult:
             headers=auth_header(admin_token),
         )
 
-        # THEN the level is read from the stored max error, the verdict from the compromise
+        # THEN both readings belong to these numbers
         data = response.json()
-        assert data["max_error"] == pytest.approx(20 / 3)
-        assert data["agreement_level"] == "moderate"
+        assert data["max_error"] == pytest.approx(15.0)
+        assert data["agreement_level"] == "low"
         assert data["likert_value"] == 25
 
     def test_skips_likert_for_custom_scale(self, client):
