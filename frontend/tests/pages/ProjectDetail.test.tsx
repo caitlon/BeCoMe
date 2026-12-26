@@ -559,7 +559,7 @@ describe('ProjectDetail - Member Profile Dialog', () => {
       expect(screen.getAllByText('Jane Smith').length).toBeGreaterThan(0);
     });
 
-    const memberRow = screen.getAllByRole('button', { name: /view profile of jane smith/i })[0];
+    const memberRow = screen.getAllByRole('button', { name: 'Jane Smith' })[0];
     await user.click(memberRow);
 
     await waitFor(() => {
@@ -588,7 +588,7 @@ describe('ProjectDetail - Member Profile Dialog', () => {
       createMember({ user_id: 'user-2', first_name: 'Jane', last_name: 'Smith', email: 'jane@example.com', role: 'expert' }),
     ]);
     render(<ProjectDetail />);
-    const nameButton = await screen.findByRole('button', { name: /view profile of jane smith/i });
+    const nameButton = await screen.findByRole('button', { name: 'Jane Smith' });
 
     await open(user, nameButton);
     await screen.findByRole('dialog');
@@ -1390,8 +1390,8 @@ describe('ProjectDetail - Remove Member', () => {
   });
 
   it.each([
-    ['the next row', 'Jane Smith', jane, [john, max], 'View profile of Max Weber'],
-    ['the row before when the last one goes', 'Max Weber', max, [john, jane], 'View profile of Jane Smith'],
+    ['the next row', 'Jane Smith', jane, [john, max], 'Max Weber'],
+    ['the row before when the last one goes', 'Max Weber', max, [john, jane], 'Jane Smith'],
   ])('moves the focus to %s once confirmed', async (_case, name, removed, left, expected) => {
     const user = userEvent.setup();
     await askToRemove(user, name);
@@ -1406,7 +1406,7 @@ describe('ProjectDetail - Remove Member', () => {
     // The row is still there: the list without it arrives only now.
     await act(async () => refetch.resolve(left));
     await waitFor(() =>
-      expect(screen.queryByRole('button', { name: `View profile of ${name}` })).not.toBeInTheDocument(),
+      expect(screen.queryByRole('button', { name })).not.toBeInTheDocument(),
     );
     expect(target).toHaveFocus();
     expect(mockApi.removeMember).toHaveBeenCalledExactlyOnceWith('project-1', removed.user_id);
@@ -1444,7 +1444,7 @@ describe('ProjectDetail - Remove Member', () => {
 
     await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
     await waitFor(() =>
-      expect(screen.getByRole('button', { name: 'View profile of Max Weber' })).toHaveFocus(),
+      expect(screen.getByRole('button', { name: 'Max Weber' })).toHaveFocus(),
     );
     expect(mockToast).toHaveBeenCalledWith(expect.objectContaining({ variant: 'destructive' }));
   });
@@ -1514,7 +1514,7 @@ describe('ProjectDetail - Revoke Invitation', () => {
   it.each([
     ['the next row', 'Sophie Wagner', sophie, [sophie, lukas], 'Revoke the invitation for Lukas Braun'],
     ['the row before when the last one goes', 'Lukas Braun', lukas, [sophie, lukas], 'Revoke the invitation for Sophie Wagner'],
-    ['the member above when no invitation is left', 'Sophie Wagner', sophie, [sophie], 'View profile of John Doe'],
+    ['the member above when no invitation is left', 'Sophie Wagner', sophie, [sophie], 'John Doe'],
   ])('moves the focus to %s once confirmed', async (_case, name, revoked, invited, expected) => {
     const user = userEvent.setup();
     mockApi.getProjectInvitations.mockResolvedValue(invited);
@@ -1613,11 +1613,11 @@ describe('ProjectDetail - Mobile Team Tab', () => {
 
     await waitFor(() => {
       expect(
-        screen.getByRole('button', { name: /view profile of jane smith/i }),
+        screen.getByRole('button', { name: 'Jane Smith' }),
       ).toBeInTheDocument();
     });
 
-    await user.click(screen.getByRole('button', { name: /view profile of jane smith/i }));
+    await user.click(screen.getByRole('button', { name: 'Jane Smith' }));
 
     await waitFor(() => {
       expect(screen.getByRole('dialog')).toBeInTheDocument();
@@ -1646,7 +1646,7 @@ describe('ProjectDetail - Close Member Profile Dialog', () => {
     });
 
     // Open the dialog
-    const memberRow = screen.getAllByRole('button', { name: /view profile of jane smith/i })[0];
+    const memberRow = screen.getAllByRole('button', { name: 'Jane Smith' })[0];
     await user.click(memberRow);
 
     await waitFor(() => {
@@ -2314,7 +2314,7 @@ describe('ProjectDetail - focus after transferring the ownership', () => {
     await press(user, within(question).getByRole('button', { name: /transfer/i }));
 
     await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
-    const target = screen.getByRole('button', { name: 'View profile of Jane Smith' });
+    const target = screen.getByRole('button', { name: 'Jane Smith' });
     await waitFor(() => expect(target).toHaveFocus());
     await act(async () =>
       members.resolve([

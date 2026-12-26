@@ -1,4 +1,4 @@
-import { useId } from "react";
+import { Fragment, useId } from "react";
 import { useTranslation } from "react-i18next";
 import { ChevronDown } from "lucide-react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -34,6 +34,23 @@ interface ResultsSectionProps {
   /** The result request failed; shown instead of the empty state while there is no result. */
   loadFailed?: boolean;
   onRetry?: () => void;
+}
+
+/** The three values in one line. To the eye their order tells which is which; a screen reader hears it. */
+function TriangleValues({ values }: { readonly values: CalculationResult["median"] }) {
+  const { t } = useTranslation();
+  // `relative` keeps the hidden names inside the line, so that they scroll with it and not with the page.
+  return (
+    <div className="relative font-mono text-sm whitespace-nowrap tabular-nums overflow-x-auto">
+      {(["lower", "peak", "upper"] as const).map((bound, index) => (
+        <Fragment key={bound}>
+          {index > 0 && <span aria-hidden="true"> | </span>}
+          <span className="sr-only">{t(`fuzzy.${bound}`)}: </span>
+          {values[bound].toFixed(2)}
+        </Fragment>
+      ))}
+    </div>
+  );
 }
 
 export const ResultsSection = ({
@@ -190,10 +207,7 @@ export const ResultsSection = ({
                 <CardTitle className="text-sm">{t("detail.arithmeticMean")}</CardTitle>
               </CardHeader>
               <CardContent>
-                <div className="font-mono text-sm whitespace-nowrap tabular-nums overflow-x-auto">
-                  {result.arithmetic_mean.lower.toFixed(2)} | {result.arithmetic_mean.peak.toFixed(2)} |{" "}
-                  {result.arithmetic_mean.upper.toFixed(2)}
-                </div>
+                <TriangleValues values={result.arithmetic_mean} />
                 <div className="text-xs text-muted-foreground mt-1">
                   {tFuzzy("fuzzy.centroid")}: {result.arithmetic_mean.centroid.toFixed(2)}
                 </div>
@@ -205,10 +219,7 @@ export const ResultsSection = ({
                 <CardTitle className="text-sm">{t("detail.median")}</CardTitle>
               </CardHeader>
               <CardContent>
-                <div className="font-mono text-sm whitespace-nowrap tabular-nums overflow-x-auto">
-                  {result.median.lower.toFixed(2)} | {result.median.peak.toFixed(2)} |{" "}
-                  {result.median.upper.toFixed(2)}
-                </div>
+                <TriangleValues values={result.median} />
                 <div className="text-xs text-muted-foreground mt-1">
                   {tFuzzy("fuzzy.centroid")}: {result.median.centroid.toFixed(2)}
                 </div>

@@ -19,6 +19,7 @@ import {
   TableHead,
   TableHeader,
   TableRow,
+  TableRowHeader,
 } from "@/components/ui/table";
 import { PageShell } from "@/components/layout/PageShell";
 import { NotFoundState } from "@/components/NotFoundState";
@@ -177,7 +178,7 @@ const CaseStudy = () => {
                         {caseStudy.dataType === "interval"
                           ? caseStudy.opinions.map((opinion, index) => (
                               <TableRow key={`${opinion.role}-${index}`}>
-                                <TableCell>{opinion.role}</TableCell>
+                                <TableRowHeader>{opinion.role}</TableRowHeader>
                                 <TableCell className="text-right font-mono">
                                   {opinion.lowerLimit}
                                 </TableCell>
@@ -373,7 +374,7 @@ function LikertRow({ role, value }: { readonly role: string; readonly value: num
   const label = useLocalizedLikertLabel(value);
   return (
     <TableRow>
-      <TableCell>{role}</TableCell>
+      <TableRowHeader>{role}</TableRowHeader>
       <TableCell className="text-right font-mono font-medium">{value}</TableCell>
       <TableCell className="text-muted-foreground">{label}</TableCell>
     </TableRow>

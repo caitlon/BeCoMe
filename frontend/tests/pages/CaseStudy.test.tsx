@@ -77,6 +77,8 @@ describe('CaseStudy - Budget', () => {
     const rows = table.querySelectorAll('tbody tr');
     expect(rows.length).toBe(22);
     expect(Array.from(rows[0].children, (cell) => cell.textContent)).toEqual(['Chairman', '40', '70', '90']);
+    expect(within(table).getAllByRole('rowheader')).toHaveLength(22);
+    expect(within(rows[0] as HTMLElement).getByRole('rowheader', { name: 'Chairman' })).toBeInTheDocument();
   });
 
   it('main content area has id="main-content"', () => {
@@ -117,7 +119,7 @@ describe('CaseStudy - Pendlers (Likert)', () => {
     expect(rows.length).toBe(22);
 
     // First row: Chairman, value 75 => "Rather Agree" (62.5-87.5)
-    expect(rows[0].textContent).toContain('Chairman');
+    expect(within(rows[0] as HTMLElement).getByRole('rowheader', { name: 'Chairman' })).toBeInTheDocument();
     expect(rows[0].textContent).toContain('75');
     expect(rows[0].textContent).toContain('Rather Agree');
   });
