@@ -129,7 +129,6 @@ class AssistantContext:
         bracketed internal names stay in an answer with sources hidden, so only the person's own
         data and fixed replies belong in it.
     :ivar current_project_id: The project the user is viewing, if any.
-    :ivar locale: The UI locale the request carried (``en`` or ``cs``).
     :ivar data_values: The numbers of structured project data (result and opinion values,
         scale bounds, counts, project ids), written as the data blocks write them. They are
         the only project data that
@@ -150,7 +149,6 @@ class AssistantContext:
     sources: SourceRegistry
     tool_outputs: list[str]
     current_project_id: str | None
-    locale: str
     data_values: list[str] = field(default_factory=list)
     project_name_copies: list[str] = field(default_factory=list)
     expert_name_copies: list[str] = field(default_factory=list)

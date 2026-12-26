@@ -1261,7 +1261,7 @@ class TestModelServerAnswersNoCompletion:
         _use_real_model_answering(client, *reply)
 
         # WHEN
-        with captured_log_records("api.assistant.agent.service") as records:
+        with captured_log_records("api.assistant.upstream") as records:
             response = client.post(CHAT, json={"message": "hi"}, headers=auth_header(token))
 
         # THEN

@@ -25,11 +25,11 @@ model meets it. The functions that only write a block (``render_project``,
 have a companion (``project_values``, ``project_list_values``, ``opinion_values``, and
 ``result_values`` in the prompt module) that lists only the numbers of the data, written the way
 the block writes them. Those values, and not the blocks, ground the number check, so a number
-typed into a name or a description grounds nothing. A second companion per block
-(``project_copies``, ``project_list_copies``, ``opinion_copies``) lists the names the block
-shows, as it shows them, and ``scale_unit_copies`` lists the scale unit of a project: the digits
-of one an answer repeats verbatim are reported as coming from the name or the unit, not from the
-data. The description and an expert's position are not copies.
+typed into a name or a description grounds nothing. A second companion for each block that shows
+names (``project_copies``, ``project_list_copies``, ``opinion_copies``) lists them, as the block
+shows them, and ``scale_unit_copies`` lists the scale unit of a project: the digits of one an
+answer repeats verbatim are reported as coming from the name or the unit, not from the data. The
+description and an expert's position are not copies.
 """
 
 import logging

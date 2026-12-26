@@ -38,7 +38,6 @@ def _turn() -> PreparedTurn:
         sources=SourceRegistry(),
         tool_outputs=[],
         current_project_id=None,
-        locale="en",
     )
     return PreparedTurn(request=AssistantChatRequest(message="hi", history=[]), context=context)
 

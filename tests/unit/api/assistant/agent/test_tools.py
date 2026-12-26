@@ -62,7 +62,6 @@ def _ctx(client=None, retriever=None) -> AssistantContext:
         sources=SourceRegistry(),
         tool_outputs=[],
         current_project_id=None,
-        locale="en",
     )
 
 

@@ -75,7 +75,7 @@ from api.assistant.agent.tracing import (
 )
 from api.assistant.agent.wrapper_tags import WrapperTagStreamFilter, remove_wrapper_tags
 from api.assistant.errors import AssistantNotFoundError, AssistantUnavailableError
-from api.assistant.upstream import UNAVAILABLE_ERRORS, role_of
+from api.assistant.upstream import UNAVAILABLE_ERRORS, unavailable_error
 from api.config import Settings
 from api.exceptions import ProjectNotFoundError
 from api.schemas.assistant import (
@@ -456,7 +456,7 @@ class AssistantService:
                         raise
                     raise self._timed_out(mode, started, limit) from None
                 except UNAVAILABLE_ERRORS as exc:
-                    raise self._unavailable(exc, mode) from None
+                    raise unavailable_error(exc, mode) from None
         except BaseException as exc:
             end_turn(trace, error=type(exc).__name__)
             raise
@@ -506,7 +506,7 @@ class AssistantService:
                     raise
                 raise self._timed_out(mode, turn.started, limit) from None
             except UNAVAILABLE_ERRORS as exc:
-                raise self._unavailable(exc, mode) from None
+                raise unavailable_error(exc, mode) from None
             response = await self._finish(turn, generated, ttft_ms=None, streamed=False)
             end_turn(turn.trace, outputs={"answer": response.answer})
             return response
@@ -555,7 +555,7 @@ class AssistantService:
                             if shown := text.feed(item):
                                 yield shown
             except UNAVAILABLE_ERRORS as exc:
-                raise self._unavailable(exc, mode) from None
+                raise unavailable_error(exc, mode) from None
             finally:
                 await items.aclose()
             generated = self._complete(generated, mode, empty_reason, turn)
@@ -831,20 +831,6 @@ class AssistantService:
             },
         )
         return AssistantUnavailableError("the assistant turn ran out of time")
-
-    @staticmethod
-    def _unavailable(exc: Exception, mode: str) -> AssistantUnavailableError:
-        """Log a server outage by its class name and role only and build the error to raise."""
-        logger.warning(
-            "Assistant dependency unavailable",
-            extra={
-                "event": "assistant_dependency_unavailable",
-                "mode": mode,
-                "reason": type(exc).__name__,
-                "role": role_of(exc),
-            },
-        )
-        return AssistantUnavailableError("a server the assistant needs is unavailable")
 
     @staticmethod
     def _empty_answer(mode: str, reason: str) -> AssistantUnavailableError:

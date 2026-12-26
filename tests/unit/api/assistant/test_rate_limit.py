@@ -50,8 +50,8 @@ class TestBothThrottles:
         throttle, _ = build(2)
         user_id = uuid4()
 
-        assert [throttle.hit(user_id) for _ in range(3)] == [True, True, False]
-        assert throttle.hit(uuid4()) is True
+        assert [throttle.charge(user_id).allowed for _ in range(3)] == [True, True, False]
+        assert throttle.charge(uuid4()).allowed is True
 
     def test_a_refund_gives_the_slot_back(self, build):
         """
@@ -70,8 +70,8 @@ class TestBothThrottles:
             throttle.refund(charge)
 
         # THEN
-        assert throttle.hit(user_id) is True
-        assert throttle.hit_key(rate_limit.GLOBAL_KEY) is True
+        assert throttle.charge(user_id).allowed is True
+        assert throttle.charge_key(rate_limit.GLOBAL_KEY).allowed is True
 
     def test_a_refund_takes_back_one_message(self, build):
         """
@@ -128,7 +128,7 @@ class TestBothThrottles:
         # THEN
         assert [c.allowed for c in refused] == [False, False]
         assert after_the_charges == count(spent.key) == 1
-        assert throttle.hit(user_id) is False
+        assert throttle.charge(user_id).allowed is False
 
     def test_an_overlapping_refusal_does_not_outlive_the_refund_of_the_charge_it_met(self, build):
         """
@@ -163,12 +163,12 @@ class TestInMemoryAssistantThrottle:
         throttle = InMemoryAssistantThrottle(max_per_hour=1, window_seconds=3600)
         user_id = uuid4()
         with patch.object(rate_limit.time, "monotonic", return_value=1000.0):
-            assert throttle.hit(user_id) is True
-            assert throttle.hit(user_id) is False
+            assert throttle.charge(user_id).allowed is True
+            assert throttle.charge(user_id).allowed is False
 
         # WHEN
         with patch.object(rate_limit.time, "monotonic", return_value=1000.0 + 3600):
-            allowed = throttle.hit(user_id)
+            allowed = throttle.charge(user_id).allowed
 
         # THEN
         assert allowed is True
@@ -184,13 +184,16 @@ class TestInMemoryAssistantThrottle:
         throttle = InMemoryAssistantThrottle(max_per_hour=2, window_seconds=3600)
         user_id = uuid4()
         with patch.object(rate_limit.time, "monotonic", return_value=0.0):
-            throttle.hit(user_id)
+            throttle.charge(user_id)
         with patch.object(rate_limit.time, "monotonic", return_value=3000.0):
-            assert [throttle.hit(user_id), throttle.hit(user_id)] == [True, False]
+            assert [throttle.charge(user_id).allowed, throttle.charge(user_id).allowed] == [
+                True,
+                False,
+            ]
 
         # WHEN
         with patch.object(rate_limit.time, "monotonic", return_value=3601.0):
-            allowed = throttle.hit(user_id)
+            allowed = throttle.charge(user_id).allowed
 
         # THEN
         assert allowed is True
@@ -205,8 +208,8 @@ class TestInMemoryAssistantThrottle:
         throttle = InMemoryAssistantThrottle(max_per_hour=1, window_seconds=3600)
         user_id = uuid4()
         with patch.object(rate_limit.time, "monotonic", return_value=1000.0):
-            throttle.hit(user_id)
-            throttle.hit(user_id)
+            throttle.charge(user_id)
+            throttle.charge(user_id)
 
         # WHEN
         with patch.object(rate_limit.time, "monotonic", return_value=1600.5):
@@ -225,7 +228,7 @@ class TestInMemoryAssistantThrottle:
         throttle = InMemoryAssistantThrottle(max_per_hour=1, window_seconds=3600)
         user_id = uuid4()
         with patch.object(rate_limit.time, "monotonic", return_value=0.0):
-            throttle.hit(user_id)
+            throttle.charge(user_id)
 
         # WHEN
         with patch.object(rate_limit.time, "monotonic", return_value=3600.0):
@@ -247,7 +250,7 @@ class TestInMemoryAssistantThrottle:
         throttle = InMemoryAssistantThrottle(max_per_hour=1, window_seconds=3600)
         user_id = uuid4()
         with patch.object(rate_limit.time, "monotonic", return_value=0.0):
-            throttle.hit(user_id)
+            throttle.charge(user_id)
 
         # WHEN
         with patch.object(rate_limit.time, "monotonic", return_value=600.0):
@@ -271,11 +274,11 @@ class TestInMemoryAssistantThrottle:
         throttle = InMemoryAssistantThrottle(max_per_hour=5, window_seconds=60)
         with patch.object(rate_limit.time, "monotonic", return_value=0.0):
             for _ in range(50):
-                throttle.hit(uuid4())
+                throttle.charge(uuid4())
 
         # WHEN
         with patch.object(rate_limit.time, "monotonic", return_value=120.0):
-            throttle.hit(uuid4())
+            throttle.charge(uuid4())
 
         # THEN
         assert len(throttle._counts) == 1
@@ -289,20 +292,20 @@ class TestInMemoryAssistantThrottle:
         throttle = InMemoryAssistantThrottle(max_per_hour=0)
         user_id = uuid4()
 
-        assert all(throttle.hit(user_id) for _ in range(100))
+        assert all(throttle.charge(user_id).allowed for _ in range(100))
 
-    def test_concurrent_hits_never_exceed_the_budget(self):
+    def test_concurrent_charges_never_exceed_the_budget(self):
         """
         GIVEN a budget of 1000 and 8 threads sending 200 messages each, with the
               interpreter switching threads as often as it can
-        WHEN they all hit at once
+        WHEN they all charge at once
         THEN exactly 1000 are allowed, so no increment was lost to a race
 
         The switch interval is lowered because at the default 5 ms a thread finishes its
         whole loop before it is preempted, and a lock-free table passes anyway.
         """
         # GIVEN
-        threads_count, hits_each, budget = 8, 200, 1000
+        threads_count, charges_each, budget = 8, 200, 1000
         throttle = InMemoryAssistantThrottle(max_per_hour=budget)
         user_id = uuid4()
         start = threading.Barrier(threads_count)
@@ -310,7 +313,7 @@ class TestInMemoryAssistantThrottle:
 
         def worker(index: int) -> None:
             start.wait()
-            results[index] = [throttle.hit(user_id) for _ in range(hits_each)]
+            results[index] = [throttle.charge(user_id).allowed for _ in range(charges_each)]
 
         threads = [threading.Thread(target=worker, args=(i,)) for i in range(threads_count)]
         previous_interval = sys.getswitchinterval()
@@ -327,24 +330,24 @@ class TestInMemoryAssistantThrottle:
 
         # THEN
         allowed = [outcome for chunk in results for outcome in chunk]
-        assert len(allowed) == threads_count * hits_each
+        assert len(allowed) == threads_count * charges_each
         assert allowed.count(True) == budget
 
     def test_a_fixed_key_is_counted_apart_from_users(self):
         """
         GIVEN a budget of two and a user who has spent both of their messages
-        WHEN the global key is hit
+        WHEN the global key is charged
         THEN it has a budget of its own, and its refusal reports its own window
         """
         # GIVEN
         throttle = InMemoryAssistantThrottle(max_per_hour=2, window_seconds=3600)
         user_id = uuid4()
         with patch.object(rate_limit.time, "monotonic", return_value=0.0):
-            throttle.hit(user_id)
-            throttle.hit(user_id)
+            throttle.charge(user_id)
+            throttle.charge(user_id)
 
             # WHEN
-            outcomes = [throttle.hit_key(rate_limit.GLOBAL_KEY) for _ in range(3)]
+            outcomes = [throttle.charge_key(rate_limit.GLOBAL_KEY).allowed for _ in range(3)]
         with patch.object(rate_limit.time, "monotonic", return_value=600.0):
             seconds = throttle.retry_after_key(rate_limit.GLOBAL_KEY)
             window = throttle.remaining(rate_limit.GLOBAL_KEY)
@@ -354,29 +357,29 @@ class TestInMemoryAssistantThrottle:
         assert seconds == 3000
         assert window == 3000
 
-    def test_a_user_hit_is_a_hit_under_the_users_digest(self):
+    def test_a_user_charge_is_counted_under_the_users_digest(self):
         """
-        GIVEN a budget of one and a user who has spent it through hit
-        WHEN the same digest is hit as a key
+        GIVEN a budget of one and a user who has spent it through charge
+        WHEN the same digest is charged as a key
         THEN it is refused, so the user methods and the key methods count together
         """
         # GIVEN
         throttle = InMemoryAssistantThrottle(max_per_hour=1)
         user_id = uuid4()
-        throttle.hit(user_id)
+        throttle.charge(user_id)
 
         # WHEN/THEN
-        assert throttle.hit_key(rate_limit._digest(user_id)) is False
+        assert throttle.charge_key(rate_limit._digest(user_id)).allowed is False
 
     def test_zero_means_no_limit_for_a_key_too(self):
         """
         GIVEN a budget of zero
-        WHEN the global key is hit repeatedly
-        THEN every hit is allowed
+        WHEN the global key is charged repeatedly
+        THEN every charge is allowed
         """
         throttle = InMemoryAssistantThrottle(max_per_hour=0)
 
-        assert [throttle.hit_key(rate_limit.GLOBAL_KEY) for _ in range(5)] == [True] * 5
+        assert [throttle.charge_key(rate_limit.GLOBAL_KEY).allowed for _ in range(5)] == [True] * 5
 
     def test_charges_report_allowed_then_refused_and_name_the_users_digest(self):
         """
@@ -394,7 +397,6 @@ class TestInMemoryAssistantThrottle:
         # THEN
         assert (first.allowed, second.allowed) == (True, False)
         assert first.key == second.key == rate_limit._digest(user_id)
-        assert first.in_store is False
 
     def test_a_refund_after_the_window_closed_is_a_no_op_and_creates_no_entry(self):
         """
@@ -426,7 +428,7 @@ class TestInMemoryAssistantThrottle:
         with patch.object(rate_limit.time, "monotonic", return_value=0.0):
             old = throttle.charge(user_id)
         with patch.object(rate_limit.time, "monotonic", return_value=4000.0):
-            throttle.hit(user_id)
+            throttle.charge(user_id)
 
         # WHEN
         with patch.object(rate_limit.time, "monotonic", return_value=4001.0):
@@ -489,7 +491,6 @@ class TestInMemoryAssistantThrottle:
         # THEN
         assert charge.allowed is True
         assert charge.window_opened is None
-        assert charge.in_store is False
         assert throttle._counts == {}
 
 
@@ -505,7 +506,7 @@ class TestRedisAssistantThrottle:
     def test_a_key_always_carries_a_ttl(self):
         """
         GIVEN a throttle with a one-hour window
-        WHEN a user hits it once
+        WHEN a user is charged once
         THEN the key exists with a TTL, so it can never outlive its window
         """
         # GIVEN
@@ -513,35 +514,35 @@ class TestRedisAssistantThrottle:
         throttle = RedisAssistantThrottle(fake, max_per_hour=5, window_seconds=3600)
 
         # WHEN
-        throttle.hit(uuid4())
+        throttle.charge(uuid4())
 
         # THEN
         assert 0 < fake.ttl(_key(fake)) <= 3600
 
-    def test_later_hits_do_not_refresh_the_ttl(self):
+    def test_later_charges_do_not_refresh_the_ttl(self):
         """
         GIVEN a key whose TTL has been shortened to 100 seconds
-        WHEN the user hits again
+        WHEN the user is charged again
         THEN the TTL is not pushed back to the full window
         """
         # GIVEN
         fake = fakeredis.FakeStrictRedis()
         throttle = RedisAssistantThrottle(fake, max_per_hour=5, window_seconds=3600)
         user_id = uuid4()
-        throttle.hit(user_id)
+        throttle.charge(user_id)
         key = _key(fake)
         fake.expire(key, 100)
 
         # WHEN
-        throttle.hit(user_id)
+        throttle.charge(user_id)
 
         # THEN
         assert 0 < fake.ttl(key) <= 100
 
-    def test_a_hit_is_one_transaction(self):
+    def test_a_charge_is_one_transaction(self):
         """
         GIVEN a client that records how its pipeline is built
-        WHEN a user hits the throttle
+        WHEN a user is charged
         THEN the SET NX and the INCR run in one transactional pipeline
         """
         # GIVEN
@@ -550,7 +551,7 @@ class TestRedisAssistantThrottle:
         throttle = RedisAssistantThrottle(client, max_per_hour=5, window_seconds=3600)
 
         # WHEN
-        allowed = throttle.hit(uuid4())
+        allowed = throttle.charge(uuid4()).allowed
 
         # THEN
         assert allowed is True
@@ -563,7 +564,7 @@ class TestRedisAssistantThrottle:
     def test_the_key_never_contains_the_raw_user_id(self):
         """
         GIVEN a user id
-        WHEN the user hits the throttle
+        WHEN the user is charged
         THEN the stored key holds a digest, not the id
         """
         # GIVEN
@@ -572,7 +573,7 @@ class TestRedisAssistantThrottle:
         user_id = uuid4()
 
         # WHEN
-        throttle.hit(user_id)
+        throttle.charge(user_id)
 
         # THEN
         key = _key(fake).decode()
@@ -590,8 +591,8 @@ class TestRedisAssistantThrottle:
         fake = fakeredis.FakeStrictRedis()
         throttle = RedisAssistantThrottle(fake, max_per_hour=1, window_seconds=3600)
         user_id = uuid4()
-        throttle.hit(user_id)
-        throttle.hit(user_id)
+        throttle.charge(user_id)
+        throttle.charge(user_id)
         fake.expire(_key(fake), 100)
 
         # WHEN
@@ -620,7 +621,7 @@ class TestRedisAssistantThrottle:
         fake = fakeredis.FakeStrictRedis()
         throttle = RedisAssistantThrottle(fake, max_per_hour=1, window_seconds=3600)
         user_id = uuid4()
-        throttle.hit(user_id)
+        throttle.charge(user_id)
         fake.persist(_key(fake))
 
         # WHEN
@@ -659,15 +660,15 @@ class TestRedisAssistantThrottle:
     def test_zero_means_no_limit_and_never_touches_redis(self):
         """
         GIVEN a budget of zero and a client that fails on any call
-        WHEN a user hits the throttle repeatedly
-        THEN every hit is allowed and the client is never used
+        WHEN a user is charged repeatedly
+        THEN every charge is allowed and the client is never used
         """
         # GIVEN
         client = MagicMock()
         throttle = RedisAssistantThrottle(client, max_per_hour=0)
 
         # WHEN
-        outcomes = [throttle.hit(uuid4()) for _ in range(5)]
+        outcomes = [throttle.charge(uuid4()).allowed for _ in range(5)]
 
         # THEN
         assert outcomes == [True] * 5
@@ -677,12 +678,10 @@ class TestRedisAssistantThrottle:
         "charge",
         [
             lambda throttle, user_id: throttle.charge(user_id),
-            lambda throttle, user_id: throttle.hit(user_id),
             lambda throttle, user_id: throttle.charge_key(rate_limit.GLOBAL_KEY),
-            lambda throttle, user_id: throttle.hit_key(rate_limit.GLOBAL_KEY),
             lambda throttle, user_id: throttle.charge_key(rate_limit.address_key("203.0.113.5")),
         ],
-        ids=["charge", "hit", "global key", "global key hit", "address key"],
+        ids=["charge", "global key", "address key"],
     )
     def test_a_store_error_refuses_the_turn_as_unavailable_and_logs(self, caplog, charge):
         """
@@ -725,14 +724,14 @@ class TestRedisAssistantThrottle:
         fake = fakeredis.FakeStrictRedis()
         throttle = RedisAssistantThrottle(fake, max_per_hour=5, window_seconds=3600)
         user_id = uuid4()
-        allowed = [throttle.hit(user_id) for _ in range(5)]
+        allowed = [throttle.charge(user_id).allowed for _ in range(5)]
 
         # WHEN
         with patch.object(fake, "pipeline", side_effect=redis.RedisError("down")):
             for _ in range(5):
                 with pytest.raises(AssistantUnavailableError):
-                    throttle.hit(user_id)
-        allowed += [throttle.hit(user_id) for _ in range(5)]
+                    throttle.charge(user_id)
+        allowed += [throttle.charge(user_id).allowed for _ in range(5)]
 
         # THEN
         assert allowed == [True] * 5 + [False] * 5
@@ -752,7 +751,7 @@ class TestRedisAssistantThrottle:
         throttle = RedisAssistantThrottle(client, max_per_hour=1, window_seconds=3600)
         user_id = uuid4()
         with pytest.raises(AssistantUnavailableError):
-            throttle.hit(user_id)
+            throttle.charge(user_id)
 
         # WHEN
         seconds = throttle.retry_after(user_id)
@@ -763,7 +762,7 @@ class TestRedisAssistantThrottle:
 
     def test_the_failure_record_never_carries_the_user_or_its_digest(self, caplog):
         """
-        GIVEN a store failure while a user hits the throttle
+        GIVEN a store failure while a user is charged
         WHEN the record is written
         THEN neither the user id nor the key digest appears in it
         """
@@ -779,7 +778,7 @@ class TestRedisAssistantThrottle:
             caplog.at_level(logging.ERROR, logger="api.security"),
             pytest.raises(AssistantUnavailableError) as caught,
         ):
-            throttle.hit(user_id)
+            throttle.charge(user_id)
 
         # THEN
         assert str(user_id) not in str(caught.value)
@@ -793,8 +792,8 @@ class TestRedisAssistantThrottle:
     def test_the_global_key_is_the_prefix_and_all_and_counts_apart_from_users(self):
         """
         GIVEN a budget of one
-        WHEN the global key is hit twice
-        THEN the one stored key is assistant:chat:all, the second hit is refused, and a
+        WHEN the global key is charged twice
+        THEN the one stored key is assistant:chat:all, the second charge is refused, and a
              user's own counter is untouched
         """
         # GIVEN
@@ -802,9 +801,9 @@ class TestRedisAssistantThrottle:
         throttle = RedisAssistantThrottle(fake, max_per_hour=1)
 
         # WHEN
-        outcomes = [throttle.hit_key(rate_limit.GLOBAL_KEY) for _ in range(2)]
+        outcomes = [throttle.charge_key(rate_limit.GLOBAL_KEY).allowed for _ in range(2)]
         user_id = uuid4()
-        user_allowed = throttle.hit(user_id)
+        user_allowed = throttle.charge(user_id).allowed
 
         # THEN
         assert outcomes == [True, False]
@@ -823,8 +822,8 @@ class TestRedisAssistantThrottle:
         # GIVEN
         fake = fakeredis.FakeStrictRedis()
         throttle = RedisAssistantThrottle(fake, max_per_hour=1, window_seconds=3600)
-        throttle.hit_key(rate_limit.GLOBAL_KEY)
-        throttle.hit_key(rate_limit.GLOBAL_KEY)
+        throttle.charge_key(rate_limit.GLOBAL_KEY)
+        throttle.charge_key(rate_limit.GLOBAL_KEY)
         fake.expire(b"assistant:chat:all", 100)
 
         # WHEN/THEN
@@ -833,13 +832,13 @@ class TestRedisAssistantThrottle:
     def test_zero_means_no_limit_for_a_key_and_never_touches_redis(self):
         """
         GIVEN a budget of zero and a client that fails on any call
-        WHEN the global key is hit
+        WHEN the global key is charged
         THEN it is allowed and the client is never used
         """
         client = MagicMock()
         throttle = RedisAssistantThrottle(client, max_per_hour=0)
 
-        assert throttle.hit_key(rate_limit.GLOBAL_KEY) is True
+        assert throttle.charge_key(rate_limit.GLOBAL_KEY).allowed is True
         assert client.mock_calls == []
 
     def test_a_refund_gives_the_slot_back_and_keeps_the_ttl(self):
@@ -860,10 +859,9 @@ class TestRedisAssistantThrottle:
         throttle.refund(charge)
 
         # THEN
-        assert charge.in_store is True
         assert int(fake.get(key)) == 0
         assert 0 < fake.ttl(key) <= 100
-        assert throttle.hit(user_id) is True
+        assert throttle.charge(user_id).allowed is True
 
     def test_a_refund_on_an_expired_key_creates_no_key(self):
         """
@@ -1060,7 +1058,6 @@ class TestRedisAssistantThrottle:
             if getattr(r, "event", None) == "assistant_throttle_giveback_unavailable"
         ]
         assert refused.allowed is False
-        assert refused.in_store is True
         assert len(records) == 1
         assert records[0].levelno == logging.WARNING
         assert records[0].exc_info is not None

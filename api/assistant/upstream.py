@@ -11,15 +11,19 @@ never by ``api/assistant/errors.py``: that module loads in every deployed proces
 and this one pulls in the model and database client libraries.
 """
 
+import logging
+
 import httpx
 import openai
 from sqlalchemy.exc import InterfaceError, OperationalError
 from sqlalchemy.exc import TimeoutError as PoolTimeoutError
 
-from api.assistant.errors import AssistantUpstreamError
+from api.assistant.errors import AssistantUnavailableError, AssistantUpstreamError
 from api.assistant.rag.models import MalformedModelResponseError, StalledStreamError
 from api.assistant.rag.store import CollectionUnavailableError
 from api.assistant.roles import UpstreamRole, tagged_role
+
+logger = logging.getLogger(__name__)
 
 #: A model or embedding server that cannot be reached, answers with an error status, or
 #: sends an error chunk in the middle of a stream (``openai.APIError``: it is the base of
@@ -72,3 +76,28 @@ def role_of(exc: BaseException, default: UpstreamRole = "unknown") -> UpstreamRo
     if isinstance(exc, AssistantUpstreamError):
         return "app_api"
     return default
+
+
+def unavailable_error(
+    exc: Exception, mode: str, default_role: UpstreamRole = "unknown"
+) -> AssistantUnavailableError:
+    """Record that a server the assistant needs is down, and build the error that answers 503.
+
+    The record carries the event, the mode, the exception's class name and the role of the
+    server that failed (see :func:`role_of`), never the exception's text.
+
+    :param exc: The listed failure.
+    :param mode: The assistant mode written in the record.
+    :param default_role: The role for a failure that neither a tag nor its class names.
+    :return: The error, for the caller to raise ``from None``.
+    """
+    logger.warning(
+        "Assistant dependency unavailable",
+        extra={
+            "event": "assistant_dependency_unavailable",
+            "mode": mode,
+            "reason": type(exc).__name__,
+            "role": role_of(exc, default=default_role),
+        },
+    )
+    return AssistantUnavailableError("a server the assistant needs is unavailable")

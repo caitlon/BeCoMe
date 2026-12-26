@@ -175,12 +175,11 @@ def is_excluded_public(path: Path, repo_root: Path) -> bool:
     )
 
 
-def _walk_docs(repo_root: Path, pages: list[Path], wave: int) -> list[CorpusSource]:
+def _walk_docs(repo_root: Path, pages: list[Path]) -> list[CorpusSource]:
     """Walk docs/** for markdown, skipping EXCLUDED_PUBLIC under any name.
 
     :param repo_root: Repository root.
     :param pages: The tracked markdown files under docs/ (see _docs_pages).
-    :param wave: Wave number stamped on every source this call produces.
     :return: One CorpusSource per markdown file under docs/, EXCLUDED_PUBLIC omitted.
     :raises SetupError: If a walked file's resolved path is outside repo_root - a
         symlink pointing out of the repository would otherwise pull an arbitrary file
@@ -208,7 +207,7 @@ def _walk_docs(repo_root: Path, pages: list[Path], wave: int) -> list[CorpusSour
                 title=_markdown_title(text, md_file.stem),
                 lang="en",
                 url=None,
-                wave=wave,
+                wave=1,
             )
         )
     return sources
@@ -228,7 +227,7 @@ PUBLIC_EXTRA_READMES = (
 
 
 def _walk_module_readmes(
-    repo_root: Path, tracked: set[Path], already_covered: set[str], wave: int
+    repo_root: Path, tracked: set[Path], already_covered: set[str]
 ) -> list[CorpusSource]:
     """Return the allowlisted READMEs not already pulled in via a docs/dev/*.md snippet.
 
@@ -237,7 +236,6 @@ def _walk_module_readmes(
     :param already_covered: Repository-root-relative paths a docs/dev/*.md snippet
         already targets (see _snippet_targets); these are skipped here to avoid
         indexing the same text twice under two different sources.
-    :param wave: Wave number stamped on every source this call produces.
     :return: One CorpusSource per allowlisted README that is tracked, exists and is
         not covered.
     """
@@ -255,18 +253,17 @@ def _walk_module_readmes(
                 title=_markdown_title(text, readme.parent.name or "README"),
                 lang="en",
                 url=None,
-                wave=wave,
+                wave=1,
             )
         )
     return sources
 
 
-def _walk_i18n(repo_root: Path, tracked: set[Path], wave: int) -> list[CorpusSource]:
+def _walk_i18n(repo_root: Path, tracked: set[Path]) -> list[CorpusSource]:
     """Find the two targeted i18n JSON files in each locale.
 
     :param repo_root: Repository root.
     :param tracked: The files git tracks (see _tracked_files).
-    :param wave: Wave number stamped on every source this call produces.
     :return: One CorpusSource per (locale, target file) pair that exists.
     """
     locales_dir = repo_root / "frontend" / "src" / "i18n" / "locales"
@@ -285,7 +282,7 @@ def _walk_i18n(repo_root: Path, tracked: set[Path], wave: int) -> list[CorpusSou
                     title=data.get("title", name),
                     lang=locale_dir.name,
                     url=None,
-                    wave=wave,
+                    wave=1,
                 )
             )
     return sources
@@ -406,9 +403,9 @@ def build_manifest(
     pages = _docs_pages(repo_root, tracked)
     already_covered = _snippet_targets(pages)
     sources = [
-        *_walk_docs(repo_root, pages, wave=1),
-        *_walk_module_readmes(repo_root, tracked, already_covered, wave=1),
-        *_walk_i18n(repo_root, tracked, wave=1),
+        *_walk_docs(repo_root, pages),
+        *_walk_module_readmes(repo_root, tracked, already_covered),
+        *_walk_i18n(repo_root, tracked),
         *_walk_local(repo_root, private_dirs, local_manifest),
     ]
     return [source for source in sources if source.wave <= wave]

@@ -182,10 +182,11 @@ class _RoleTaggedEmbeddings(OpenAIEmbeddings):
 
     The library does not check the body it gets: an HTML page raises an ``AttributeError``
     and a body without vectors a ``ValueError``, from inside the call, so those errors are
-    caught around each of the four public methods and raised as
+    caught around ``embed_documents`` and ``aembed_documents`` and raised as
     :class:`MalformedModelResponseError`. An item of ``data`` with no vector, a null one or an
     empty one comes back as a bad vector without any error, so the vectors are checked too.
-    ``embed_query`` and ``aembed_query`` call the ``*_documents`` methods, where the check is.
+    The library's ``embed_query`` and ``aembed_query`` call those two methods, so a query is
+    covered by them; a reply with an empty ``data`` raises inside the client, within the call.
     """
 
     def embed_documents(self, *args: Any, **kwargs: Any) -> list[list[float]]:
@@ -194,19 +195,11 @@ class _RoleTaggedEmbeddings(OpenAIEmbeddings):
             _check_vectors(vectors)
             return vectors
 
-    def embed_query(self, *args: Any, **kwargs: Any) -> list[float]:
-        with _upstream("embedding", _REPLY_SHAPE_ERRORS):
-            return super().embed_query(*args, **kwargs)
-
     async def aembed_documents(self, *args: Any, **kwargs: Any) -> list[list[float]]:
         with _upstream("embedding", _REPLY_SHAPE_ERRORS):
             vectors = await super().aembed_documents(*args, **kwargs)
             _check_vectors(vectors)
             return vectors
-
-    async def aembed_query(self, *args: Any, **kwargs: Any) -> list[float]:
-        with _upstream("embedding", _REPLY_SHAPE_ERRORS):
-            return await super().aembed_query(*args, **kwargs)
 
 
 def _api_chat_extra_body(settings: Settings, hosted: bool) -> dict[str, str] | None:

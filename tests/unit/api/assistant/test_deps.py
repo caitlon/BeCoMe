@@ -605,8 +605,8 @@ class TestEnforceMessageLimit:
         throttle = InMemoryAssistantThrottle(max_per_hour=3)
         ceiling = InMemoryAssistantThrottle(max_per_hour=1)
         user = MagicMock(id=uuid4())
-        assert throttle.hit(user.id) is True
-        assert ceiling.hit_key(GLOBAL_KEY) is True
+        assert throttle.charge(user.id).allowed is True
+        assert ceiling.charge_key(GLOBAL_KEY).allowed is True
         key = rate_limit._digest(user.id)
         before = throttle._counts[key][0]
 
@@ -658,7 +658,7 @@ class TestEnforceMessageLimit:
         # THEN
         assert len(second_outcome) == 1
         assert throttle._counts[rate_limit._digest(user.id)][0] == 0
-        assert throttle.hit(user.id) is True
+        assert throttle.charge(user.id).allowed is True
 
     @pytest.mark.asyncio
     async def test_an_unreachable_user_store_raises_unavailable_and_spends_nothing(self):
@@ -696,7 +696,7 @@ class TestEnforceMessageLimit:
         ceiling = MagicMock()
         ceiling.charge_key.side_effect = AssistantUnavailableError("store down")
         user = MagicMock(id=uuid4())
-        assert throttle.hit(user.id) is True
+        assert throttle.charge(user.id).allowed is True
         key = rate_limit._digest(user.id)
 
         # WHEN
@@ -1202,15 +1202,15 @@ class TestOpenChatTurn:
     @pytest.mark.asyncio
     async def test_builds_a_client_for_this_caller_and_a_context_around_it(self, fake_client):
         """
-        GIVEN a request naming a project and a locale
+        GIVEN a request naming a project
         WHEN the turn is opened
         THEN the client carries the caller's token and address, and the context holds
-             that client, the given retriever, the project id as a string and the locale
+             that client, the given retriever and the project id as a string
         """
         # GIVEN
         request = _request("203.0.113.5")
         retriever = MagicMock()
-        data = AssistantChatRequest(message="hi", project_id=UUID(PROJECT_ID), locale="cs")
+        data = AssistantChatRequest(message="hi", project_id=UUID(PROJECT_ID))
 
         # WHEN
         async with self._open(data, request, retriever) as turn:
@@ -1226,7 +1226,6 @@ class TestOpenChatTurn:
             assert ctx.retriever is retriever
             assert ctx.current_project_id == PROJECT_ID
             assert isinstance(ctx.current_project_id, str)
-            assert ctx.locale == "cs"
             assert ctx.tool_outputs == []
 
     @pytest.mark.asyncio
@@ -1538,7 +1537,7 @@ class TestBuildFailures:
 
     @pytest.fixture
     def records(self):
-        with captured_log_records("api.assistant.deps") as captured:
+        with captured_log_records("api.assistant") as captured:
             yield captured
 
     @pytest.mark.parametrize(
