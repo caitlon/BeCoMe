@@ -178,7 +178,7 @@ export const OpinionForm = ({
     <Card className="border-2 border-primary/20" aria-busy={isSaving}>
       <CardHeader>
         {/* Focusable: the page sends the focus here once the opinion is deleted. */}
-        <CardTitle id="your-opinion" tabIndex={-1} className="text-lg outline-hidden">
+        <CardTitle as="h2" id="your-opinion" tabIndex={-1} className="text-lg outline-hidden">
           {t("detail.yourOpinion")}
         </CardTitle>
       </CardHeader>

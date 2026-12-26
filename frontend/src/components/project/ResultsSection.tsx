@@ -126,7 +126,7 @@ export const ResultsSection = ({
     <div className="space-y-6">
       <Card className="border-2 border-primary">
         <CardHeader>
-          <CardTitle className="flex flex-wrap items-center gap-x-2 gap-y-1">
+          <CardTitle as="h2" className="flex flex-wrap items-center gap-x-2 gap-y-1">
             {t("detail.bestCompromise")}
             <Badge className="text-xs">{t("detail.resultBadge")}</Badge>
             <span className="text-sm font-normal text-muted-foreground ml-auto">
@@ -256,7 +256,7 @@ export const ResultsSection = ({
 
       <Card>
         <CardHeader>
-          <CardTitle className="text-lg">{t("detail.visualization")}</CardTitle>
+          <CardTitle as="h2" className="text-lg">{t("detail.visualization")}</CardTitle>
         </CardHeader>
         <CardContent>
           <Tabs value={chart} onValueChange={setChart} className="space-y-4">

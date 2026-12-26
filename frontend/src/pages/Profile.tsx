@@ -354,7 +354,7 @@ const Profile = () => {
           {/* Edit Profile */}
           <Card>
             <CardHeader>
-              <CardTitle>{t("editProfile.title")}</CardTitle>
+              <CardTitle as="h2">{t("editProfile.title")}</CardTitle>
             </CardHeader>
             <CardContent>
               <Form
@@ -397,7 +397,7 @@ const Profile = () => {
           {/* Change Password */}
           <Card>
             <CardHeader>
-              <CardTitle>{t("changePassword.title")}</CardTitle>
+              <CardTitle as="h2">{t("changePassword.title")}</CardTitle>
             </CardHeader>
             <CardContent>
               <Form
@@ -459,7 +459,7 @@ const Profile = () => {
           {/* Data Export (GDPR Article 20) */}
           <Card>
             <CardHeader>
-              <CardTitle>{t("dataExport.title")}</CardTitle>
+              <CardTitle as="h2">{t("dataExport.title")}</CardTitle>
             </CardHeader>
             <CardContent>
               <p className="text-sm text-muted-foreground mb-4">
@@ -481,7 +481,7 @@ const Profile = () => {
           {/* Danger Zone */}
           <Card className="border-destructive/50">
             <CardHeader>
-              <CardTitle className="flex items-center gap-2 text-destructive">
+              <CardTitle as="h2" className="flex items-center gap-2 text-destructive">
                 <AlertTriangle className="icon-md" />
                 {t("dangerZone.title")}
               </CardTitle>

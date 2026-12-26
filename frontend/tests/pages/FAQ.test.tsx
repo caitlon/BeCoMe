@@ -23,8 +23,8 @@ describe('FAQ', () => {
   it('renders 5 category sections', () => {
     render(<FAQ />);
 
-    const h2s = screen.getAllByRole('heading', { level: 2 });
-    expect(h2s.length).toBeGreaterThanOrEqual(5);
+    // The sixth heading is the call to action below the categories.
+    expect(within(screen.getByRole('main')).getAllByRole('heading', { level: 2 })).toHaveLength(6);
   });
 
   it('sidebar nav has 5 category buttons', () => {

@@ -37,7 +37,7 @@ export const OtherOpinionsTable = ({
     return (
       <Card>
         <CardHeader>
-          <CardTitle className="text-lg">{t("detail.otherOpinions")}</CardTitle>
+          <CardTitle as="h2" className="text-lg">{t("detail.otherOpinions")}</CardTitle>
         </CardHeader>
         <CardContent>
           <p className="text-muted-foreground text-center py-8">
@@ -53,7 +53,7 @@ export const OtherOpinionsTable = ({
   return (
     <Card>
       <CardHeader>
-        <CardTitle className="text-lg">{t("detail.otherOpinions")}</CardTitle>
+        <CardTitle as="h2" className="text-lg">{t("detail.otherOpinions")}</CardTitle>
       </CardHeader>
       <CardContent>
         <Table>

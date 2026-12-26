@@ -36,6 +36,18 @@ describe('CaseStudyCard', () => {
     expect(screen.getByRole('heading', { name: /covid-19 budget support/i })).toBeInTheDocument();
   });
 
+  it('titles itself with a heading of level 3', () => {
+    render(<CaseStudyCard study={mockStudy} />);
+
+    expect(screen.getByRole('heading', { level: 3, name: mockStudy.title })).toBeInTheDocument();
+  });
+
+  it('titles itself with a heading of level 2 with as="h2"', () => {
+    render(<CaseStudyCard study={mockStudy} as="h2" />);
+
+    expect(screen.getByRole('heading', { level: 2, name: mockStudy.title })).toBeInTheDocument();
+  });
+
   it('renders study description', () => {
     render(<CaseStudyCard study={mockStudy} />);
 

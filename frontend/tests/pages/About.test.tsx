@@ -128,9 +128,9 @@ describe.each([
   it('titles the authors block', () => {
     render(<About />);
 
-    // Only the Czech footer repeats this heading (English says "Method Authors"), so pin the h2
+    // The Czech footer repeats this heading (English says "Method Authors").
     expect(
-      screen.getByRole('heading', { level: 2, name: authorsTitle })
+      within(screen.getByRole('main')).getByRole('heading', { level: 2, name: authorsTitle })
     ).toBeInTheDocument();
   });
 
