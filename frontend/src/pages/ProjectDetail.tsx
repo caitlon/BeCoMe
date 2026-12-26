@@ -65,8 +65,16 @@ const forgottenErrors = new WeakSet<Error>();
 // can be left and opened anew while the request runs.
 const goneProjects = new WeakMap<QueryClient, Set<string>>();
 
-// Below the breakpoint the opinion form is one of the tabs.
-const isBehindTab = (isDesktop: boolean, openTab: string) => !isDesktop && openTab !== "opinions";
+/** The answer to a save that was refused, for the opinion `shownOpinion` names and no other. */
+function useSaveRefusal(shownOpinion: string, describe: (error: unknown) => string) {
+  const refusal = useRefusal(describe);
+  const [refusedOpinion, setRefusedOpinion] = useState(shownOpinion);
+  if (refusedOpinion !== shownOpinion) {
+    setRefusedOpinion(shownOpinion);
+    refusal.clear();
+  }
+  return refusal;
+}
 
 const ProjectDetail = () => {
   // The API takes an id typed in capitals too. The assistant compares ids, so the page has one form.
@@ -220,14 +228,10 @@ const ProjectDetail = () => {
 
   const myOpinion = opinions.find((o) => o.user_id === user?.id);
   const opinionForm = useOpinionForm(project, myOpinion);
-  const saveRefusal = useRefusal((error) => describeError(error, tCommon, t("toast.saveFailed")));
   // A refused save is about one opinion of one project: with either gone, it is out of date.
-  const opinionShown = `${projectId}:${!!myOpinion}`;
-  const [refusalShownFor, setRefusalShownFor] = useState(opinionShown);
-  if (refusalShownFor !== opinionShown) {
-    setRefusalShownFor(opinionShown);
-    saveRefusal.clear();
-  }
+  const saveRefusal = useSaveRefusal(`${projectId}:${!!myOpinion}`, (error) =>
+    describeError(error, tCommon, t("toast.saveFailed")),
+  );
   const otherOpinions = opinions.filter((o) => o.user_id !== user?.id);
   const profileOpinion = profileMember
     ? opinions.find((o) => o.user_id === profileMember.user_id) ?? null
@@ -273,7 +277,7 @@ const ProjectDetail = () => {
     onError: (error, _values, savedProject) => {
       const onPage = shownProject.current === savedProject;
       if (onPage) saveRefusal.refuse(error);
-      if (!onPage || isBehindTab(isDesktop, openTab)) {
+      if (!onPage || (!isDesktop && openTab !== "opinions")) {
         showError(error, t("toast.error"), t("toast.saveFailed"));
       }
     },
