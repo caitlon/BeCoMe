@@ -881,8 +881,8 @@ class AssistantService:
 
         :param request: The chat request; its message is the search query.
         :param ctx: The turn's context.
-        :return: The context blocks: the project, its result, the excerpts, the opinions. Without
-            opinions the excerpts come first.
+        :return: The context blocks: the result, the excerpts, the project, the opinions. Without
+            opinions the excerpts come first, then the project and its result.
         :raises ProjectNotFoundError: If the API does not show the project to the caller.
         """
         project_blocks: list[str] = []
@@ -942,4 +942,7 @@ class AssistantService:
             return [*excerpt_blocks, *project_blocks]
         # The numbered excerpts split the data of the project: with all of it on one side of them,
         # behind or ahead, the model cites it as the next number, a source that does not exist.
-        return [*project_blocks, *excerpt_blocks, *opinion_blocks]
+        # The project stays behind them: its name and description are text of a user, and the model
+        # follows an instruction in them more often when they open the message.
+        project_block, *result_blocks = project_blocks
+        return [*result_blocks, *excerpt_blocks, project_block, *opinion_blocks]

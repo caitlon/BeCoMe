@@ -385,7 +385,7 @@ class TestWorkflowMode:
         """
         GIVEN a request that names a project which has a result and opinions
         WHEN a turn is answered
-        THEN the user message holds the project, its result, the excerpts, the opinions
+        THEN the user message holds the result, the excerpts, the project, the opinions
              and the question, in that order, with no project-id line, and all three project
              blocks are kept as grounding
         """
@@ -405,7 +405,7 @@ class TestWorkflowMode:
 
         content = _shown(model)[1][0].content
         project, result, opinions = blocks
-        parts = [project, result, EXCERPTS, opinions, f"Question: {QUESTION}"]
+        parts = [result, EXCERPTS, project, opinions, f"Question: {QUESTION}"]
         assert content == "\n\n".join(parts) + ENGLISH_LINE
         assert "Current project id" not in content
         assert ctx.tool_outputs == blocks
