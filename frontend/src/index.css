@@ -6,6 +6,7 @@
 @plugin '@tailwindcss/typography';
 
 @custom-variant dark (&:is(.dark *));
+@custom-variant low (@media (height < 30rem));
 
 @utility container {
   margin-inline: auto;

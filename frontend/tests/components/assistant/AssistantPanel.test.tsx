@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query';
 import { useState, type ReactNode } from 'react';
@@ -562,6 +562,71 @@ describe('AssistantPanel', () => {
 
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     expect(elsewhere).toHaveFocus();
+  });
+
+  describe('Tab past an end of the panel', () => {
+    function PageHarness() {
+      const [open, setOpen] = useState(false);
+      return (
+        <>
+          <button onClick={() => setOpen(true)}>header opener</button>
+          <main id="main-content" tabIndex={-1}>
+            <button onClick={() => setOpen(true)}>page opener</button>
+          </main>
+          <AssistantPanel open={open} onOpenChange={setOpen} projectId={null} userId="u1" mode="workflow" />
+        </>
+      );
+    }
+
+    async function openFrom(name: string) {
+      render(
+        <QueryClientProvider client={new QueryClient()}>
+          <PageHarness />
+        </QueryClientProvider>
+      );
+      await userEvent.click(screen.getByRole('button', { name }));
+      const textbox = await screen.findByRole('textbox', { name: 'Ask a question…' });
+      await waitFor(() => expect(textbox).toHaveFocus());
+      return textbox;
+    }
+
+    it.each([
+      ['the control on the page that opened it', 'page opener', () => screen.getByRole('button', { name: 'page opener' })],
+      ['the page itself for an opener outside it', 'header opener', () => screen.getByRole('main')],
+    ])('goes to %s', async (_target, opener, target) => {
+      await openFrom(opener);
+
+      await userEvent.tab();
+
+      expect(target()).toHaveFocus();
+    });
+
+    it('goes to the page backwards from the first control', async () => {
+      await openFrom('header opener');
+      screen.getByRole('button', { name: 'Close' }).focus();
+
+      await userEvent.tab({ shift: true });
+
+      expect(screen.getByRole('main')).toHaveFocus();
+    });
+
+    it('goes to the page with Option held, as Safari users press it', async () => {
+      const textbox = await openFrom('header opener');
+
+      fireEvent.keyDown(textbox, { key: 'Tab', altKey: true });
+
+      expect(screen.getByRole('main')).toHaveFocus();
+    });
+
+    it('stays in the panel on a phone', async () => {
+      mockIsDesktop = false;
+      const textbox = await openFrom('page opener');
+
+      await userEvent.tab();
+
+      expect(screen.getByRole('dialog')).toContainElement(document.activeElement as HTMLElement);
+      expect(textbox).not.toHaveFocus();
+    });
   });
 
   it('is a bottom sheet below the md breakpoint', () => {

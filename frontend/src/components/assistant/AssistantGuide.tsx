@@ -123,12 +123,12 @@ export function AssistantTourStep() {
   const { t } = useTranslation("assistant");
 
   return (
-    <div className="flex flex-col items-center px-6 py-8">
+    <div className="flex flex-col items-center px-6 py-8 low:py-2">
       <motion.div
         initial={{ scale: 0 }}
         animate={{ scale: 1 }}
         transition={{ type: "spring", duration: 0.6 }}
-        className="w-16 h-16 rounded-full bg-primary/10 flex items-center justify-center mb-6"
+        className="w-16 h-16 rounded-full bg-primary/10 flex items-center justify-center mb-6 low:hidden"
       >
         <Sparkles className="icon-lg text-primary" aria-hidden="true" />
       </motion.div>
