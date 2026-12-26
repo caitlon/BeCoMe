@@ -1,4 +1,4 @@
-import type { FieldError } from "react-hook-form";
+import type { FieldError, UseFormReturn } from "react-hook-form";
 import { z } from "zod";
 
 import type { Requirement } from "@/components/forms";
@@ -75,6 +75,17 @@ export const requireMatchingPasswords = <
     error: t("validation.passwordsMatch"),
     path: ["confirmPassword"],
   });
+
+// For `register` of the first password. Not `deps`, which judges an untouched confirmation too.
+export const rejudgeConfirmation = (
+  form: Pick<UseFormReturn<{ confirmPassword: string }>, "formState" | "getFieldState" | "trigger">
+) => ({
+  onChange: () => {
+    if (form.formState.isSubmitted || form.getFieldState("confirmPassword").isTouched) {
+      void form.trigger("confirmPassword");
+    }
+  },
+});
 
 const EMAIL_FORMAT = z.email();
 

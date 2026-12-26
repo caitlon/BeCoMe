@@ -209,7 +209,7 @@ The three calls that send a localised email, `register`, `resendVerification` an
   of the field just left has moved the button (`SubmitButton`), also under the bot check's frame,
   unless the wheel was turned meanwhile.
   The submit button stays enabled while a field is missing or wrong, so that the press shows what
-  is. Every required field of a `Form` has `required`; a form that stars its labels explains the star
+  is. Every required field of a `Form` has `required`; a `Form` that stars its labels explains the star
   with `RequiredNote`.
 - **Loading placeholder.** While a page or the session check loads, `PageLoader` is the skip
   link's target and, if it held focus when the page replaces it, hands focus to that page's `main`.

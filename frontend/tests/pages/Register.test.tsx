@@ -176,6 +176,7 @@ describe('Register', () => {
 
     await user.type(input, 'Password');
 
+    expect(getConfirmPasswordInput()).toHaveAttribute('aria-invalid', 'false');
     const checklistId = input.getAttribute('aria-describedby');
     const checklist = document.getElementById(checklistId ?? '');
     expect(checklist).toHaveTextContent('At least 12 characters not met');
@@ -251,6 +252,20 @@ describe('Register', () => {
     await waitFor(() => {
       expect(screen.getByText(/passwords must match/i)).toBeInTheDocument();
     });
+  });
+
+  it('judges the confirmation anew when the first password is repaired', async () => {
+    const user = userEvent.setup();
+    render(<Register />);
+    await fillValidForm(user);
+    await user.type(getPasswordInput(), 'x');
+    await user.click(getSubmitButton());
+    const mismatch = await screen.findByText('Passwords must match');
+    await user.type(getPasswordInput(), 'y');
+    expect(screen.getByText('Passwords must match')).toBe(mismatch);
+    await user.type(getPasswordInput(), '{Backspace}{Backspace}');
+    await waitFor(() => expect(mismatch).not.toBeInTheDocument());
+    expect(screen.queryByText(/can't be sent yet/)).not.toBeInTheDocument();
   });
 
   it('validates first name format', async () => {
@@ -342,7 +357,7 @@ describe('Register', () => {
     }
   });
 
-  it('shows every missing field on a press of the empty form and starts at the first', async () => {
+  it('shows what is missing on an empty press, and judges a confirmation filled first', async () => {
     const user = userEvent.setup();
     render(<Register />);
     const heard = listenToTheFocus();
@@ -364,6 +379,9 @@ describe('Register', () => {
     expect(document.getElementById('password-error')).toHaveTextContent('At least 12 characters');
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     expect(mockApiRegister).not.toHaveBeenCalled();
+    await user.type(getConfirmPasswordInput(), 'TestPass123!@#');
+    await user.type(getPasswordInput(), 'TestPass123!@#');
+    expect(await screen.findByText(/check the 3 fields/i)).toBeInTheDocument();
   });
 
   // Submitted through the form, not the button: the button ignores clicks while it is loading.

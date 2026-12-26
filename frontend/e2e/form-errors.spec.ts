@@ -45,7 +45,7 @@ async function listenToTheFocus(page: Page) {
 async function tabAndType(page: Page, field: Locator, text: string) {
   await expect(async () => {
     await page.keyboard.press('Tab');
-    await expect(field).toBeFocused({ timeout: 50 });
+    expect(await field.evaluate((element) => element === document.activeElement)).toBe(true);
   }).toPass();
   await page.keyboard.type(text);
 }
@@ -302,8 +302,13 @@ test.describe('A new password', () => {
     await expect(page.getByText("This form can't be sent yet. Check the 2 fields marked above.")).toBeVisible();
     await expect(page.getByRole('alert')).toHaveCount(0);
 
-    await page.keyboard.type(TEST_PASSWORD);
+    await page.keyboard.type(`${TEST_PASSWORD}x`);
     await tabAndType(page, page.getByLabel('Confirm new password'), TEST_PASSWORD);
+    await page.keyboard.press('Enter');
+    await expect(page.getByText('Passwords must match')).toBeVisible();
+    await password(page).focus();
+    await page.keyboard.press('ControlOrMeta+a');
+    await page.keyboard.type(TEST_PASSWORD);
     await expect(page.getByText(STRIP)).toHaveCount(0);
     await page.keyboard.press('Enter');
 

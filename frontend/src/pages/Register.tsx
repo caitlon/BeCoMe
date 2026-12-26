@@ -32,6 +32,7 @@ import {
   buildEmailSchema,
   buildPasswordSchema,
   NAME_REGEX,
+  rejudgeConfirmation,
   requireMatchingPasswords,
 } from "@/lib/validation";
 
@@ -113,11 +114,12 @@ const Register = () => {
     [t]
   );
 
-  const { register, handleSubmit, control, formState } = useForm<RegisterFormData>({
+  const form = useForm<RegisterFormData>({
     resolver: zodResolver(registerSchema),
     mode: "onTouched",
     shouldFocusError: false,
   });
+  const { register, handleSubmit, control, formState } = form;
   const { errors } = formState;
 
   const email = useWatch({ control, name: "email", defaultValue: "" });
@@ -204,7 +206,7 @@ const Register = () => {
             error={errors.password}
             aria-describedby={passwordChecklist.shown ? passwordChecklist.id : undefined}
             required
-            {...register("password")}
+            {...register("password", rejudgeConfirmation(form))}
           />
           <ValidationChecklist
             id={passwordChecklist.id}

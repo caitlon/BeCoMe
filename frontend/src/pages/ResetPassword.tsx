@@ -24,7 +24,11 @@ import { useAuth } from "@/contexts/AuthContext";
 import { api } from "@/lib/api";
 import { describeError } from "@/lib/errorMessages";
 import { HttpError } from "@/lib/errors";
-import { buildPasswordSchema, requireMatchingPasswords } from "@/lib/validation";
+import {
+  buildPasswordSchema,
+  rejudgeConfirmation,
+  requireMatchingPasswords,
+} from "@/lib/validation";
 
 type ResetPasswordFormData = {
   password: string;
@@ -64,11 +68,12 @@ const ResetPassword = () => {
     [t]
   );
 
-  const { register, handleSubmit, control, formState } = useForm<ResetPasswordFormData>({
+  const form = useForm<ResetPasswordFormData>({
     resolver: zodResolver(schema),
     mode: "onTouched",
     shouldFocusError: false,
   });
+  const { register, handleSubmit, control, formState } = form;
   const { errors } = formState;
 
   const password = useWatch({ control, name: "password", defaultValue: "" });
@@ -126,7 +131,7 @@ const ResetPassword = () => {
             error={errors.password}
             aria-describedby={passwordChecklist.shown ? passwordChecklist.id : undefined}
             required
-            {...register("password")}
+            {...register("password", rejudgeConfirmation(form))}
           />
           <ValidationChecklist
             id={passwordChecklist.id}

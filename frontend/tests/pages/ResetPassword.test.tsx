@@ -101,6 +101,7 @@ describe('ResetPassword', () => {
 
     await user.type(input, 'Password');
 
+    expect(getConfirmInput()).toHaveAttribute('aria-invalid', 'false');
     const checklist = document.getElementById(input.getAttribute('aria-describedby') ?? '');
     expect(checklist).toHaveTextContent('At least 12 characters not met');
     expect(checklist).toHaveTextContent('An uppercase letter (A-Z) met');
@@ -124,6 +125,23 @@ describe('ResetPassword', () => {
     });
   });
 
+  it('judges the confirmation anew when the first password is repaired', async () => {
+    const user = userEvent.setup();
+    render(<ResetPassword />);
+    await user.type(getPasswordInput(), 'BrandNewPass456!x');
+    await user.type(getConfirmInput(), 'BrandNewPass456!');
+    await user.type(getPasswordInput(), '{Backspace}');
+    await waitFor(() => expect(getConfirmInput()).toHaveAttribute('aria-invalid', 'false'));
+    await user.type(getPasswordInput(), 'x');
+    await user.click(getSubmitButton());
+    const mismatch = await screen.findByText('Passwords must match');
+    await user.type(getPasswordInput(), 'y');
+    expect(screen.getByText('Passwords must match')).toBe(mismatch);
+    await user.type(getPasswordInput(), '{Backspace}{Backspace}');
+    await waitFor(() => expect(mismatch).not.toBeInTheDocument());
+    expect(screen.queryByText(/can't be sent yet/)).not.toBeInTheDocument();
+  });
+
   it('marks both fields as required, with no star to explain', () => {
     render(<ResetPassword />);
 
@@ -132,7 +150,7 @@ describe('ResetPassword', () => {
     expect(screen.queryByText(/fields marked/i)).not.toBeInTheDocument();
   });
 
-  it('shows both missing fields on a press of the empty form and starts at the first', async () => {
+  it('shows what is missing on an empty press, and judges a confirmation filled first', async () => {
     const user = userEvent.setup();
     render(<ResetPassword />);
     const heard = listenToTheFocus();
@@ -147,6 +165,10 @@ describe('ResetPassword', () => {
     expect(screen.getByText('Password is required')).toBeInTheDocument();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     expect(mockResetPassword).not.toHaveBeenCalled();
+    // As a password manager fills it: the field never has the focus.
+    fireEvent.change(getConfirmInput(), { target: { value: 'BrandNewPass456!' } });
+    await user.type(getPasswordInput(), 'BrandNewPass456!');
+    await waitFor(() => expect(screen.queryByText(/can't be sent/)).not.toBeInTheDocument());
   });
 
   // Submitted through the form, not the button: the button ignores clicks while it is loading.
@@ -269,7 +291,7 @@ describe('ResetPassword', () => {
 
       expect(alert).toHaveTextContent(text);
       await user.type(getPasswordInput(), 'x');
-      expect(screen.getByRole('alert')).toHaveTextContent(text);
+      expect(alert).toBeInTheDocument();
     });
 
     it('keeps the invalid-link answer to a 400 until the next submit', async () => {
@@ -295,7 +317,7 @@ describe('ResetPassword', () => {
         expect(alert).toHaveTextContent(FAILED);
         expect(screen.queryByText(INVALID_TOKEN)).not.toBeInTheDocument();
         await user.type(getPasswordInput(), 'x');
-        expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+        expect(alert).not.toBeInTheDocument();
       }
     );
   });
