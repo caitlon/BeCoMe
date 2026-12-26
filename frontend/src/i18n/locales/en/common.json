@@ -148,6 +148,7 @@
   },
   "errors": {
     "serviceUnavailable": "The service is temporarily unavailable. Please try again in a moment.",
+    "serviceStillUnavailable": "The service is still unavailable. Please try again in a moment.",
     "languageNotLoaded": "The page could not be switched to this language. Reload it to try again.",
     "sessionExpired": "Your session has expired. Please sign in again.",
     "sessionExpiredTitle": "Session expired",
@@ -178,6 +179,7 @@
     "currentPasswordIncorrect": "Current password is incorrect.",
     "accountHasOwnedProjects": "Your projects changed while this dialog was open. Close it and try again.",
     "retry": "Try again",
+    "retrying": "Trying again...",
     "logoutFailedTitle": "Sign-out failed",
     "logoutFailed": "Sign-out did not go through. Your session may still be active. Please try again."
   }

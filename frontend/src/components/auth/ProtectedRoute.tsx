@@ -9,7 +9,7 @@ interface ProtectedRouteProps {
 }
 
 export function ProtectedRoute({ children }: ProtectedRouteProps) {
-  const { user, isAuthenticated, isLoading, isServiceUnavailable, refreshUser } = useAuth();
+  const { user, isAuthenticated, isLoading, isServiceUnavailable, failedChecks, refreshUser } = useAuth();
   const location = useLocation();
 
   if (isLoading) {
@@ -20,7 +20,7 @@ export function ProtectedRoute({ children }: ProtectedRouteProps) {
   // unknown; offer a retry instead of a redirect, which would incorrectly
   // sign out anyone who actually has a valid session.
   if (isServiceUnavailable) {
-    return <ServiceUnavailable onRetry={refreshUser} />;
+    return <ServiceUnavailable failedChecks={failedChecks} onRetry={() => refreshUser({ quiet: true })} />;
   }
 
   if (!isAuthenticated) {

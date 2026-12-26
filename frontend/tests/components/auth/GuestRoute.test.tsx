@@ -17,6 +17,7 @@ const session = (status: SessionStatus) => ({
   isLoading: status === 'loading',
   isAuthenticated: status === 'authenticated',
   isServiceUnavailable: status === 'serviceUnavailable',
+  failedChecks: 0,
   user: status === 'authenticated' ? createUser({ id: '1' }) : null,
   login: vi.fn(),
   logout: vi.fn(),
