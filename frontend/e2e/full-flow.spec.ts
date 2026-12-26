@@ -71,7 +71,7 @@ test.describe.serial('Full Application Flow', () => {
 
     // Modal closes, project appears in list
     await expect(dialog).toBeHidden({ timeout: 10000 });
-    await expect(page.getByText(projectName)).toBeVisible();
+    await expect(page.getByRole('heading', { name: projectName })).toBeVisible();
   });
 
   test('submit an opinion on the project', async () => {

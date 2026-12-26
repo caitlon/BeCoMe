@@ -198,7 +198,7 @@ const Projects = () => {
     <PageShell>
         <PageHeader title={t("heading")} />
         <Tabs defaultValue="projects" className="space-y-6">
-          <div className="flex items-center justify-between">
+          <div className="flex flex-wrap items-center justify-between gap-3">
             <TabsList>
               <TabsTrigger value="projects">{t("tabs.myProjects")}</TabsTrigger>
               <TabsTrigger value="invitations" className="gap-2">
@@ -231,9 +231,10 @@ const Projects = () => {
               </EmptyState>
             ) : (
               <>
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+              {/* eslint-disable-next-line jsx-a11y-x/no-redundant-roles -- Safari drops the role of a list without markers */}
+              <ul role="list" className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
                 {projects.map((project) => (
-                  <motion.div
+                  <motion.li
                     key={project.id}
                     id={`project-${project.id}`}
                     {...cardFade}
@@ -241,17 +242,22 @@ const Projects = () => {
                   >
                     <Card className="relative h-full hover:shadow-lg transition-shadow duration-300 cursor-pointer">
                       <CardContent className="p-6">
-                        <div className="flex items-start justify-between mb-3">
-                          <Link
-                            to={`/projects/${project.id}`}
-                            className="font-medium text-lg hover:underline line-clamp-1 after:absolute after:inset-0 after:content-['']"
-                          >
-                            {project.name}
-                          </Link>
+                        <div className="flex items-start justify-between gap-2 mb-3">
+                          <h2 className="min-w-0 font-sans font-medium text-lg">
+                            <Link
+                              to={`/projects/${project.id}`}
+                              className="hover:underline line-clamp-1 wrap-anywhere after:absolute after:inset-0 after:content-['']"
+                            >
+                              {project.name}
+                            </Link>
+                          </h2>
                           <DropdownMenu>
                             <DropdownMenuTrigger asChild>
-                              <Button variant="ghost" size="icon" className="h-8 w-8 relative z-10" aria-label={t("dropdown.openMenu")}>
+                              <Button variant="ghost" size="icon" className="h-8 w-8 shrink-0 relative z-10">
                                 <MoreHorizontal className="icon-sm" />
+                                <span className="sr-only">
+                                  {t("dropdown.openMenuFor", { name: project.name })}
+                                </span>
                               </Button>
                             </DropdownMenuTrigger>
                             <DropdownMenuContent align="end">
@@ -302,15 +308,15 @@ const Projects = () => {
                           </DropdownMenu>
                         </div>
                         
-                        <p className="text-sm text-muted-foreground mb-4 line-clamp-2 min-h-[2.5rem]">
+                        <p className="text-sm text-muted-foreground mb-4 line-clamp-2 wrap-anywhere min-h-[2.5rem]">
                           {project.description || t("card.noDescription")}
                         </p>
 
-                        <div className="text-xs text-muted-foreground mb-4 font-mono bg-muted px-2 py-1 rounded">
+                        <div className="text-xs text-muted-foreground mb-4 font-mono bg-muted px-2 py-1 rounded wrap-anywhere">
                           {t("card.scale")}: {project.scale_min}-{project.scale_max} {project.scale_unit}
                         </div>
 
-                        <div className="flex items-center justify-between">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
                           <div className="flex items-center gap-2 text-sm text-muted-foreground">
                             <Users className="icon-sm" />
                             <span>{t("card.expertCount", { count: project.member_count })}</span>
@@ -330,9 +336,9 @@ const Projects = () => {
                         </div>
                       </CardContent>
                     </Card>
-                  </motion.div>
+                  </motion.li>
                 ))}
-              </div>
+              </ul>
               {projectsQuery.hasNextPage && (
                 <div className="flex justify-center pt-2">
                   <Button
@@ -372,8 +378,10 @@ const Projects = () => {
                   {t("invitations.pending", { count: invitations.length })}
                 </p>
 
+                {/* eslint-disable-next-line jsx-a11y-x/no-redundant-roles -- Safari drops the role of a list without markers */}
+                <ul role="list" className="space-y-4">
                 {invitations.map((invitation) => (
-                  <motion.div key={invitation.id} {...cardFade}>
+                  <motion.li key={invitation.id} {...cardFade}>
                     <Card>
                       <CardContent className="p-6">
                         <div className="flex items-start gap-4">
@@ -382,22 +390,22 @@ const Projects = () => {
                           </div>
                           
                           <div className="flex-1 min-w-0">
-                            <h3 className="font-display font-medium text-lg mb-1">
+                            <h2 className="font-display font-medium text-lg mb-1 wrap-anywhere">
                               {invitation.project_name}
-                            </h3>
+                            </h2>
 
-                            <p className="text-sm text-muted-foreground mb-3">
+                            <p className="text-sm text-muted-foreground mb-3 wrap-anywhere">
                               {t("invitations.invitedBy")}: {invitation.inviter_first_name} ({invitation.inviter_email})
                             </p>
 
                             {invitation.project_description && (
-                              <p className="text-sm text-muted-foreground mb-3 italic">
+                              <p className="text-sm text-muted-foreground mb-3 italic wrap-anywhere">
                                 "{invitation.project_description}"
                               </p>
                             )}
 
                             <div className="flex flex-wrap gap-4 text-xs text-muted-foreground mb-4">
-                              <span className="font-mono bg-muted px-2 py-1 rounded">
+                              <span className="wrap-anywhere font-mono bg-muted px-2 py-1 rounded">
                                 {t("card.scale")}: {invitation.project_scale_min}-{invitation.project_scale_max} {invitation.project_scale_unit}
                               </span>
                               <span className="flex items-center gap-1">
@@ -409,27 +417,34 @@ const Projects = () => {
                               </span>
                             </div>
 
-                            <div className="flex gap-3">
+                            <div className="flex flex-wrap gap-3">
                               <Button
                                 variant="outline"
                                 size="sm"
                                 onClick={() => answerInvitation(declineInvitation.mutate, invitation.id)}
                               >
-                                {t("buttons.decline")}
+                                <span aria-hidden="true">{t("buttons.decline")}</span>
+                                <span className="sr-only">
+                                  {t("buttons.declineNamed", { name: invitation.project_name })}
+                                </span>
                               </Button>
                               <Button
                                 size="sm"
                                 onClick={() => answerInvitation(acceptInvitation.mutate, invitation.id)}
                               >
-                                {t("buttons.accept")}
+                                <span aria-hidden="true">{t("buttons.accept")}</span>
+                                <span className="sr-only">
+                                  {t("buttons.acceptNamed", { name: invitation.project_name })}
+                                </span>
                               </Button>
                             </div>
                           </div>
                         </div>
                       </CardContent>
                     </Card>
-                  </motion.div>
+                  </motion.li>
                 ))}
+                </ul>
               </div>
             )}
           </TabsContent>

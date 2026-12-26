@@ -38,7 +38,7 @@ test.describe.serial('Invitation Flow', () => {
     await dialog.getByRole('button', { name: 'Create Project' }).click();
 
     await expect(dialog).toBeHidden({ timeout: 10000 });
-    await expect(ownerPage.getByText(projectName)).toBeVisible();
+    await expect(ownerPage.getByRole('heading', { name: projectName })).toBeVisible();
   });
 
   test('owner navigates to project and invites expert', async () => {
@@ -68,14 +68,14 @@ test.describe.serial('Invitation Flow', () => {
     await expertPage.getByRole('tab', { name: 'Invitations' }).click();
 
     // Expert sees the invitation with project name
-    await expect(expertPage.getByText(projectName)).toBeVisible({ timeout: 10000 });
+    await expect(expertPage.getByRole('heading', { name: projectName })).toBeVisible({ timeout: 10000 });
 
     // Accept the invitation
     await expertPage.getByRole('button', { name: 'Accept Invitation' }).click();
 
     // After accepting, expert should see the project in their list
     await expertPage.getByRole('tab', { name: /Projects/i }).click();
-    await expect(expertPage.getByText(projectName)).toBeVisible({ timeout: 10000 });
+    await expect(expertPage.getByRole('heading', { name: projectName })).toBeVisible({ timeout: 10000 });
   });
 
   test('expert submits an opinion', async () => {

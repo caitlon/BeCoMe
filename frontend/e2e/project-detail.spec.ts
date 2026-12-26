@@ -134,7 +134,7 @@ test.describe('Project Detail: Multi-Context', () => {
     // Expert accepts
     await expertPage.reload();
     await expertPage.getByRole('tab', { name: 'Invitations' }).click();
-    await expect(expertPage.getByText(projectName)).toBeVisible({ timeout: 10000 });
+    await expect(expertPage.getByRole('heading', { name: projectName })).toBeVisible({ timeout: 10000 });
     await expertPage.getByRole('button', { name: 'Accept Invitation' }).click();
 
     // Wait for acceptance confirmation before owner reload
