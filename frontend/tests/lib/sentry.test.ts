@@ -1,7 +1,7 @@
 import { afterEach, describe, it, expect, vi } from 'vitest';
 import * as Sentry from '@sentry/react';
 import type { Breadcrumb, ErrorEvent } from '@sentry/react';
-import { reportingOptions, scrubBreadcrumb, scrubEvent, scrubUrl } from '@/lib/sentry';
+import { reportingOptions, scrubBreadcrumb, scrubEvent, scrubUrl, startSentry } from '@/lib/sentry';
 
 const RESET_TOKEN = 'live-single-use-reset-token';
 
@@ -100,6 +100,9 @@ describe('scrubBreadcrumb', () => {
 describe('what the SDK sends', () => {
   afterEach(async () => {
     await Sentry.close();
+    Sentry.getIsolationScope().clearBreadcrumbs();
+    document.body.replaceChildren();
+    vi.unstubAllEnvs();
     vi.restoreAllMocks();
   });
 
@@ -118,6 +121,149 @@ describe('what the SDK sends', () => {
     });
     return sent;
   }
+
+  /** What leaves with an error that follows the action: the whole event and its last breadcrumb. */
+  async function sendAfter(act: () => void): Promise<{ event: string; crumb: Breadcrumb }> {
+    const sent = startSdk();
+    act();
+    Sentry.captureException(new Error('boom'));
+    await Sentry.flush();
+    const event = sent.find((envelope) => envelope.includes('boom'))!;
+    const { breadcrumbs } = JSON.parse(event.split('\n')[2]) as ErrorEvent;
+    return { event, crumb: breadcrumbs!.slice(-1)[0] };
+  }
+
+  function actOn(html: string, action: Event): () => void {
+    return () => {
+      document.body.innerHTML = html;
+      document.querySelector('[data-target]')!.dispatchEvent(action);
+    };
+  }
+
+  it.each(['aria-label', 'title', 'alt', 'name'])(
+    'carries no %s of a clicked element or of the one around it',
+    async (attribute) => {
+      // GIVEN
+      const button = `<button id="remove" class="icon" ${attribute}="Remove Jana Novak" data-target></button>`;
+      const click = actOn(
+        `<p id="row" ${attribute}="Jana Novak">${button}</p>`,
+        new MouseEvent('click', { bubbles: true }),
+      );
+
+      // WHEN
+      const { event, crumb } = await sendAfter(click);
+
+      // THEN
+      expect(crumb.category).toBe('ui.click');
+      const masked = `[${attribute}="[redacted]"]`;
+      expect(crumb.message).toContain(`p#row${masked} > button#remove.icon${masked}`);
+      expect(event).not.toContain('Novak');
+    },
+  );
+
+  it('carries no name or label of a field that is typed into', async () => {
+    // GIVEN
+    const type = actOn(
+      '<input id="field" type="text" name="novak" aria-label="Opinion of Jana Novak" value="Jana Novak" data-target>',
+      new KeyboardEvent('keypress', { key: 'a', bubbles: true }),
+    );
+
+    // WHEN
+    const { event, crumb } = await sendAfter(type);
+
+    // THEN
+    expect(crumb.category).toBe('ui.input');
+    expect(crumb.message).toContain('input#field');
+    expect(crumb.message).toContain('[type="text"]');
+    expect(event).not.toMatch(/novak/i);
+  });
+
+  it('carries the text of a log line without the values logged beside it', async () => {
+    // GIVEN
+    const log = () =>
+      console.debug('[ERROR] API error', { status: 409, requestId: 'r-1', detail: 'Jana Novak' });
+
+    // WHEN
+    const { event, crumb } = await sendAfter(log);
+
+    // THEN
+    expect(crumb).toMatchObject({ category: 'console', message: '[ERROR] API error' });
+    expect(crumb.data).toEqual({ status: 409, requestId: 'r-1' });
+    expect(event).not.toContain('Novak');
+  });
+
+  it.each([
+    ['an error', new TypeError('Jana Novak'), 'TypeError'],
+    ['a line of another library', 'Project of Jana Novak', '[redacted]'],
+    ['an object', { owner: 'Jana Novak' }, '[redacted]'],
+  ])('carries no text of %s in the console', async (_case, logged, message) => {
+    // GIVEN / WHEN
+    const { event, crumb } = await sendAfter(() => console.debug(logged, { status: 'Jana Novak' }));
+
+    // THEN
+    expect(crumb).toMatchObject({ category: 'console', message });
+    expect(event).not.toContain('Novak');
+  });
+
+  it('carries no label of an element whose event is reported in place of an error', async () => {
+    // GIVEN
+    const sent = startSdk();
+    document.body.innerHTML = '<img id="photo" alt="Jana Novak" aria-label="Photo of Jana Novak">';
+    const failure = new Event('error');
+    document.querySelector('img')!.dispatchEvent(failure);
+
+    // WHEN
+    Sentry.captureException(failure);
+    await Sentry.flush();
+
+    // THEN
+    const event = sent.find((envelope) => envelope.includes('"type":"Event"'));
+    expect(event).toBeDefined();
+    expect(event).not.toContain('Novak');
+  });
+
+  it('carries no arguments of a callback that threw', async () => {
+    // GIVEN what the SDK adds when a listener or a timer of the page throws
+    const sent = startSdk();
+    const remove = document.createElement('button');
+    remove.setAttribute('aria-label', 'Remove Jana Novak');
+
+    // WHEN
+    Sentry.captureException(new Error('boom'), { extra: { arguments: [remove, { owner: 'Jana Novak' }] } });
+    await Sentry.flush();
+
+    // THEN
+    const event = sent.find((envelope) => envelope.includes('boom'));
+    expect(event).toBeDefined();
+    expect(event).not.toContain('Novak');
+  });
+
+  it('points at an earlier report without its text', async () => {
+    // GIVEN
+    let earlier = '';
+
+    // WHEN
+    const { event, crumb } = await sendAfter(() => {
+      earlier = Sentry.captureException(new Error('Jana Novak'));
+    });
+
+    // THEN
+    expect(crumb).toMatchObject({ category: 'sentry.event', event_id: earlier });
+    expect(event).not.toContain('Novak');
+  });
+
+  it('starts in the app with the same options', () => {
+    // GIVEN
+    vi.stubEnv('VITE_SENTRY_DSN', 'https://public@sentry.invalid/1');
+
+    // WHEN
+    startSentry();
+
+    // THEN
+    const { integrations, ...options } = reportingOptions;
+    expect(Sentry.getClient()?.getOptions()).toMatchObject(options);
+    expect(Sentry.getClient()?.getIntegrationByName('Breadcrumbs')).toBe(integrations[0]);
+  });
 
   // scrubEvent leaves the Referer header alone: the SDK filters it before the event gets there.
   it.each(['/reset-password', '/verify-email'])(
