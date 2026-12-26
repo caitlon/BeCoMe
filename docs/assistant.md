@@ -376,7 +376,10 @@ their own lines, so later runs are not comparable with it.
 
 The number check has limits. It sees the numbers but not what they belong to, so a real number
 attached to the wrong quantity passes. Numbers written as words are not checked, and neither is a
-number written inside a bare URL.
+number written inside a bare URL. While the sources are shown, a bracket of whole numbers of up to
+three digits is read as a citation, so the numbers of `[6, 8, 11]` are not checked as values and
+those of `[1000, 2000]` are. A source named in round brackets, `(Source 3)`, or with a dagger,
+`【1†source】`, is no citation for the check.
 
 The panel shows only the text of a link and nothing of an image, and the check reads them the same
 way. The brackets and the target of a link are taken out, with a title if it has one, and so is a
@@ -412,6 +415,16 @@ has the values that a plain one gives it, so `$6{,}45$` is 6.45, and `$40{,}000$
 data holds 40 000 or, as `40,000` does, 40. A `\,` before other digits is a comma too, as the panel
 shows it. The warning names such a number with a plain space or comma.
 
+A number is read every way it can be, and one reading with all its numbers supported is enough.
+`14,19` is 14.19 or the list 14 and 19, `1,234` is 1234 or 1 and 234, `1.234` is 1.234 or 1234, and
+`100 200 300` is one number or three. `12.345.678` is only 12345678, and `1.422,7` is one number with
+a dot for the thousands and a decimal comma, unless another part follows, as in the list
+`(1.500,2.500)`. A group of three digits that starts with 0 is a group of thousands and never a
+number of a list, so `5 000` is 5000 alone. `5,000` still passes when the data holds 5, because a
+comma before three digits may be a decimal comma. A number that fits no reading, such as `1,000,5`
+or `0.000.000`, is reported even when the data holds the same text. A percentage is compared as
+written, so 0.2 in the data does not support `20 %`.
+
 A mark of size right after a number belongs to it: `k` and `tis.` for thousands, `M`, `mil.`, `mio`,
 `mln` and `mn` for millions, `bn`, `mld.` and `mrd` for billions (`_SIZES`). The data supports
 `250k` when it holds 250 or a value that rounds to 250 thousand, and a source that writes `250k`
@@ -437,8 +450,10 @@ only read whole with one group (`peak-3 500`), before a group that starts with 0
 after the name of a currency, and after a word that follows a number (`5 mil-7 500 000`).
 
 Any other number next to a letter or an underscore is not checked, so that a unit, a model name or an
-identifier is not read as data: `8mm`, `Qwen3`, `a_1`, `x_2027`, `foo_7000_bar`. The number after
-such a word and a space is checked (`Q3 250 000`). The name of a currency is one exception (the ones
+identifier is not read as data: `8mm`, `Qwen3`, `a_1`, `x_2027`, `foo_7000_bar`. The digits that a dot
+or a comma joins to such a word belong to it (`v1.2.3`, `Qwen3,5`). Those behind a hyphen are checked
+(`Qwen3-5` reports 5), and so is the number after such a word and a space (`Q3 250 000`).
+The name of a currency is one exception (the ones
 `_CURRENCY_NAMES` lists, with k, m or t before them, in any case beside a digit, except `sek` in
 small letters, which stands for seconds): an amount glued to it is checked, so `CZK5 000` is 5 000 and `5000CZK` is 5000, while `CZK5a`, `XCZK5` and `úsek3` stay unread. One kind
 of underscore is the other exception, a run outside a word that could open or close emphasis by
@@ -523,7 +538,9 @@ quotes and lists that the two parsers may end in different places, and from a qu
 columns in on the line after a quoted one, which the panel may read as code. The cost is a warning
 about a number that is shown as a reference, in code for example. A reference to a character that
 changes the direction of text is read both ways too, because the browser may draw the digits around
-it as one number or in another order.
+it as one number or in another order. A few made-up shapes are left where the panel shows a
+reference as written and the check reads it decoded alone, such as a tag alone on a line inside a
+list item.
 
 The check reads the structure of the answer with markdown-it, and the panel reads it with micromark.
 Both follow CommonMark, but a few odd shapes read differently. Where only micromark opens a list or

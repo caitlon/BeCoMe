@@ -709,6 +709,16 @@ _SURROGATES = chr(0xD83D) + chr(0xDE00)
 class TestAnAnswerTheReaderCannotRead:
     """An answer that makes the markdown parser raise is checked as plain text."""
 
+    def test_it_has_no_open_block_of_html(self):
+        """
+        GIVEN an answer with a lone surrogate, and a reference after a declaration in a far quote
+        WHEN the numbers are checked
+        THEN the reference is read decoded alone, as no block of the answer is known
+        """
+        answer = f"x {_SURROGATES}\n\n    > > <!x &#55;000"
+
+        assert find_ungrounded_numbers(answer, []) == ["7000"]
+
     def test_a_source_the_parser_cannot_read_still_supports_a_number(self):
         """
         GIVEN a source with a quote and a lone surrogate, which the parser cannot read
