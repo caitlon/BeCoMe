@@ -288,8 +288,22 @@ describe('what the SDK sends', () => {
   it('carries the status of a refused request in place of the text of the server', async () => {
     expect(await errorsSentWith(new HttpError('Jana Novak is a member', 409))).toEqual(['HttpError: HTTP 409']);
     expect(await errorsSentWith(new ServerError('Jana Novak'))).toEqual(['HttpError: HTTP 500']);
-    const caused = Object.assign(new HttpError('Jana Novak', 404), { cause: new Error('Jana Novak') });
+    const caused = Object.assign(new HttpError('Jana Novak', 404), { cause: new Error('Jana') });
     expect(await errorsSentWith(caused)).toEqual(['Error: [redacted]', 'HttpError: HTTP 404']);
+    const nested = new NetworkError('Jana Novak', { cause: new HttpError('Jana', 502) });
+    expect(await errorsSentWith(nested)).toEqual(['HttpError: HTTP 502', 'NetworkError: [redacted]']);
+  });
+
+  it('carries no line of a message as a frame of the stack', async () => {
+    const failure = new Error('bad row\nJana Novak https://a.example/jana-novak.js:1:2\n    at JanaNovak (x.js:1:1)');
+    const sent = startSdk();
+
+    Sentry.captureException(failure);
+    await Sentry.flush();
+
+    const event = sentEvent(sent);
+    expect(event).not.toMatch(/jana|novak/i);
+    expect(event).toContain('"in_app":true');
   });
 
   it('carries the known texts alone of a cause and of a group', async () => {
@@ -299,8 +313,8 @@ describe('what the SDK sends', () => {
       'TypeError: is not a valid URL',
       'NetworkError: is not a valid URL',
     ]);
-    const group = Object.assign(new Error('Jana Novak'), { errors: [new Error('Jana'), new Error('Failed to fetch')] });
-    expect(await errorsSentWith(group)).toEqual(['Error: Failed to fetch', 'Error: [redacted]', 'Error: [redacted]']);
+    const group = Object.assign(new Error('Jana Novak'), { errors: [new HttpError('Jana', 503), new Error('Failed to fetch')] });
+    expect(await errorsSentWith(group)).toEqual(['Error: Failed to fetch', 'HttpError: HTTP 503', 'Error: [redacted]']);
   });
 
   it.each([

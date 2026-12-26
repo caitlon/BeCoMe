@@ -7,7 +7,7 @@ import {
   type ErrorEvent,
   type EventHint,
 } from "@sentry/react";
-import { describeFailure, knownText, REDACTED } from "@/lib/error-text";
+import { knownText, REDACTED, reportText } from "@/lib/error-text";
 
 /**
  * Query parameters that carry a credential and must never reach the error tracker.
@@ -56,11 +56,16 @@ export function scrubUrl(raw: string): string {
  *   the SDK masks them there.
  */
 export function scrubEvent(event: ErrorEvent, hint: EventHint = {}): ErrorEvent {
-  const errors = event.exception?.values ?? [];
-  for (const [index, error] of errors.entries()) {
-    // The error that was caught is the last one, after its causes.
-    const caught = index === errors.length - 1 ? hint.originalException : undefined;
-    error.value = describeFailure(caught, error.value ?? "");
+  for (const error of event.exception?.values ?? []) {
+    const message = error.value ?? "";
+    error.value = reportText(message, hint.originalException);
+    // Chromium writes the message into the stack, and the SDK takes a line of it for a frame when it
+    // looks like one. The file of such a frame stands in the message.
+    if (message.includes("\n") && error.stacktrace?.frames) {
+      error.stacktrace.frames = error.stacktrace.frames.filter(
+        ({ filename }) => filename && !message.includes(filename),
+      );
+    }
   }
   if (event.message) event.message = knownText(event.message);
   delete event.logentry;

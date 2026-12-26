@@ -12,11 +12,12 @@ export const REDACTED = "[redacted]";
  * error, its stack and its breadcrumbs stay.
  */
 const KNOWN_TEXTS = [
-  // This app. A test reads the source and names a text that is missing.
+  // This app. A test reads the source and fails on a text that is missing.
   "A full page of the project list has no cursor",
   "Network request failed",
   "No Turnstile token: failed",
   "No Turnstile token: late",
+  "Root element not found",
   "The Czech texts took too long",
   "The connection broke while the answer was streaming",
   "The project list is too long to read",
@@ -31,10 +32,17 @@ const KNOWN_TEXTS = [
   "Importing a module script failed",
   "Unable to preload CSS",
   "error loading dynamically imported module",
+  "is not a valid JavaScript MIME type",
   "Failed to fetch",
   "Load failed",
   "NetworkError when attempting to fetch resource",
+  "The network connection was lost",
+  "network error",
+  "Fetch is aborted",
+  "The operation timed out",
   "The operation was aborted",
+  "The user aborted a request",
+  "signal timed out",
   "signal is aborted without reason",
   // An answer that is not the JSON it should be: Chromium, Firefox, WebKit.
   "Bad control character in string literal in JSON",
@@ -123,9 +131,11 @@ const KNOWN_TEXTS = [
   "ResizeObserver loop",
   "Script error",
   // The libraries.
+  "No QueryClient set",
   "No mutationFn found",
   "Missing queryFn",
   "data is undefined",
+  "may be used only in the context of",
   "must be used within",
   // What the SDK writes for a thrown thing that is no error.
   "No error message",
@@ -148,7 +158,22 @@ export function knownText(message: string): string {
   return whole.sort((a, b) => message.indexOf(a) - message.indexOf(b)).join(" [...] ");
 }
 
-/** The message of a refused request is the server's, so the status stands in for it. */
-export function describeFailure(error: unknown, message: string): string {
-  return error instanceof HttpError ? `HTTP ${error.status}` : knownText(message);
+/** An error with its causes and the errors it groups, as deep as the SDK follows them. */
+function* withCauses(error: unknown, depth = 0): Generator<Error> {
+  if (!(error instanceof Error) || depth > 5) return;
+  yield error;
+  const { cause, errors } = error as Error & { cause?: unknown; errors?: unknown };
+  yield* withCauses(cause, depth + 1);
+  if (Array.isArray(errors)) for (const each of errors) yield* withCauses(each, depth + 1);
+}
+
+/**
+ * What a report may say in place of an error's message. The message of a refused request is the
+ * server's, so its status stands in for it. `caught` is the error the report is about.
+ */
+export function reportText(message: string, caught?: unknown): string {
+  for (const error of withCauses(caught)) {
+    if (error instanceof HttpError && error.message === message) return `HTTP ${error.status}`;
+  }
+  return knownText(message);
 }
