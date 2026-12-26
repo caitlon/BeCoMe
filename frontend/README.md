@@ -234,6 +234,9 @@ The three calls that send a localised email, `register`, `resendVerification` an
   The submit button stays enabled while a field is missing or wrong, so that the press shows what
   is. Every required field of a `Form` has `required`; a `Form` that stars its labels explains the star
   with `RequiredNote`.
+- **Typed numbers.** The estimate of an opinion goes through `NumberField` and `useNumberReader`
+  (`src/lib/readNumber.ts`), not a number input: a comma and a point are both decimal marks, and a
+  comma that may stand for thousands is asked about.
 - **Loading placeholder.** While a page or the session check loads, `PageLoader` is the skip
   link's target and, if it held focus when the page replaces it, hands focus to that page's `main`.
   The "service unavailable" panel stays with the focus on its button while a retry checks the

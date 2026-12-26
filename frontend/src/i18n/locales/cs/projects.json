@@ -146,7 +146,7 @@
     "hintPositionRequired": "Vyplňte pozici pro uložení",
     "hintPositionTooLong": "Pozice může mít nejvýše {{max}} znaků",
     "notANumber": "Tohle není číslo. Zadejte ho například jako 12.5.",
-    "maybeThousands": "Číslo pište bez čárek mezi tisíci, například 1234.5.",
+    "maybeThousands": "Tisíce neoddělujte čárkou, napište například 1234.5.",
     "lowerAbovePeak": "Dolní mez nesmí být nad vrcholem",
     "upperBelowPeak": "Horní mez nesmí být pod vrcholem",
     "hintNoChanges": "Žádné změny k uložení",

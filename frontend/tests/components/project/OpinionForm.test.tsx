@@ -1,5 +1,5 @@
-import { describe, it, expect, vi } from 'vitest';
-import { screen, waitFor } from '@testing-library/react';
+import { describe, it, expect, vi, afterEach } from 'vitest';
+import { act, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { render } from '@tests/utils';
 import i18n from '@/i18n';
@@ -89,6 +89,20 @@ describe('OpinionForm - Save/Update Button', () => {
     const button = screen.getByRole('button', { name: 'Update Opinion' });
     expect(button).toBeEnabled();
     expect(button).not.toHaveAttribute('aria-disabled');
+  });
+
+  it.each([
+    ['lower', '25'],
+    ['peak', '55'],
+    ['upper', '85'],
+  ] as const)('enables update button after another %s alone', async (name, typed) => {
+    const user = userEvent.setup();
+    render(<Harness myOpinion={existingOpinion()} />);
+
+    await user.clear(field(name));
+    await user.type(field(name), typed);
+
+    expect(screen.getByRole('button', { name: 'Update Opinion' })).not.toHaveAttribute('aria-disabled');
   });
 
   it('turns the button off while the opinion is saved', async () => {
@@ -603,6 +617,68 @@ describe('OpinionForm - A decimal comma', () => {
     for (const name of ['lower', 'peak', 'upper'] as const) {
       expect(field(name).getAttribute('inputmode')).toBe(keypad);
     }
+  });
+});
+
+const switchTo = (language: 'en' | 'cs') => act(async () => void (await i18n.changeLanguage(language)));
+
+describe('OpinionForm - A switch of the language', () => {
+  afterEach(async () => {
+    await switchTo('en');
+  });
+
+  it('takes the question about a comma back on a Czech page, and reads the number', async () => {
+    const user = userEvent.setup();
+    render(<Harness />);
+    const lower = field('lower');
+    await user.type(field('peak'), '50');
+    await user.type(field('upper'), '80');
+    await user.type(lower, '1,234');
+    await user.tab();
+    await screen.findByText(COMMA_UNCLEAR);
+
+    await switchTo('cs');
+
+    await waitFor(() => expect(lower).toHaveAttribute('aria-invalid', 'false'));
+    expect(screen.getByLabelText(/náhled fuzzy/i)).toHaveTextContent('1.234');
+  });
+
+  it('asks about a comma that a Czech page read as a decimal one', async () => {
+    await switchTo('cs');
+    const user = userEvent.setup();
+    render(<Harness />);
+    const lower = screen.getByLabelText(/dolní/i);
+    await user.type(lower, '1,234');
+    await user.tab();
+    expect(lower).toHaveAttribute('aria-invalid', 'false');
+
+    await switchTo('en');
+
+    await waitFor(() =>
+      expect(lower).toHaveAccessibleDescription(`${COMMA_UNCLEAR} Range: 0-100 %`)
+    );
+  });
+
+  it('says a standing message of an empty field in the new language', async () => {
+    const user = userEvent.setup();
+    render(<Harness />);
+    const lower = field('lower');
+    await user.click(lower);
+    await user.tab();
+    await screen.findByText('Enter a number');
+
+    await switchTo('cs');
+
+    await waitFor(() => expect(lower).toHaveAccessibleDescription(/^Zadejte číslo /));
+  });
+
+  it('judges nothing when the form appears', async () => {
+    // Saved before the scale shrank: a judgement would find it off the scale.
+    render(<Harness myOpinion={createOpinion({ lower_bound: 20, peak: 50, upper_bound: 150 })} />);
+
+    await act(() => new Promise<void>((resolve) => setTimeout(resolve)));
+
+    expect(field('upper')).toHaveAttribute('aria-invalid', 'false');
   });
 });
 

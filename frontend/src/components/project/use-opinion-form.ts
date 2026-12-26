@@ -1,4 +1,4 @@
-import { useEffect, useMemo } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import { useForm, UseFormReturn } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useTranslation } from "react-i18next";
@@ -111,13 +111,22 @@ export function useOpinionForm(
     defaultValues: toFormValues(myOpinion),
   });
 
-  const { reset } = form;
+  const { reset, trigger, getFieldState, getValues } = form;
   useEffect(() => {
     reset(toFormValues(myOpinion));
     // Primitive deps: opinions are re-fetched as new objects with equal values,
     // and resetting on identity change would clobber in-progress edits.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [reset, myOpinion?.position, myOpinion?.lower_bound, myOpinion?.peak, myOpinion?.upper_bound]);
+
+  // The same text may be a number in one language and not in the other.
+  const judgedBy = useRef(read);
+  useEffect(() => {
+    if (judgedBy.current === read) return;
+    judgedBy.current = read;
+    const stale = ESTIMATE_FIELDS.filter((name) => getFieldState(name).error || getValues(name));
+    if (stale.length) void trigger(stale);
+  }, [read, trigger, getFieldState, getValues]);
 
   return form;
 }
