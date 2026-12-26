@@ -674,7 +674,7 @@ describe('ProjectDetail - Opinion Form Validations', () => {
 
     await waitFor(() => {
       expect(
-        screen.getAllByText('Upper must not be below the peak (90)').length
+        screen.getAllByText('Upper must not be below the peak').length
       ).toBeGreaterThan(0);
     });
     expect(mockApi.createOrUpdateOpinion).not.toHaveBeenCalled();
@@ -705,7 +705,7 @@ describe('ProjectDetail - Opinion Form Validations', () => {
 
     await waitFor(() => {
       expect(
-        screen.getAllByText('Lower must not be above the peak (40)').length
+        screen.getAllByText('Lower must not be above the peak').length
       ).toBeGreaterThan(0);
     });
     expect(mockApi.createOrUpdateOpinion).not.toHaveBeenCalled();
@@ -1743,7 +1743,7 @@ describe('ProjectDetail - Responsive single layout', () => {
     });
     expect(document.activeElement).not.toBe(document.body);
     expect(
-      screen.getByText('Lower must not be above the peak (40)'),
+      screen.getByText('Lower must not be above the peak'),
     ).toBeInTheDocument();
     expect(mockApi.createOrUpdateOpinion).not.toHaveBeenCalled();
   });

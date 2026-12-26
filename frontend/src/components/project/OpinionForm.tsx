@@ -1,4 +1,4 @@
-import { useId } from "react";
+import { useEffect, useId } from "react";
 import { Controller, useWatch } from "react-hook-form";
 import { useTranslation } from "react-i18next";
 import { CircleAlert } from "lucide-react";
@@ -49,6 +49,11 @@ const NumericField = ({ form, name, label, fieldId, rangeId }: NumericFieldProps
     const { touchedFields, isSubmitted, errors } = form.formState;
     return Boolean(isSubmitted || touchedFields[field] || errors[field]);
   };
+  // A field mounted anew, with the layout or the tab, is empty where it held no number, and its
+  // message would then be about text that is gone.
+  useEffect(() => {
+    if (form.getFieldState(name).error) void form.trigger(name);
+  }, [form, name]);
 
   return (
     <div className="space-y-2">
@@ -76,13 +81,10 @@ const NumericField = ({ form, name, label, fieldId, rangeId }: NumericFieldProps
               }}
               onChange={(event) => {
                 field.onChange(event);
-                // A rule between two numbers stands at one field and is settled at another, so the
-                // others are judged anew, as far as they may speak. The field being typed into
-                // speaks only if it does already: validating it now would flash an error
-                // mid-keystroke past mode:"onTouched", whose own rules still run for it.
-                const group = ESTIMATE_FIELDS.filter((other) =>
-                  other === name ? form.formState.errors[other] : maySpeak(other),
-                );
+                // A rule between two numbers stands at one field and is settled at another, so
+                // every standing error is judged anew. Only those: a first report comes when a
+                // field is left, not while the number it is compared with is half typed.
+                const group = ESTIMATE_FIELDS.filter((other) => form.formState.errors[other]);
                 if (group.length) void form.trigger(group);
               }}
               // React reports no change of a field whose value stays empty, as "-" leaves it.

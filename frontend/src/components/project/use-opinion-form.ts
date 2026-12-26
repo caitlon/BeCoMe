@@ -55,20 +55,19 @@ const buildOpinionSchema = (
       }
 
       const { lower, peak, upper } = numbers;
-      const offScale = t("toast.scaleRange", { min: scaleMin, max: scaleMax });
-      if (peak !== undefined && (peak < scaleMin || peak > scaleMax)) {
-        // Nothing is said of the order against it: no bound could be put right.
-        fault("peak", offScale);
-      } else if (peak !== undefined) {
-        if (lower !== undefined && lower > peak) {
-          fault("lower", t("detail.lowerAbovePeak", { peak }));
-        }
-        if (upper !== undefined && upper < peak) {
-          fault("upper", t("detail.upperBelowPeak", { peak }));
-        }
+      const isOffScale = (value: number) => value < scaleMin || value > scaleMax;
+      // Nothing is said of the order against a peak off the scale: no bound could be put right.
+      if (peak !== undefined && !isOffScale(peak)) {
+        // Without the peak's number: a text that changes with it would be read out at every digit.
+        if (lower !== undefined && lower > peak) fault("lower", t("detail.lowerAbovePeak"));
+        if (upper !== undefined && upper < peak) fault("upper", t("detail.upperBelowPeak"));
       }
-      if (lower !== undefined && lower < scaleMin) fault("lower", offScale);
-      if (upper !== undefined && upper > scaleMax) fault("upper", offScale);
+      // After the order: a field shows the first of its faults.
+      const offScale = t("toast.scaleRange", { min: scaleMin, max: scaleMax });
+      for (const name of ESTIMATE_FIELDS) {
+        const value = numbers[name];
+        if (value !== undefined && isOffScale(value)) fault(name, offScale);
+      }
     })
     .transform(({ position, lower, peak, upper }) => ({
       position,
