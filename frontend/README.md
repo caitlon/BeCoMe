@@ -196,7 +196,8 @@ The three calls that send a localised email, `register`, `resendVerification` an
   that does the same. `useFocusAfter` (`src/hooks/use-focus-after.ts`) holds that target for a
   dialog, `neighbourControl` (`src/lib/focus.ts`) finds the next item, and
   `src/pages/projects-focus.ts` does it for the invitations, "Load more" and the retry of a
-  project's results.
+  project's results. A submit button pressed with the pointer takes no focus (`SubmitButton`), so
+  that the field is not left, and its error cannot move the button from under the pointer.
 - **Form errors.** `Form` (`src/components/forms/Form.tsx`) moves the focus to the first wrong field
   of a stopped submit, once its error is on the page. `FormProblem` is the strip above the button:
   how many fields keep the form from being sent, or the server's answer, held by `useRefusal` until

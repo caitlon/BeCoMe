@@ -16,6 +16,7 @@ function SubmitButton({
   className,
   type = "submit",
   onClick,
+  onMouseDown,
   ...props
 }: Readonly<SubmitButtonProps>) {
   // A disabled button cannot hold focus, so a keyboard user who pressed Enter on it would
@@ -29,6 +30,12 @@ function SubmitButton({
       aria-busy={isLoading}
       aria-disabled={isLoading || undefined}
       className={cn("aria-disabled:pointer-events-none aria-disabled:opacity-50", className)}
+      onMouseDown={(event) => {
+        onMouseDown?.(event);
+        // Leaving a field can put its error on the page and move this button from under the
+        // pointer before the release, which loses the press. So the field keeps the focus.
+        if (type === "submit" && event.button === 0) event.preventDefault();
+      }}
       onClick={(event) => {
         if (isLoading) {
           event.preventDefault();

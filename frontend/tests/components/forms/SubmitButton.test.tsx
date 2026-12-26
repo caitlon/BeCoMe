@@ -1,6 +1,6 @@
 import { createRef } from 'react';
 import { describe, it, expect, vi } from 'vitest';
-import { screen } from '@testing-library/react';
+import { fireEvent, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { render } from '@tests/utils';
 import { SubmitButton } from '@/components/forms/SubmitButton';
@@ -105,6 +105,37 @@ describe('SubmitButton', () => {
 
     expect(onClick).toHaveBeenCalledTimes(1);
     expect(onSubmit).toHaveBeenCalledTimes(1);
+  });
+
+  // Leaving a field can put its error on the page and move the button from under the pointer.
+  it.each([
+    ['a submit button leaves the focus in the field', 'submit', 'Email'],
+    ['a button that does not submit takes the focus', 'button', 'Go'],
+  ] as const)('when pressed, %s', async (_case, type, focused) => {
+    const user = userEvent.setup();
+    const onMouseDown = vi.fn();
+    const onClick = vi.fn();
+    render(
+      <>
+        <input aria-label="Email" />
+        <SubmitButton type={type} onMouseDown={onMouseDown} onClick={onClick}>
+          Go
+        </SubmitButton>
+      </>
+    );
+    await user.click(screen.getByLabelText('Email'));
+
+    await user.click(screen.getByRole('button'));
+
+    expect(document.activeElement).toHaveAccessibleName(focused);
+    expect(onMouseDown).toHaveBeenCalledTimes(1);
+    expect(onClick).toHaveBeenCalledTimes(1);
+  });
+
+  it('leaves a press of another mouse button alone', () => {
+    render(<SubmitButton>Submit</SubmitButton>);
+
+    expect(fireEvent.mouseDown(screen.getByRole('button'), { button: 2 })).toBe(true);
   });
 
   it('is disabled when disabled prop is true', () => {
