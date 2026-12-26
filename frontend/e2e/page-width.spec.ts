@@ -1,4 +1,4 @@
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect, type Locator, type Page } from '@playwright/test';
 import { mockApp, USER } from './assistant-app';
 import { mockProject } from './project-app';
 
@@ -10,8 +10,14 @@ const WINDOWS = [
 ];
 
 const LANGUAGES = [
-  { language: 'en', results: 'Results', team: 'Team' },
-  { language: 'cs', results: 'Výsledky', team: 'Tým' },
+  {
+    language: 'en', results: 'Results', team: 'Team',
+    bounds: ['Lower (pessimistic)', 'Peak (most preferred)', 'Upper (optimistic)'],
+  },
+  {
+    language: 'cs', results: 'Výsledky', team: 'Tým',
+    bounds: ['Dolní (pesimistický)', 'Vrchol (nejvhodnější)', 'Horní (optimistický)'],
+  },
 ];
 
 const PUBLIC_PAGES = [
@@ -58,6 +64,15 @@ async function expectTermsButtonWhole(page: Page) {
   expect.soft(x + width).toBeLessThanOrEqual(page.viewportSize()!.width);
 }
 
+/** Where the letters stand, which can be wider than the element that holds them. */
+const textBox = (text: Locator) =>
+  text.evaluate((element) => {
+    const range = document.createRange();
+    range.selectNodeContents(element);
+    const { left, right, top, bottom } = range.getBoundingClientRect();
+    return { left, right, top, bottom };
+  });
+
 const NAME = 'Protipovodňová'.padEnd(60, 'ochrana');
 const DESCRIPTION = 'https://example.org/'.padEnd(90, 'report');
 const LONG_USER = {
@@ -68,7 +83,7 @@ const LONG_USER = {
 };
 
 for (const viewport of WINDOWS) {
-  for (const { language, results, team } of LANGUAGES) {
+  for (const { language, results, team, bounds } of LANGUAGES) {
     test.describe(`${viewport.width} px, ${language}`, () => {
       test.use({ viewport });
 
@@ -124,6 +139,29 @@ for (const viewport of WINDOWS) {
         await page.getByRole('tab', { name: results, exact: true }).click();
         await expect(page.getByText('(ΓΩMean)')).toBeVisible();
         await expectNoSideScroll(page, 'results');
+      });
+
+      test('the captions of the result stand clear of each other, and its tabs in their strip', async ({ page }) => {
+        await mockProject(page);
+        await page.goto('/projects/p1');
+        await page.getByRole('tab', { name: results, exact: true }).click();
+        await expect(page.getByText('(ΓΩMean)')).toBeVisible();
+        await page.evaluate(() => document.fonts.ready);
+
+        for (const spacing of ['', TEXT_SPACING]) {
+          if (spacing) await page.addStyleTag({ content: spacing });
+          const captions = await Promise.all(bounds.map((name) => textBox(page.getByText(name, { exact: true }))));
+          expect(captions).toHaveLength(3);
+          for (const [index, box] of captions.entries()) {
+            for (const other of captions.slice(index + 1)) {
+              const apart = other.left - box.right >= 4 || other.top >= box.bottom;
+              expect.soft(apart, `${JSON.stringify(box)} and ${JSON.stringify(other)}`).toBe(true);
+            }
+          }
+          const strip = page.getByRole('tablist').last();
+          expect.soft(await strip.evaluate((element) => element.scrollWidth - element.clientWidth)).toBe(0);
+          await expectNoSideScroll(page, `results${spacing && ' with text spacing'}`);
+        }
       });
 
       test('a profile with a name and an address of one long word is not wider than the screen', async ({ page }) => {
