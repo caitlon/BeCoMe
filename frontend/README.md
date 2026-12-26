@@ -203,11 +203,11 @@ The three calls that send a localised email, `register`, `resendVerification` an
   button: how many fields keep the form from being sent, or the server's answer, held by
   `useRefusal` until the next submit or until what it is about is changed. One press is announced
   once: by the focused field, or by its error when it had the focus already, or by the strip, or by
-  the error of the field that the server refused. An answer that comes after the page has gone is
+  the error of the field that the server refused. A refusal that comes after its form has gone is
   told in a toast, also one the page would show at a field or as a screen of its own
   (`tellIfGone`). Releasing where a submit button was pressed counts as a click even when the error
   of the field just left has moved the button (`SubmitButton`), also under the bot check's frame,
-  unless the wheel scrolled the page meanwhile.
+  unless the wheel was turned meanwhile.
 - **Loading placeholder.** While a page or the session check loads, `PageLoader` is the skip
   link's target and, if it held focus when the page replaces it, hands focus to that page's `main`.
   The "service unavailable" panel stays with the focus on its button while a retry checks the

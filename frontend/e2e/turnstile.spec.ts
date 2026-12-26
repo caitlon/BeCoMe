@@ -32,6 +32,7 @@ const FAKE_TURNSTILE = `
 const FRAMED_TURNSTILE = `
   window.turnstile = {
     render: (container) => {
+      container.dataset.testid = 'bot-check';
       const frame = document.createElement('iframe');
       frame.style.cssText = 'display:block;width:300px;height:65px;border:0';
       frame.onload = () => { window.widgetFrameLoaded = true; };
@@ -92,8 +93,9 @@ test.describe('The sign-in form with the bot check', () => {
   test("judges the first press though the left field's error moves the button under the check's frame", async ({
     page,
   }) => {
-    // Too low to centre the card, so the button moves down by the whole line and a press near its upper
-    // edge is released over the frame.
+    // Too low to centre the card, so the error line moves the button down by its whole height, and a
+    // release near the button's old upper edge lands on the frame. Scroll anchoring, switched off below,
+    // would keep the button under the pointer in Chromium and Firefox.
     await page.setViewportSize({ width: 667, height: 375 });
     await page.route('**/api/v1/**', (route) => route.fulfill({ status: 401, json: { detail: 'Not signed in' } }));
     await page.route('https://bot-check.invalid/**', (route) => route.fulfill({ contentType: 'text/html', body: '' }));
@@ -102,10 +104,17 @@ test.describe('The sign-in form with the bot check', () => {
     );
     await page.goto(`${app.origin}/login`);
     await page.waitForFunction(() => 'widgetFrameLoaded' in window);
+    await page.addStyleTag({ content: '* { overflow-anchor: none !important; }' });
     const email = page.getByPlaceholder('you@example.com');
     await email.fill('anna@');
 
-    await signInButton(page).click({ position: { x: 40, y: 4 }, delay: 100 });
+    await signInButton(page).hover({ position: { x: 40, y: 4 } });
+    const pressed = (await signInButton(page).boundingBox())!;
+    await page.mouse.down();
+    await page.waitForTimeout(100);
+    const held = (await page.getByTestId('bot-check').boundingBox())!;
+    expect(held.y + held.height - pressed.y).toBeGreaterThan(4);
+    await page.mouse.up();
 
     await expect(page.getByText("This form can't be sent yet. Check the 2 fields marked above.")).toBeVisible();
     await expect(email).toBeFocused();

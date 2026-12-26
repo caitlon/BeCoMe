@@ -89,8 +89,8 @@ test.describe('The sign-in form', () => {
     await openAnonymous(page, '/login');
     await email(page).fill('anna@');
 
-    // A press takes a moment, in which the line under the left field moves the button down, though by half
-    // its height only in the centred card: near the upper edge the pointer is then no longer on it.
+    // A press takes a moment, in which the error line under the left field moves the button down (in the
+    // centred card by half the line's height), away from a pointer near its upper edge.
     await signIn(page).click({ position: { x: 40, y: 4 }, delay: 100 });
 
     await expect(page.getByText("This form can't be sent yet. Check the 2 fields marked above.")).toBeVisible();
