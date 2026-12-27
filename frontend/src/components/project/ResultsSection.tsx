@@ -178,12 +178,17 @@ export const ResultsSection = ({
               {/* The interpreter returns only 0, 25, 50, 75 or 100, so a step is translated
                   by its number and the page follows the interface language. */}
               <p>
-                {t(`detail.agreementScale.${upperStep === null ? "closest" : "between"}`, {
-                  step: t(`detail.agreementScale.step.${result.likert_value}`),
-                  value: result.likert_value,
-                  upperStep: t(`detail.agreementScale.step.${upperStep}`),
-                  upperValue: upperStep,
-                })}
+                {upperStep === null
+                  ? t("detail.agreementScale.closest", {
+                      step: t(`detail.agreementScale.step.${result.likert_value}`),
+                      value: result.likert_value,
+                    })
+                  : t("detail.agreementScale.between", {
+                      step: t(`detail.agreementScale.step.${result.likert_value}`),
+                      value: result.likert_value,
+                      upperStep: t(`detail.agreementScale.step.${upperStep}`),
+                      upperValue: upperStep,
+                    })}
               </p>
               <p className="mt-1 text-sm text-muted-foreground">
                 {t("detail.agreementScale.notAgreement")}

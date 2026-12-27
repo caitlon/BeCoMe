@@ -62,18 +62,6 @@ def _n4(value: float) -> str:
     return f"{value:.4f}"
 
 
-def _decision(data: ResultExportData, labels: ResultLabels) -> str | None:
-    """Return the Likert decision localized for the report language.
-
-    :param data: Assembled result data.
-    :param labels: Localized report labels (carry the decision texts).
-    :return: Decision text, or None when the project has no Likert reading.
-    """
-    if data.likert_value is None:
-        return None
-    return labels.likert_decisions[data.likert_value]
-
-
 def _agreement_sentence(data: ResultExportData, labels: ResultLabels) -> str | None:
     """Say where the result lies on the agreement scale, in the words of the result page.
 
@@ -240,9 +228,8 @@ class CsvResultRenderer(ResultRenderer):
         write_row([])
         write_row([labels.csv_max_error, _n4(data.max_error)])
         write_row([labels.experts, str(data.num_experts)])
-        decision = _decision(data, labels)
-        if decision is not None:
-            write_row([labels.likert_decision, decision])
+        if data.likert_value is not None:
+            write_row([labels.likert_decision, labels.likert_decisions[data.likert_value]])
 
         return buffer.getvalue().encode("utf-8-sig")
 

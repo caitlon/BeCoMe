@@ -35,8 +35,9 @@ _LOCALES = Path(__file__).parents[4] / "frontend" / "src" / "i18n" / "locales"
 
 
 def _pdf_text(content: bytes) -> str:
-    """Read the text of every page of a PDF."""
-    return "\n".join(page.extract_text() for page in PdfReader(BytesIO(content)).pages)
+    """Read the text of every page of a PDF, as one line."""
+    pages = PdfReader(BytesIO(content)).pages
+    return " ".join(" ".join(page.extract_text() for page in pages).split())
 
 
 @pytest.fixture
@@ -214,7 +215,7 @@ class TestPdfResultRenderer:
         )
 
         # THEN
-        text = " ".join(_pdf_text(content).split())
+        text = _pdf_text(content)
         assert f"{said} {page['notAgreement']}" in text
         assert labels.likert_decision not in text
 
