@@ -242,7 +242,35 @@ See [Tests](https://docs.becomify.app/dev/testing/) for details.
 
 ## Usage with examples
 
-The `examples/` directory shows how to use this code with the three case studies. Each example loads data, calls `BeCoMeCalculator`, and displays step-by-step results. See [Examples](https://docs.becomify.app/dev/examples/).
+The example below calculates the three case studies in `examples/data/`. The flood panel is the
+published case, and the budget and cross-border panels are illustrative examples of the method's
+authors. Save the code as a file in the repository root and run it with `uv run python <file>`, or
+paste it into `uv run python`. The core install (`uv sync`) is enough.
+
+```python
+from examples.utils.data_loading import load_data_from_txt
+from src.calculators.become_calculator import BeCoMeCalculator
+
+for case in ("budget", "floods", "pendlers"):
+    opinions, _ = load_data_from_txt(f"examples/data/{case}_case.txt")
+    result = BeCoMeCalculator().calculate_compromise(opinions)
+    best, mean, median = result.best_compromise, result.arithmetic_mean, result.median
+    print(
+        f"{case}: result {best.centroid:.4f}, mean {mean.centroid:.4f}, median {median.centroid:.4f}"
+    )
+    print(f"  maximum error {result.max_error:.4f}")
+```
+
+```text
+budget: result 48.0303, mean 50.2273, median 45.8333
+  maximum error 2.1970
+floods: result 14.3077, mean 20.2821, median 8.3333
+  maximum error 5.9744
+pendlers: result 30.6818, mean 36.3636, median 25.0000
+  maximum error 5.6818
+```
+
+[Examples](https://docs.becomify.app/dev/examples/) describes the cases and the format of their files.
 
 ## Related documentation
 

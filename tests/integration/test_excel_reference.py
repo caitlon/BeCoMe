@@ -6,6 +6,8 @@ from tests.reference.budget_case import BUDGET_CASE
 from tests.reference.floods_case import FLOODS_CASE
 from tests.reference.pendlers_case import PENDLERS_CASE
 
+TOLERANCE = 0.001
+
 
 class TestExcelIntegration:
     """Integration tests comparing BeCoMe calculations with Excel reference data."""
@@ -38,15 +40,15 @@ class TestExcelIntegration:
                 ("upper", aggregate.upper_bound),
             ):
                 key = f"{prefix}_{component}"
-                assert abs(value - expected[key]) < 0.001, (
+                assert abs(value - expected[key]) < TOLERANCE, (
                     f"{case_name}: {key} is {value}, expected {expected[key]}"
                 )
-            assert abs(aggregate.centroid - expected[centroid_key]) < 0.01, (
+            assert abs(aggregate.centroid - expected[centroid_key]) < TOLERANCE, (
                 f"{case_name}: {centroid_key} is {aggregate.centroid}, "
                 f"expected {expected[centroid_key]}"
             )
 
-        assert abs(result.max_error - expected["max_error"]) < 0.01, (
+        assert abs(result.max_error - expected["max_error"]) < TOLERANCE, (
             f"{case_name}: max_error is {result.max_error}, expected {expected['max_error']}"
         )
         assert result.num_experts == expected["num_experts"], (

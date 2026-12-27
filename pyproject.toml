@@ -28,25 +28,9 @@ dev = [
     "pip==26.3.1",
     "boto3-stubs[s3]==1.45.2",
     "mutmut==3.10.0",
-    "locust==2.48.0",
     "fakeredis==2.41.0",
     "lupa==2.9",
     "import-linter==2.18",
-]
-viz = [
-    "numpy==2.5.5",
-    "pandas==3.1.2",
-    "matplotlib==3.11.2",
-    "plotly==7.2.0",
-    "seaborn==0.13.2",
-    "openpyxl==3.1.5",
-    "graphviz==0.21",
-]
-notebook = [
-    "jupyter==1.1.1",
-    "ipykernel==7.4.0",
-    "ipywidgets==8.1.9",
-    "notebook==7.7.0",
 ]
 docs = [
     "mkdocs==1.6.1",
@@ -106,7 +90,7 @@ assistant = [
     # langchain_core.embeddings.fake wraps its own `import numpy as np` in
     # contextlib.suppress(ImportError), so DeterministicFakeEmbedding - which the
     # dense-search test uses - raises NameError at call time without
-    # this, not an ImportError at import time. Same pin already used by the viz extra.
+    # this, not an ImportError at import time.
     "numpy==2.5.5",
     "rank-bm25==0.2.2",
     # The list numbering reader (api/assistant/agent/list_numbering.py) reads an answer's block
@@ -150,7 +134,7 @@ ignore = [
     "E501",     # line too long (handled by formatter)
     "RUF022",   # `__all__` is not sorted
     "N999",     # invalid module name (BeCoMe has capitals)
-    "E402",     # module level import not at top of cell
+    "E402",     # module level import not at top of file
     "B008",     # function call in default argument (FastAPI Depends pattern)
 ]
 
@@ -192,7 +176,6 @@ python_version = "3.13"
 strict = true
 show_error_codes = true
 exclude = [
-    "examples/visualizations/",
     "migrations/",
 ]
 

@@ -10,8 +10,6 @@
     - [Results by module](#results-by-module)
     - [Surviving mutants](#surviving-mutants)
     - [Running](#running)
-- [Performance testing](#performance-testing)
-- [Production performance](#production-performance)
 - [Configuration](#configuration)
 
 ## Summary
@@ -165,43 +163,6 @@ No test can kill the other two. `_within` returns `share <= bound or math.isclos
 ```
 
 The summary lists the mutants by status (killed, survived, timeout and the rest) and the mutation score. mutmut keeps its state in the git-ignored `mutants/` directory, and the settings are in `[tool.mutmut]` in `pyproject.toml`. The same modes are available through `./scripts/ci/ci-local.sh mutmut`. `mutmut run` reuses the results in `mutants/`, so after changing tests delete it with `rm -rf mutants/` for a fresh measurement, or rerun one mutant with `uv run mutmut run <name>`.
-
-## Performance testing
-
-Run date: 2026-02-22. The commit it ran against no longer resolves in this repository's history, so the figures below are a point-in-time measurement rather than something you can reproduce exactly.
-
-| Endpoint | Experts | Avg (ms) | Median (ms) | P95 (ms) | P99 (ms) | RPS |
-|----------|---------|----------|-------------|----------|----------|-----|
-| /api/v1/calculate | 10 | 2.3 | 2 | 4 | 9 | 16.0 |
-| /api/v1/calculate | 100 | 2.8 | 2 | 5 | 8 | 9.9 |
-| /api/v1/calculate | 1000 | 7.4 | 7 | 12 | 28 | 2.9 |
-| /api/v1/health | - | 1.9 | 1 | 3 | 10 | 3.2 |
-
-Environment: macOS (Apple Silicon), Python 3.13, PostgreSQL 16 (Docker), 10 concurrent users, 60s run.
-Tool: Locust 2.43.3, the version `uv.lock` resolved on the run date; `pyproject.toml` pins a newer one now. Total requests: 1863, failures: 0.
-
-```bash
-# Start API server
-SECRET_KEY=test-key TESTING=1 uv run uvicorn api.main:app --port 8000
-
-# Run benchmark (separate terminal); the route needs a signed-in user, so give the
-# run a verified account
-export BECOME_LOAD_EMAIL=<email> BECOME_LOAD_PASSWORD=<password>
-uv run locust -f tests/performance/locustfile.py \
-    --host http://localhost:8000 --headless \
-    --users 10 --spawn-rate 2 --run-time 60s --csv results
-```
-
-## Production performance
-
-Run date: 2026-02-22 | Environment: Railway (Hobby), europe-west4, Cloudflare proxy
-
-| Endpoint | Avg TTFB (ms) | Min (ms) | Max (ms) |
-|----------|---------------|----------|----------|
-| /api/v1/health | 417 | 222 | 534 |
-| /api/v1/calculate (10 experts) | 437 | 210 | 504 |
-
-Measured from Prague (CZ) via Cloudflare edge (PRG) → Railway (europe-west4, NL). TTFB includes network latency (~20ms round-trip), Cloudflare proxy overhead, and TLS negotiation. Actual compute time remains ~2-3ms per request. The difference from local benchmarks is purely network overhead.
 
 ## Configuration
 

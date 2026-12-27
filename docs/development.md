@@ -51,7 +51,7 @@ uv run pre-commit install
 With pip instead:
 
 ```bash
-pip install -e ".[dev,viz,notebook]"
+pip install -e ".[dev]"
 ```
 
 ## Dependency groups
@@ -61,8 +61,6 @@ pip install -e ".[dev,viz,notebook]"
 | (core) | pydantic | Minimal installation for using the library |
 | `api` | fastapi, uvicorn, sqlmodel, alembic, redis, boto3 | Running the REST API |
 | `dev` | pytest, hypothesis, mypy, ruff, bandit, detect-secrets, pre-commit | Development, testing, security |
-| `viz` | numpy, pandas, matplotlib, plotly, seaborn | Visualization and data analysis |
-| `notebook` | jupyter, ipykernel, ipywidgets | Interactive notebooks |
 | `docs` | mkdocs, mkdocs-material | Building the documentation site |
 | `assistant` | langchain, langgraph, langsmith, openai, langchain-postgres, psycopg, pypdf, rank-bm25, markdown-it-py | The assistant (`ASSISTANT_ENABLED=true`; on a developer machine and on the Railway dev and prod services), see [the assistant README](https://github.com/caitlon/BeCoMe/blob/prod/api/assistant/README.md) |
 
@@ -127,11 +125,7 @@ cd frontend && npm install && npm run dev
 
 The frontend dev server listens on `localhost` only. On macOS that is `[::1]`, so nothing answers on `http://127.0.0.1:8080`. No other host on the network reaches the local API through its proxy. To view the pages from another device for one run, start it with `npx vite --host` in `frontend/`. That run opens the proxy, and the local API behind it, to the whole network. Signing in from there still fails, because the session cookies are `Secure` and plain HTTP on a LAN address is not a secure context.
 
-Run one case study without the web app:
-
-```bash
-uv run python -m examples.analyze_budget_case
-```
+To calculate the case studies without the web app, run the [example in the core library page](dev/core.md#usage-with-examples).
 
 The dev profile is the default and needs no profile file of its own, only the base `.env`. Profiles, Railway variables, and
 deployment live in [environments](environments.md).

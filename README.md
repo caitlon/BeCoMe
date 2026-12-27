@@ -55,12 +55,7 @@ Every result matches the authors' own Excel workbook to within 0.001, and CI re-
 
 Open [becomify.app](https://www.becomify.app), register, create a project, invite experts, and collect opinions. Nothing to install.
 
-To run one of the cases from a terminal instead:
-
-```bash
-uv sync --extra dev
-uv run python -m examples.analyze_budget_case
-```
+To calculate the three cases from a terminal instead, run the [example in the core library page](https://docs.becomify.app/dev/core/#usage-with-examples).
 
 ## The assistant
 
@@ -87,7 +82,7 @@ This is an MVP: a working proof of concept rather than a finished product. The t
 | [Frontend](https://docs.becomify.app/dev/frontend/) | React app, environment variables, Docker |
 | [Environments](https://docs.becomify.app/environments/) | The dev, prod, and test-suite profiles, and Railway deployment |
 | [Security](https://github.com/caitlon/BeCoMe/blob/prod/docs/security.md) | Authentication, tenant isolation, GDPR, database posture |
-| [Quality report](https://docs.becomify.app/quality-report/) | Coverage, mutation testing, performance |
+| [Quality report](https://docs.becomify.app/quality-report/) | Coverage and mutation testing |
 | [Tests](https://docs.becomify.app/dev/testing/) | Suite layout and how to run it |
 | [Examples](https://docs.becomify.app/dev/examples/) | The three case studies and custom data |
 | [UML diagrams](https://docs.becomify.app/uml-diagrams/) | Class, sequence, and activity diagrams |

@@ -222,7 +222,6 @@ def _walk_docs(repo_root: Path, pages: list[Path]) -> list[CorpusSource]:
 PUBLIC_EXTRA_READMES = (
     "README.md",
     "examples/data/README.md",
-    "examples/visualizations/README.md",
 )
 
 
