@@ -4,6 +4,12 @@ import { logger } from "@/lib/logger";
 import { isLeaving, leavingEnded, RELOAD_WAIT_MS, reloadReleased } from "@/lib/reload-hold";
 
 /**
+ * How long nothing is asked of the server. A browser can tell the page nothing of a navigation,
+ * and one that is answered within this time has left the document before anything can cancel it.
+ */
+const FIRST_WAIT_MS = 1_000;
+
+/**
  * Whether a full load of the current address would bring a page. A failed import does not say
  * why it failed, and without a connection the browser would replace the app with its own
  * offline page.
@@ -56,7 +62,8 @@ export function MissingPage({ error }: MissingPageProps) {
 
   useEffect(() => {
     let shown = true;
-    void reloadIsSafe().then((safe) => {
+    const decide = async () => {
+      const safe = await reloadIsSafe();
       if (!shown) return;
       if (safe) {
         logger.warn("A page's chunk is missing, loading the address in full", {
@@ -66,9 +73,11 @@ export function MissingPage({ error }: MissingPageProps) {
       } else {
         setCanReload(false);
       }
-    });
+    };
+    const wait = setTimeout(() => void decide(), FIRST_WAIT_MS);
     return () => {
       shown = false;
+      clearTimeout(wait);
     };
   }, [error]);
 

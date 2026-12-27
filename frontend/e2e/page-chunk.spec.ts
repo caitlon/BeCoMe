@@ -94,9 +94,9 @@ test.describe('A navigation while a page is still on its way', () => {
   }
 
   /** Goes to the About page by its address, as a person does, from a server that takes its time. */
-  async function goElsewhere(page: Page) {
+  async function goElsewhere(page: Page, answerAfter = 1_000) {
     await page.route(`${app.origin}/about`, async (route) => {
-      await new Promise((resolve) => setTimeout(resolve, 1_000));
+      await new Promise((resolve) => setTimeout(resolve, answerAfter));
       await route.continue();
     });
     await page.evaluate(() => globalThis.location.assign('/about'));
@@ -121,6 +121,27 @@ test.describe('A navigation while a page is still on its way', () => {
     await faq.asked;
 
     await goElsewhere(page);
+
+    await expect(about(page)).toBeVisible();
+    expect(loads).toEqual(['/about']);
+    expect(said).toEqual([]);
+  });
+
+  test('that the browser gives the page no sign of arrives when it is answered soon', async ({ page }) => {
+    await page.addInitScript(() => {
+      const listen = globalThis.addEventListener.bind(globalThis);
+      globalThis.addEventListener = (type: string, listener: EventListenerOrEventListenerObject) => {
+        if (type !== 'beforeunload') listen(type, listener);
+      };
+      Object.defineProperty(globalThis, 'navigation', { value: undefined });
+    });
+    const loads = await openApp(page, '/');
+    const faq = await holdChunk(page, 'FAQ');
+    const said = complaints(page);
+    await page.getByRole('navigation').getByRole('link', { name: 'FAQ' }).click();
+    await faq.asked;
+
+    await goElsewhere(page, 500);
 
     await expect(about(page)).toBeVisible();
     expect(loads).toEqual(['/about']);

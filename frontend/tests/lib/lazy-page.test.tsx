@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach, type MockInstance } from 'vitest';
-import { act, render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen } from '@testing-library/react';
 import { Suspense, type ComponentType, type ReactNode } from 'react';
 import { ErrorBoundary } from '@/components/ErrorBoundary';
 import { deferred } from '@tests/support/deferred';
@@ -101,14 +101,16 @@ describe('lazyPage', () => {
 
   it('loads the address in full when a page fails after another one loaded', async () => {
     await loadAPage();
+    vi.useFakeTimers();
     const { Page, chunk } = pageToLoad();
     render(inApp(<Page />));
 
     await act(async () => chunk.reject(new Error('chunk gone')));
+    await act(() => vi.advanceTimersByTimeAsync(1_100));
 
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(fetchMock).toHaveBeenCalledWith(globalThis.location.href, expect.objectContaining({ method: 'HEAD' }));
-    await waitFor(() => expect(reload).toHaveBeenCalledTimes(1));
+    expect(reload).toHaveBeenCalledTimes(1);
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     expect(reporting.reportError).not.toHaveBeenCalled();
   });
@@ -126,10 +128,12 @@ describe('lazyPage', () => {
     expect(fetchMock).not.toHaveBeenCalled();
     expect(reload).not.toHaveBeenCalled();
 
+    vi.useFakeTimers();
     await act(async () => view.rerender(inApp(<Page />)));
+    await act(() => vi.advanceTimersByTimeAsync(1_100));
 
     expect(fetchMock).toHaveBeenCalledTimes(1);
-    await waitFor(() => expect(reload).toHaveBeenCalledTimes(1));
+    expect(reload).toHaveBeenCalledTimes(1);
   });
 
   it('renders at once when it was loaded ahead', async () => {

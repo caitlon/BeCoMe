@@ -51,15 +51,22 @@ describe('MissingPage', () => {
   const leave = () => window.dispatchEvent(new Event('beforeunload'));
   // happy-dom's PageTransitionEvent drops `persisted`.
   const comeBack = () => window.dispatchEvent(Object.assign(new Event('pageshow'), { persisted: true }));
+  /** Renders, and lets the second pass that comes before the server is asked. */
+  const show = async (ui = missingPage()) => {
+    const view = render(ui);
+    await pass(1_000);
+    return view;
+  };
   const serverAnswers = async (status: number) => {
     answer.resolve({ status } as Response);
     await pass(50);
   };
 
-  it('shows the loading placeholder and asks for the headers of the current address', () => {
+  it('shows the loading placeholder and asks for the headers of the current address', async () => {
     render(missingPage());
 
     expect(screen.getByRole('main')).toHaveAttribute('id', 'main-content');
+    await pass(1_000);
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(fetchMock).toHaveBeenCalledWith(globalThis.location.href, {
       method: 'HEAD',
@@ -69,12 +76,36 @@ describe('MissingPage', () => {
     });
   });
 
+  it('asks and reloads nothing within the first second, and loads the address once after it', async () => {
+    fetchMock.mockResolvedValue({ status: 200 });
+    render(missingPage());
+
+    await pass(999);
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(reload).not.toHaveBeenCalled();
+
+    await pass(5_000);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(reload).toHaveBeenCalledTimes(1);
+  });
+
+  it('does nothing once it is gone from the screen within the first second', async () => {
+    const view = render(missingPage());
+    await pass(999);
+
+    view.unmount();
+    await pass(5_000);
+
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(reload).not.toHaveBeenCalled();
+  });
+
   it.each([
     ['200', 200],
     ['404', 404],
     ['an opaque redirect', 0],
   ])('loads the address in full when the server answers %s', async (_name, status) => {
-    render(missingPage());
+    await show();
 
     await serverAnswers(status);
 
@@ -84,7 +115,7 @@ describe('MissingPage', () => {
   });
 
   it('logs a reason that is not an Error as a string', async () => {
-    render(missingPage(42));
+    await show(missingPage(42));
 
     await serverAnswers(200);
 
@@ -92,7 +123,7 @@ describe('MissingPage', () => {
   });
 
   it('shows the error screen and does not reload when the server answers 502', async () => {
-    render(missingPage());
+    await show();
 
     await serverAnswers(502);
 
@@ -101,7 +132,7 @@ describe('MissingPage', () => {
   });
 
   it('shows the error screen and does not reload when the server cannot be reached', async () => {
-    render(missingPage());
+    await show();
 
     await act(async () => answer.reject(new TypeError('Failed to fetch')));
 
@@ -110,7 +141,7 @@ describe('MissingPage', () => {
   });
 
   it('does not reload once it is gone from the screen', async () => {
-    const view = render(missingPage());
+    const view = await show();
     view.unmount();
 
     await serverAnswers(200);
@@ -121,7 +152,7 @@ describe('MissingPage', () => {
   it.each(['before', 'after'])('waits for a request that starts %s the server is asked', async (when) => {
     const upload = deferred<string>();
     if (when === 'before') void finishBeforeReload(upload.promise);
-    render(missingPage());
+    await show();
     if (when === 'after') void finishBeforeReload(upload.promise);
 
     await serverAnswers(200);
@@ -137,7 +168,7 @@ describe('MissingPage', () => {
 
   it('shows the error screen instead of reloading when something holds it for ten seconds', async () => {
     const holder = renderHook(() => useReloadHold(true));
-    render(missingPage());
+    await show();
     await serverAnswers(200);
 
     await pass(9_900);
@@ -151,7 +182,7 @@ describe('MissingPage', () => {
   });
 
   it('does not reload over a navigation that begins while the server is asked', async () => {
-    render(missingPage());
+    await show();
     leave();
 
     await serverAnswers(200);
@@ -166,7 +197,7 @@ describe('MissingPage', () => {
   });
 
   it('shows no error screen when a navigation fails the request to the server', async () => {
-    render(missingPage());
+    await show();
     leave();
 
     await act(async () => answer.reject(new TypeError('Load failed')));
@@ -191,7 +222,7 @@ describe('MissingPage', () => {
 
   it('does not reload over a navigation that began during a long check', async () => {
     const holder = renderHook(() => useReloadHold(true));
-    render(missingPage());
+    await show();
     leave();
     await pass(9_900);
     await serverAnswers(200);
@@ -219,7 +250,7 @@ describe('MissingPage', () => {
   it('reloads as usual for a chunk that fails later, when nobody is leaving', async () => {
     leave();
     await pass(25_000);
-    render(missingPage());
+    await show();
 
     await serverAnswers(200);
 
@@ -227,7 +258,7 @@ describe('MissingPage', () => {
   });
 
   it('reloads a page that comes back from the back/forward cache', async () => {
-    render(missingPage());
+    await show();
     leave();
     await act(async () => answer.reject(new TypeError('Load failed')));
     fetchMock.mockResolvedValue({ status: 200 });
@@ -242,8 +273,9 @@ describe('MissingPage', () => {
   });
 
   it('reloads once when React runs the effect twice', async () => {
-    render(<StrictMode>{missingPage()}</StrictMode>);
-    expect(fetchMock).toHaveBeenCalledTimes(2);
+    await show(<StrictMode>{missingPage()}</StrictMode>);
+    // The first run of the effect is over before it has asked anything.
+    expect(fetchMock).toHaveBeenCalledTimes(1);
 
     await serverAnswers(200);
 

@@ -4,8 +4,9 @@ const CHECK_EVERY_MS = 50;
 /** The longest `MissingPage` waits, once for the server and once for the holds, before it reloads. */
 export const RELOAD_WAIT_MS = 10_000;
 /**
- * How long a navigation is given before the document counts as staying. Longer than both waits
- * together, so that a check begun before the navigation cannot end in a reload over it.
+ * How long a navigation is given before the document counts as staying. Longer than all that
+ * `MissingPage` waits together (a second before it asks, then both waits above), so that a check
+ * begun before the navigation cannot end in a reload over it.
  */
 const LEAVING_MS = 2 * RELOAD_WAIT_MS + 5_000;
 
