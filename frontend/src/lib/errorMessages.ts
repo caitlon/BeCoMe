@@ -1,5 +1,6 @@
 import {
   HttpError,
+  NetworkError,
   isServiceUnavailable,
   isRateLimited,
   isTurnstileRefusal,
@@ -52,7 +53,8 @@ export interface Translate {
 /**
  * Turns any thrown value into a user-facing message.
  *
- * Network hiccups and 5xx responses get a generic "service unavailable"
+ * A request that failed while the browser was offline names the connection.
+ * Other network hiccups and 5xx responses get a generic "service unavailable"
  * message rather than whatever text happened to be in the response body,
  * since that body was not written with an end user in mind. Rate limiting
  * gets its own dedicated message, including the server-provided retry delay
@@ -75,6 +77,9 @@ export function describeError(
   t: Translate,
   fallback: string
 ): string {
+  if (error instanceof NetworkError && error.offline) {
+    return t('errors.offline');
+  }
   if (isServiceUnavailable(error)) {
     return t('errors.serviceUnavailable');
   }

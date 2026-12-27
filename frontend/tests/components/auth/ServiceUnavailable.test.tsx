@@ -22,6 +22,7 @@ vi.mock('@/lib/api', () => ({
 }));
 
 const UNAVAILABLE = 'The service is temporarily unavailable. Please try again in a moment.';
+const OFFLINE = 'You seem to be offline. Check your connection and try again.';
 const STILL_UNAVAILABLE = 'The service is still unavailable. Please try again in a moment.';
 
 function Page({ title = 'The page' }: { readonly title?: string }) {
@@ -77,6 +78,25 @@ describe('ServiceUnavailable', () => {
     expect(alert).toHaveTextContent(UNAVAILABLE);
     expect(alert).not.toContainElement(screen.getByRole('button', { name: 'Try again' }));
     expect(screen.getByRole('main')).toContainElement(alert);
+  });
+
+  it('names the connection while the browser is offline, and the service once it is not', async () => {
+    const user = userEvent.setup();
+    const onLine = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+    await openPanel();
+    expect(screen.getByRole('alert')).toHaveTextContent(OFFLINE);
+
+    // A failed check keeps its words until the next one.
+    onLine.mockReturnValue(true);
+    const answer = holdNextCheck();
+    await user.keyboard('{Enter}');
+    expect(screen.getByRole('alert')).toHaveTextContent(OFFLINE);
+
+    await act(async () => answer.reject(new ServerError()));
+
+    expect(await screen.findByText(STILL_UNAVAILABLE)).toBeInTheDocument();
+    expect(screen.queryByText(OFFLINE)).not.toBeInTheDocument();
+    onLine.mockRestore();
   });
 
   it('keeps the panel and the focused button while the retry runs, and sends it once', async () => {

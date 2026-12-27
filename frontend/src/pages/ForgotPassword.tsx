@@ -25,6 +25,7 @@ import { describeError } from "@/lib/errorMessages";
 import {
   isRateLimited,
   isTurnstileRefusal,
+  isBrowserOffline,
   NetworkError,
   TurnstileUnfinishedError,
 } from "@/lib/errors";
@@ -64,7 +65,7 @@ const ForgotPassword = () => {
   const { errors, isSubmitted } = formState;
 
   const { isLoading, run: onSubmit } = useSubmitOnce(async (data: ForgotPasswordFormData) => {
-    if (navigator.onLine === false) {
+    if (isBrowserOffline()) {
       refusal.refuse(new NetworkError());
       return;
     }

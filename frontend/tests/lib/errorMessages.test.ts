@@ -1,6 +1,6 @@
-import { beforeAll, describe, it, expect } from 'vitest';
+import { afterEach, beforeAll, describe, it, expect, vi } from 'vitest';
 import i18n from '@/i18n';
-import { describeError } from '@/lib/errorMessages';
+import { describeError, type Translate } from '@/lib/errorMessages';
 import {
   NetworkError,
   ServerError,
@@ -33,6 +33,42 @@ describe('describeError', () => {
 
   it('maps a NetworkError to the serviceUnavailable key', () => {
     expect(describeError(new NetworkError(), t, 'fallback')).toBe('errors.serviceUnavailable');
+  });
+
+  describe.each(['en', 'cs'])('without a connection, in %s', (language) => {
+    const common = i18n.getFixedT(language, 'common') as Translate;
+    const offline = {
+      en: 'You seem to be offline. Check your connection and try again.',
+      cs: 'Zdá se, že jste offline. Zkontrolujte připojení a zkuste to znovu.',
+    }[language];
+    const unavailable = {
+      en: 'The service is temporarily unavailable. Please try again in a moment.',
+      cs: 'Služba je dočasně nedostupná. Zkuste to prosím za chvíli.',
+    }[language];
+
+    afterEach(() => vi.restoreAllMocks());
+
+    it('names the connection for a NetworkError, also once the connection is back', () => {
+      const onLine = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+      const error = new NetworkError();
+      expect(describeError(error, common, 'fallback')).toBe(offline);
+
+      onLine.mockReturnValue(true);
+      expect(describeError(error, common, 'fallback')).toBe(offline);
+    });
+
+    it('names the service for a NetworkError of a browser that is online, also once it is not', () => {
+      const error = new NetworkError();
+      vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+
+      expect(describeError(error, common, 'fallback')).toBe(unavailable);
+    });
+
+    it('names the service for a 503', () => {
+      vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+
+      expect(describeError(new ServerError('down', 503), common, 'fallback')).toBe(unavailable);
+    });
   });
 
   it('maps a ServerError to the serviceUnavailable key', () => {

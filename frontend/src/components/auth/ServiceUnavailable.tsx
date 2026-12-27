@@ -4,12 +4,24 @@ import { AlertTriangle } from "lucide-react";
 import { SubmitButton } from "@/components/forms/SubmitButton";
 import { useFocusHandover } from "@/hooks/use-focus-handover";
 import { useSubmitOnce } from "@/hooks/use-submit-once";
+import { isBrowserOffline } from "@/lib/errors";
 
 interface ServiceUnavailableProps {
   /** How many session checks have failed so far. */
   readonly failedChecks: number;
   /** Checks the session again and resolves to whether it found out. */
   readonly onRetry: () => Promise<boolean>;
+}
+
+/** The words for one failed check. They stay as they are when the connection changes after it. */
+function FailedCheck({ again }: { readonly again: boolean }) {
+  const { t } = useTranslation();
+  const [offline] = useState(isBrowserOffline);
+  const cause = again ? t("errors.serviceStillUnavailable") : t("errors.serviceUnavailable");
+
+  return (
+    <p className="text-muted-foreground max-w-sm">{offline ? t("errors.offline") : cause}</p>
+  );
 }
 
 /**
@@ -40,11 +52,7 @@ export function ServiceUnavailable({ failedChecks, onRetry }: ServiceUnavailable
       {/* The alert holds the message alone, so that the button's change of label is not read
           with it. The key makes each failed check a new node in it, which is announced again. */}
       <div role="alert">
-        <p key={failedChecks} className="text-muted-foreground max-w-sm">
-          {failedChecks > failuresAtFirst
-            ? tCommon("errors.serviceStillUnavailable")
-            : tCommon("errors.serviceUnavailable")}
-        </p>
+        <FailedCheck key={failedChecks} again={failedChecks > failuresAtFirst} />
       </div>
       <SubmitButton
         type="button"

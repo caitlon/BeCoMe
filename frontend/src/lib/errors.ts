@@ -34,9 +34,14 @@ export const CURRENT_PASSWORD_INCORRECT_CODE = 'current_password_incorrect'; // 
  */
 export const CSRF_INVALID_CODE = 'csrf_invalid';
 
+/** Only a browser that says so is offline: one that says it is online may still reach nothing. */
+export const isBrowserOffline = (): boolean => navigator.onLine === false;
+
 /** A fetch() call itself failed: offline, DNS failure, CORS, aborted, etc. */
 export class NetworkError extends Error {
   readonly cause?: unknown;
+  /** As it was at the failure, so that the message does not change when the connection returns. */
+  readonly offline = isBrowserOffline();
 
   constructor(message = 'Network request failed', options?: { cause?: unknown }) {
     super(message);
