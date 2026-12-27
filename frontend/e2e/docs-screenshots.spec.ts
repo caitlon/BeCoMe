@@ -207,6 +207,8 @@ test.describe('documentation screenshots', () => {
     await expect(calcsCard.getByText(/arithmetic mean/i).first()).toBeVisible();
     await expect(calcsCard.getByRole('heading', { name: 'Visualization' })).toHaveCount(0);
     await expect(calcsCard.getByRole('navigation')).toHaveCount(0);
+    // Off the button it clicked, which is grey under the pointer.
+    await page.mouse.move(0, 0);
     await settled(page);
     await calcsCard.screenshot({ path: `${IMG}/project-supporting-calculations.png` });
   });
