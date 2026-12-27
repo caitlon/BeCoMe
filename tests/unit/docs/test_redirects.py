@@ -45,14 +45,18 @@ def test_every_redirect_leads_from_a_free_address_to_a_page(site: Path):
     # WHEN
     targets: dict[str, dict[str, str]] = defaultdict(dict)
     for source, target, code in rules:
+        assert source.startswith("/"), f"{source} does not start at the root of the site"
+        assert target.startswith("/"), f"{target} does not start at the root of the site"
         assert code == "301", f"{source} is not a permanent redirect"
         assert not _has_page(site, source), f"{source} has a page, which the rule would hide"
         assert target.endswith("/"), f"{target} costs a second redirect to its slash"
         assert _has_page(site, target), f"{source} leads to {target}, which has no page"
-        targets[source.rstrip("/")][source] = target
+        address = targets[source.rstrip("/")]
+        assert source not in address, f"{source} has two rules, and only the first one counts"
+        address[source] = target
 
     # THEN
-    assert targets, "no rule was found"
+    assert "/uml-diagrams" in targets, "the page of the diagrams has lost its redirect"
     for address, found in targets.items():
         assert set(found) == {address, f"{address}/"}, f"{address} lacks one of its two rules"
         assert len(set(found.values())) == 1, f"the two rules of {address} lead apart"
