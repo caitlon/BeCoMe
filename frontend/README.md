@@ -319,7 +319,9 @@ A navigation that the person starts while a chunk is still on its way aborts its
 not gone, so while they are leaving (`beforeunload`, or `navigate` of the Navigation API) `MissingPage`
 shows no error screen and does not reload, for the first page of a document too. If the document is
 still there 25 seconds later, after a download or with a slow navigation, the error screen appears and
-nothing reloads by itself. A document back from the back/forward cache is reloaded as above.
+nothing reloads by itself. A document that is back from the back/forward cache before that is
+reloaded as above. Safari on iOS tells the app nothing of an address typed by hand, so there the app
+takes the chunk for one that is gone.
 
 The error screen with its reload button appears instead in these cases:
 

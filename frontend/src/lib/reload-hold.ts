@@ -1,11 +1,13 @@
 import { useEffect } from "react";
 
 const CHECK_EVERY_MS = 50;
+/** The longest `MissingPage` waits, once for the server and once for the holds, before it reloads. */
+export const RELOAD_WAIT_MS = 10_000;
 /**
- * How long a navigation is given before the document counts as staying. Longer than both waits of
- * `MissingPage` together, so that a check begun before the navigation cannot end in a reload over it.
+ * How long a navigation is given before the document counts as staying. Longer than both waits
+ * together, so that a check begun before the navigation cannot end in a reload over it.
  */
-const LEAVING_MS = 25_000;
+const LEAVING_MS = 2 * RELOAD_WAIT_MS + 5_000;
 
 let holds = 0;
 /** Set while the person is on the way out of this document. */

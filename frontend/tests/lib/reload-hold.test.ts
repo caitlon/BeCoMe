@@ -49,7 +49,7 @@ describe('leaving the document', () => {
     vi.useRealTimers();
   });
 
-  it('lasts fifteen seconds from the last sign of it, and leaves the document standing', async () => {
+  it('lasts twenty-five seconds from the last sign of it, and leaves the document standing', async () => {
     const ended = vi.fn();
     leave();
     await vi.advanceTimersByTimeAsync(10_000);

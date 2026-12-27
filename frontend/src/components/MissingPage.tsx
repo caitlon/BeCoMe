@@ -1,9 +1,7 @@
 import { useEffect, useState } from "react";
 import { PageLoader } from "@/components/PageLoader";
 import { logger } from "@/lib/logger";
-import { isLeaving, leavingEnded, reloadReleased } from "@/lib/reload-hold";
-
-const TIMEOUT_MS = 10_000;
+import { isLeaving, leavingEnded, RELOAD_WAIT_MS, reloadReleased } from "@/lib/reload-hold";
 
 /**
  * Whether a full load of the current address would bring a page. A failed import does not say
@@ -17,7 +15,7 @@ async function serverAnswers(): Promise<boolean> {
       cache: "no-store",
       // A redirect, to a sign-in in front of the site for one, is an answer too.
       redirect: "manual",
-      signal: AbortSignal.timeout(TIMEOUT_MS),
+      signal: AbortSignal.timeout(RELOAD_WAIT_MS),
     });
     return response.status < 500;
   } catch {
@@ -28,7 +26,7 @@ async function serverAnswers(): Promise<boolean> {
 async function reloadIsSafe(): Promise<boolean> {
   for (;;) {
     // The holds come second, because a request can start while the server is asked.
-    const safe = !isLeaving() && (await serverAnswers()) && (await reloadReleased(TIMEOUT_MS));
+    const safe = !isLeaving() && (await serverAnswers()) && (await reloadReleased(RELOAD_WAIT_MS));
     // Nothing is decided while the person is leaving: a navigation fails the request to the
     // server too, and a reload would cancel it.
     if (!isLeaving()) return safe;

@@ -203,6 +203,19 @@ describe('MissingPage', () => {
     expect(reload).not.toHaveBeenCalled();
   });
 
+  it('does not take an earlier return from the cache for the end of a later navigation', async () => {
+    leave();
+    comeBack();
+    leave();
+    fetchMock.mockResolvedValue({ status: 200 });
+    render(missingPage());
+
+    await pass(25_200);
+
+    expect(reload).not.toHaveBeenCalled();
+    expect(screen.getByRole('alert')).toBeInTheDocument();
+  });
+
   it('reloads as usual for a chunk that fails later, when nobody is leaving', async () => {
     leave();
     await pass(25_000);
