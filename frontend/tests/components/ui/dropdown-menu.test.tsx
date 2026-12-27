@@ -1,4 +1,4 @@
-import { describe, it, expect, vi } from 'vitest';
+import { afterEach, describe, it, expect, vi } from 'vitest';
 import { useState, type ComponentProps } from 'react';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -83,8 +83,31 @@ function pointerPasses(row: HTMLElement, pointerType: 'mouse' | 'touch') {
   fireEvent.pointerLeave(row, { pointerType });
 }
 
+/**
+ * Gives the menu a closing animation, which happy-dom has none of, so that it stays mounted. Radix
+ * keeps the style object of the menu that appeared and reads the name from it later, so the name is
+ * worked out at each read, as in a browser.
+ */
+function holdTheClosingMenu() {
+  const real = window.getComputedStyle.bind(window);
+  vi.spyOn(window, 'getComputedStyle').mockImplementation((element, pseudo) => {
+    const style = real(element, pseudo);
+    if (element.getAttribute('role') !== 'menu') return style;
+    return new Proxy(style, {
+      get: (target, key) => {
+        if (key !== 'animationName') return Reflect.get(target, key);
+        return element.getAttribute('data-state') === 'closed' ? 'exit' : 'enter';
+      },
+    });
+  });
+}
+
 /** A menu that has closed hands the focus on a tick after it unmounts. */
 const afterTheMenuHasClosed = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
 
 describe('DropdownMenuItem as the pointer leaves it', () => {
   it('gives the focus to the menu without scrolling it', async () => {
@@ -132,6 +155,23 @@ describe('DropdownMenuItem as the pointer leaves it', () => {
     pointerPasses(row, 'mouse');
 
     expect(row).toHaveFocus();
+  });
+
+  it('takes no focus from a dialog while the menu is still closing', async () => {
+    const user = userEvent.setup();
+    holdTheClosingMenu();
+    render(<MenuWithDialog kind="dialog" />);
+    const { row, menu } = await openMenu(user);
+    const focus = vi.spyOn(menu, 'focus');
+    await user.keyboard('{Enter}');
+    await screen.findByRole('dialog');
+    expect(menu).toBeInTheDocument();
+    expect(menu).toHaveAttribute('data-state', 'closed');
+
+    pointerPasses(row, 'mouse');
+
+    expect(focus).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: 'control' })).toHaveFocus();
   });
 });
 
