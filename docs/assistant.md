@@ -118,8 +118,8 @@ of the first set instead of 83%, and for 92% of the second instead of 89%. The a
 questions, judged without knowing the setting, showed no difference beyond the noise. More
 candidates alone, another weight alone, or a limit on passages from one document did not help both
 sets. In the run of 27 December 2026 the right one was among the three for 97% of the first set
-and 95% of the second. The figure for the first set leaves out one question whose page was removed
-after the run. The second still counts it as a miss.
+and 95% of the second. The figure for the first set leaves out one missed question, whose page was
+removed after the run. The second still counts it as a miss.
 
 Most documents are in English, so a word search for a Czech question finds nothing. A Czech question
 is therefore translated into English before the search, by a model at temperature 0. The request
@@ -158,7 +158,7 @@ as it stands, without the earlier turns, which is a known limit.
 When you ask from a project's panel, the server reads that project before the model is called: its
 name, description and scale, its result, and the opinions. It reads them through the app's own API,
 with your access, so it never sees more than you do. It sees less: at most 50 opinions, no addresses
-or photos, and no entry of a member who hid their opinions from it. The result it reads still counts
+or photos, and no entry of another member who hid theirs from it. The result it reads still counts
 the hidden opinions. It makes read-only requests and cannot change anything. A project you cannot
 open is refused the same way the app refuses it.
 
