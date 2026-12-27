@@ -64,21 +64,24 @@
     "description": "Požadovaná stránka nebyla nalezena.",
     "backHome": "Zpět na úvodní stránku"
   },
+  "estimate": {
+    "lower": "Nejnižší",
+    "peak": "Nejlepší odhad",
+    "upper": "Nejvyšší",
+    "lowerAbbr": "Nejn.",
+    "peakAbbr": "Odhad",
+    "upperAbbr": "Nejv.",
+    "question": "Zadejte nejnižší a nejvyšší hodnotu, kterou ještě považujete za rozumnou, a svůj nejlepší odhad."
+  },
   "fuzzy": {
     "lower": "Dolní",
     "peak": "Vrchol",
     "upper": "Horní",
-    "lowerAbbr": "D",
-    "peakAbbr": "V",
-    "upperAbbr": "H",
     "centroid": "Centroid",
-    "lowerDesc": "Dolní (pesimistický)",
-    "peakDesc": "Vrchol (nejvhodnější)",
-    "upperDesc": "Horní (optimistický)",
     "membershipFunction": "μ(x)",
     "mean": "Průměr",
     "median": "Medián",
-    "best": "Nejlepší",
+    "best": "BeCoMe",
     "triangleVisualization": "Vizualizace fuzzy trojúhelníkového čísla"
   },
   "a11y": {
@@ -88,7 +91,7 @@
     "loading": "Načítání",
     "triangleDesc": "Animovaný fuzzy trojúhelník cyklující mezi třemi tvary expertních názorů",
     "resultsChartDesc": "Graf zobrazující aritmetický průměr, medián a nejlepší kompromis",
-    "opinionPreviewDesc": "Náhled fuzzy trojúhelníkového čísla s hodnotami {{lower}}, {{peak}}, {{upper}}",
+    "opinionPreviewDesc": "Náhled fuzzy trojúhelníkového čísla: nejnižší {{lower}}, nejlepší odhad {{peak}}, nejvyšší {{upper}}",
     "removeTeamMember": "Odebrat {{name}} z týmu",
     "revokeInvitation": "Zrušit pozvánku pro {{name}}",
     "expertOpinions": "Tabulka expertních názorů",
@@ -108,9 +111,6 @@
   },
   "centroidChart": {
     "centroidValue": "Centroid",
-    "meanLine": "Průměr (Γ)",
-    "medianLine": "Medián (Ω)",
-    "compromiseLine": "Nejlepší kompromis (ΓΩMean)",
     "srSummary_one": "{{count}} expert, centroidy od {{min}} do {{max}}. Průměr: {{mean}}, Medián: {{median}}, Nejlepší kompromis: {{compromise}}.",
     "srSummary_few": "{{count}} experti, centroidy od {{min}} do {{max}}. Průměr: {{mean}}, Medián: {{median}}, Nejlepší kompromis: {{compromise}}.",
     "srSummary_many": "{{count}} experta, centroidy od {{min}} do {{max}}. Průměr: {{mean}}, Medián: {{median}}, Nejlepší kompromis: {{compromise}}.",

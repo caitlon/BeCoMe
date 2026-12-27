@@ -62,6 +62,9 @@ const existingOpinion = () =>
     upper_bound: 80,
   });
 
+const LABELS = { lower: 'Lowest', peak: 'Best guess', upper: 'Highest' } as const;
+const field = (name: keyof typeof LABELS) => screen.getByRole('textbox', { name: LABELS[name] });
+
 describe('OpinionForm - Save/Update Button', () => {
   it('shows save button when no opinion exists', () => {
     render(<Harness />);
@@ -88,7 +91,7 @@ describe('OpinionForm - Save/Update Button', () => {
     const user = userEvent.setup();
     render(<Harness myOpinion={existingOpinion()} />);
 
-    const peakInput = screen.getByLabelText(/peak/i);
+    const peakInput = field('peak');
     await user.clear(peakInput);
     await user.type(peakInput, '55');
 
@@ -137,9 +140,9 @@ describe('OpinionForm - Save/Update Button', () => {
     await waitFor(() =>
       expect(screen.getByLabelText('Position')).toHaveAccessibleDescription('Enter your position to save')
     );
-    for (const name of [/lower/i, /peak/i, /upper/i]) {
-      expect(screen.getByLabelText(name)).toHaveAttribute('aria-invalid', 'true');
-      expect(screen.getByLabelText(name)).toHaveAccessibleDescription('Enter a number Range: 0-100 %');
+    for (const name of ['lower', 'peak', 'upper'] as const) {
+      expect(field(name)).toHaveAttribute('aria-invalid', 'true');
+      expect(field(name)).toHaveAccessibleDescription('Enter a number Range: 0-100 %');
     }
     expect(screen.getByText("This form can't be sent yet. Check the 4 fields marked above.")).toBeInTheDocument();
     // The focus and the description it is read with say it; nothing else does.
@@ -171,9 +174,9 @@ describe('OpinionForm - Submission', () => {
     render(<Harness onSubmit={onSubmit} />);
 
     await user.type(screen.getByLabelText('Position'), 'Director');
-    await user.type(screen.getByLabelText(/lower/i), '20');
-    await user.type(screen.getByLabelText(/peak/i), '50');
-    await user.type(screen.getByLabelText(/upper/i), '80');
+    await user.type(field('lower'), '20');
+    await user.type(field('peak'), '50');
+    await user.type(field('upper'), '80');
     await user.click(screen.getByRole('button', { name: 'Save Opinion' }));
 
     await waitFor(() => {
@@ -190,13 +193,13 @@ describe('OpinionForm - Submission', () => {
     render(<Harness onSubmit={onSubmit} />);
 
     await user.type(screen.getByLabelText('Position'), 'Director');
-    await user.type(screen.getByLabelText(/lower/i), '60');
-    await user.type(screen.getByLabelText(/peak/i), '50');
-    await user.type(screen.getByLabelText(/upper/i), '80');
+    await user.type(field('lower'), '60');
+    await user.type(field('peak'), '50');
+    await user.type(field('upper'), '80');
     await user.click(screen.getByRole('button', { name: 'Save Opinion' }));
 
     await waitFor(() => {
-      expect(screen.getByText('Lower must not be above the peak')).toBeInTheDocument();
+      expect(screen.getByText(ABOVE)).toBeInTheDocument();
     });
     expect(onSubmit).not.toHaveBeenCalled();
   });
@@ -207,15 +210,15 @@ describe('OpinionForm - Submission', () => {
     render(<Harness onSubmit={onSubmit} />);
 
     await user.type(screen.getByLabelText('Position'), 'Director');
-    await user.type(screen.getByLabelText(/lower/i), '10');
-    await user.type(screen.getByLabelText(/peak/i), '50');
-    await user.type(screen.getByLabelText(/upper/i), '150');
+    await user.type(field('lower'), '10');
+    await user.type(field('peak'), '50');
+    await user.type(field('upper'), '150');
     await user.click(screen.getByRole('button', { name: 'Save Opinion' }));
 
     await waitFor(() => {
       expect(screen.getByText('Values must be within scale range: 0-100')).toBeInTheDocument();
     });
-    expect(screen.getByLabelText(/upper/i)).toHaveAccessibleDescription(
+    expect(field('upper')).toHaveAccessibleDescription(
       'Values must be within scale range: 0-100 Range: 0-100 %'
     );
     expect(onSubmit).not.toHaveBeenCalled();
@@ -227,18 +230,18 @@ describe('OpinionForm - Submission', () => {
     render(<Harness onSubmit={onSubmit} />);
 
     await user.type(screen.getByLabelText('Position'), 'Director');
-    await user.type(screen.getByLabelText(/lower/i), '60');
-    await user.type(screen.getByLabelText(/peak/i), '50');
-    await user.type(screen.getByLabelText(/upper/i), '80');
+    await user.type(field('lower'), '60');
+    await user.type(field('peak'), '50');
+    await user.type(field('upper'), '80');
     await user.click(screen.getByRole('button', { name: 'Save Opinion' }));
-    await screen.findByText('Lower must not be above the peak');
+    await screen.findByText(ABOVE);
 
-    const peak = screen.getByLabelText(/peak/i);
+    const peak = field('peak');
     await user.clear(peak);
     await user.type(peak, '70');
 
     await waitFor(() =>
-      expect(screen.queryByText(/must not be above the peak/)).not.toBeInTheDocument()
+      expect(screen.queryByText(ABOVE)).not.toBeInTheDocument()
     );
   });
 
@@ -250,9 +253,9 @@ describe('OpinionForm - Submission', () => {
 
     await user.click(screen.getByLabelText('Position'));
     await user.paste(position);
-    await user.type(screen.getByLabelText(/lower/i), '20');
-    await user.type(screen.getByLabelText(/peak/i), '50');
-    await user.type(screen.getByLabelText(/upper/i), '80');
+    await user.type(field('lower'), '20');
+    await user.type(field('peak'), '50');
+    await user.type(field('upper'), '80');
     await user.click(screen.getByRole('button', { name: 'Save Opinion' }));
 
     await waitFor(() => {
@@ -270,9 +273,9 @@ describe('OpinionForm - Submission', () => {
 
     await user.click(screen.getByLabelText('Position'));
     await user.paste('p'.repeat(256));
-    await user.type(screen.getByLabelText(/lower/i), '20');
-    await user.type(screen.getByLabelText(/peak/i), '50');
-    await user.type(screen.getByLabelText(/upper/i), '80');
+    await user.type(field('lower'), '20');
+    await user.type(field('peak'), '50');
+    await user.type(field('upper'), '80');
     await user.click(screen.getByRole('button', { name: 'Save Opinion' }));
 
     await waitFor(() => {
@@ -288,22 +291,22 @@ describe('OpinionForm - Submission', () => {
     render(<Harness onSubmit={vi.fn().mockResolvedValue(undefined)} />);
 
     await user.type(screen.getByLabelText('Position'), 'Director');
-    await user.type(screen.getByLabelText(/lower/i), '60');
-    await user.type(screen.getByLabelText(/peak/i), '50');
-    await user.type(screen.getByLabelText(/upper/i), '80');
+    await user.type(field('lower'), '60');
+    await user.type(field('peak'), '50');
+    await user.type(field('upper'), '80');
     await user.click(screen.getByRole('button', { name: 'Save Opinion' }));
 
     await waitFor(() => {
-      expect(screen.getByLabelText(/lower/i)).toHaveAttribute('aria-invalid', 'true');
+      expect(field('lower')).toHaveAttribute('aria-invalid', 'true');
     });
-    expect(screen.getByLabelText(/peak/i)).toHaveAttribute('aria-invalid', 'false');
+    expect(field('peak')).toHaveAttribute('aria-invalid', 'false');
   });
 
   it('does not flash a validation error on the field being typed into before blur', async () => {
     const user = userEvent.setup();
     render(<Harness onSubmit={vi.fn().mockResolvedValue(undefined)} />);
 
-    const lowerInput = screen.getByLabelText(/lower/i);
+    const lowerInput = field('lower');
     // Type an out-of-range value into a pristine field WITHOUT blurring it.
     // mode:"onTouched" keeps the error hidden until blur, so the group
     // revalidation must not eagerly validate the field being edited.
@@ -373,7 +376,7 @@ describe('OpinionForm - Form Inputs', () => {
     const user = userEvent.setup();
     render(<Harness />);
 
-    const lowerInput = screen.getByLabelText(/lower/i);
+    const lowerInput = field('lower');
     await user.type(lowerInput, '25');
 
     expect(lowerInput).toHaveValue('25');
@@ -383,7 +386,7 @@ describe('OpinionForm - Form Inputs', () => {
     const user = userEvent.setup();
     render(<Harness />);
 
-    const peakInput = screen.getByLabelText(/peak/i);
+    const peakInput = field('peak');
     await user.type(peakInput, '50');
 
     expect(peakInput).toHaveValue('50');
@@ -393,7 +396,7 @@ describe('OpinionForm - Form Inputs', () => {
     const user = userEvent.setup();
     render(<Harness />);
 
-    const upperInput = screen.getByLabelText(/upper/i);
+    const upperInput = field('upper');
     await user.type(upperInput, '75');
 
     expect(upperInput).toHaveValue('75');
@@ -403,9 +406,9 @@ describe('OpinionForm - Form Inputs', () => {
     render(<Harness myOpinion={existingOpinion()} />);
 
     expect(screen.getByLabelText('Position')).toHaveValue('Manager');
-    expect(screen.getByLabelText(/lower/i)).toHaveValue('20');
-    expect(screen.getByLabelText(/peak/i)).toHaveValue('50');
-    expect(screen.getByLabelText(/upper/i)).toHaveValue('80');
+    expect(field('lower')).toHaveValue('20');
+    expect(field('peak')).toHaveValue('50');
+    expect(field('upper')).toHaveValue('80');
   });
 });
 
@@ -426,11 +429,10 @@ describe('OpinionForm - Hint Messages', () => {
 });
 
 const NOT_A_NUMBER = 'This is not a number. Enter one such as 12.5.';
-const ABOVE = 'Lower must not be above the peak';
-const BELOW = 'Upper must not be below the peak';
+const ABOVE = 'The lowest value must not be above the best guess';
+const BELOW = 'The highest value must not be below the best guess';
+const UNDER = 'The highest value must not be below the lowest';
 const OFF_SCALE = 'Values must be within scale range: 0-100';
-
-const field = (name: 'lower' | 'peak' | 'upper') => screen.getByLabelText(new RegExp(name, 'i'));
 
 describe('OpinionForm - What is not a number', () => {
   it('names it once the field is left, and an empty field asks for a number', async () => {
@@ -447,7 +449,7 @@ describe('OpinionForm - What is not a number', () => {
 
     await user.tab();
     await waitFor(() =>
-      expect(field('peak')).toHaveAccessibleDescription('Enter a number Range: 0-100 %')
+      expect(field('upper')).toHaveAccessibleDescription('Enter a number Range: 0-100 %')
     );
   });
 
@@ -527,6 +529,12 @@ describe('OpinionForm - A decimal comma', () => {
         expect.anything()
       )
     );
+  });
+
+  it('names each number in the text of the preview', () => {
+    render(<Harness myOpinion={createOpinion({ lower_bound: 10, peak: 50, upper_bound: 90 })} />);
+
+    expect(preview()).toHaveAccessibleName('Preview of your fuzzy triangular number: lowest 10, best guess 50, highest 90');
   });
 
   it('draws no preview while a field holds no number', async () => {
@@ -671,9 +679,9 @@ describe('OpinionForm - A decimal comma', () => {
       render(<Harness onSubmit={onSubmit} />);
 
       await user.type(screen.getByLabelText('Pozice'), 'Director');
-      await user.type(screen.getByLabelText(/dolní/i), '1,234');
-      await user.type(screen.getByLabelText(/vrchol/i), '50');
-      await user.type(screen.getByLabelText(/horní/i), '80{Enter}');
+      await user.type(screen.getByLabelText(/nejnižší/i), '1,234');
+      await user.type(screen.getByLabelText(/nejlepší odhad/i), '50');
+      await user.type(screen.getByLabelText(/nejvyšší/i), '80{Enter}');
 
       await waitFor(() =>
         expect(onSubmit).toHaveBeenCalledWith(
@@ -725,7 +733,7 @@ describe('OpinionForm - A switch of the language', () => {
     await switchTo('cs');
     const user = userEvent.setup();
     render(<Harness />);
-    const lower = screen.getByLabelText(/dolní/i);
+    const lower = screen.getByLabelText(/nejnižší/i);
     await user.type(lower, '1,234');
     await user.tab();
     expect(lower).toHaveAttribute('aria-invalid', 'false');
@@ -771,7 +779,7 @@ describe('OpinionForm - A switch of the language', () => {
     rerender(<Harness myOpinion={opinion} />);
     await act(() => new Promise<void>((resolve) => setTimeout(resolve)));
 
-    for (const name of [/dolní/i, /vrchol/i, /horní/i]) {
+    for (const name of ['Nejnižší', 'Nejlepší odhad', 'Nejvyšší']) {
       expect(screen.getByLabelText(name)).toHaveAttribute('aria-invalid', 'false');
     }
   });
@@ -839,8 +847,7 @@ describe('OpinionForm - The order of the three values', () => {
     render(<Harness />);
 
     await user.type(field('lower'), '20');
-    await user.tab();
-    await user.keyboard('5');
+    await user.type(field('peak'), '5');
 
     expect(field('lower')).toHaveAttribute('aria-invalid', 'false');
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
@@ -922,5 +929,60 @@ describe('OpinionForm - The order of the three values', () => {
       expect(field(name)).toHaveAccessibleDescription('Range: 0-100 %');
       expect(field(name)).not.toHaveAttribute('placeholder');
     }
+  });
+});
+
+describe('OpinionForm - The order the values are asked in', () => {
+  afterEach(async () => {
+    await switchTo('en');
+  });
+
+  it('asks for the lowest, then the highest, then the best guess', async () => {
+    const user = userEvent.setup();
+    render(<Harness />);
+    const asked = [field('lower'), field('upper'), field('peak')];
+
+    expect(screen.getAllByRole('textbox').slice(1)).toEqual(asked);
+    await user.click(screen.getByLabelText('Position'));
+    for (const next of asked) {
+      await user.tab();
+      expect(next).toHaveFocus();
+    }
+  });
+
+  it.each([
+    ['en', 'Your Estimate', 'Enter the lowest and the highest value that you still find plausible, and your best guess.'],
+    [
+      'cs',
+      'Váš odhad',
+      'Zadejte nejnižší a nejvyšší hodnotu, kterou ještě považujete za rozumnou, a svůj nejlepší odhad.',
+    ],
+  ])('describes the group of the three by what it asks for, in %s', async (language, group, sentence) => {
+    await switchTo(language as 'en' | 'cs');
+    render(<Harness />);
+
+    expect(screen.getByRole('group', { name: group })).toHaveAccessibleDescription(sentence);
+  });
+
+  it('says at the highest value, left with no best guess, that it is below the lowest', async () => {
+    const user = userEvent.setup();
+    render(<Harness />);
+
+    await user.type(field('lower'), '60');
+    await user.tab();
+    await user.keyboard('40');
+    expect(screen.queryByText(UNDER)).not.toBeInTheDocument();
+    await user.tab();
+
+    await waitFor(() =>
+      expect(field('upper')).toHaveAccessibleDescription(`${UNDER} Range: 0-100 %`)
+    );
+    expect(field('lower')).toHaveAttribute('aria-invalid', 'false');
+    expect(field('peak')).toHaveAttribute('aria-invalid', 'false');
+
+    await user.clear(field('lower'));
+    await user.type(field('lower'), '30');
+
+    await waitFor(() => expect(field('upper')).toHaveAttribute('aria-invalid', 'false'));
   });
 });

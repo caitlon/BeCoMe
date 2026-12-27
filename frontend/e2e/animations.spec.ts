@@ -85,7 +85,7 @@ test('Without the animations the tour can be read to its end', async ({ page }) 
     if (step === 'Enter Your Opinion') {
       const shape = page.getByLabel('Triangle preview').locator('polygon');
       const before = await shape.getAttribute('points');
-      await page.getByRole('textbox', { name: /upper/i }).fill('90');
+      await page.getByRole('textbox', { name: /highest/i }).fill('90');
       await expect(shape).not.toHaveAttribute('points', before ?? '');
       expect(await hiddenElements(page)).toEqual([]);
     }

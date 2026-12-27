@@ -54,9 +54,9 @@ for (const width of [1280, 1024, 640, 320]) {
       await page.keyboard.press('Tab');
       await page.keyboard.type('200');
       await page.keyboard.press('Tab');
-      await page.keyboard.type('300');
-      await page.keyboard.press('Tab');
       await page.keyboard.type('400');
+      await page.keyboard.press('Tab');
+      await page.keyboard.type('300');
       await expect(page.getByText(/This form can't be sent yet/)).toHaveCount(0);
       await page.keyboard.press('Enter');
 
@@ -64,11 +64,11 @@ for (const width of [1280, 1024, 640, 320]) {
       await expect(alert).toHaveText(
         "Some values lie outside the project's scale. Reload the page to see the current scale.",
       );
-      await expect(estimate(page, 'Upper')).toBeFocused();
+      await expect(estimate(page, 'Best guess')).toBeFocused();
       expect(saves).toBe(1);
       refused = false;
 
-      // 400 becomes 401.
+      // 300 becomes 301.
       await page.keyboard.press('Backspace');
       await page.keyboard.type('1');
       await expect(alert).toHaveCount(0);
@@ -81,9 +81,9 @@ for (const width of [1280, 1024, 640, 320]) {
 
     test('shows the whole number beside the icon of its error', async ({ page }) => {
       await openProject(page);
-      const lower = estimate(page, 'Lower');
-      const peak = estimate(page, 'Peak');
-      const upper = estimate(page, 'Upper');
+      const lower = estimate(page, 'Lowest');
+      const peak = estimate(page, 'Best guess');
+      const upper = estimate(page, 'Highest');
 
       // All three below the scale.
       await lower.fill('99.5');
@@ -94,7 +94,7 @@ for (const width of [1280, 1024, 640, 320]) {
       for (const field of [lower, peak, upper]) await expect(field).toHaveAttribute('aria-invalid', 'true');
       for (const field of [lower, peak, upper]) await expectWhole(field);
 
-      // Lower and upper above the scale, the peak still below it.
+      // The lowest and the highest value above the scale, the best guess still below it.
       await lower.fill('1234.75');
       await upper.fill('1234.75');
       for (const field of [lower, peak, upper]) await expect(field).toHaveAttribute('aria-invalid', 'true');
@@ -109,7 +109,7 @@ test.describe('What is typed into an estimate and is no number', () => {
   test('is named once the field is left, and the opinion is saved once corrected', async ({ page }) => {
     let saves = 0;
     await openProject(page, { onSave: () => saves++ });
-    const lower = estimate(page, 'Lower');
+    const lower = estimate(page, 'Lowest');
 
     await position(page).fill('Director');
     await page.keyboard.press('Tab');
@@ -126,17 +126,17 @@ test.describe('What is typed into an estimate and is no number', () => {
     await page.keyboard.type('125.5');
     await expect(lower).toHaveAttribute('aria-invalid', 'false');
 
-    const peak = estimate(page, 'Peak');
+    const peak = estimate(page, 'Best guess');
     await peak.focus();
     await page.keyboard.type('1e');
     await page.keyboard.press('Tab');
     await expect(peak).toHaveAccessibleDescription(`${NOT_A_NUMBER} Range: 100-1000 m`);
 
+    await estimate(page, 'Highest').focus();
+    await page.keyboard.type('400');
     await peak.focus();
     await page.keyboard.press('ControlOrMeta+a');
     await page.keyboard.type('300');
-    await page.keyboard.press('Tab');
-    await page.keyboard.type('400');
     await page.keyboard.press('Enter');
 
     await expect(page.getByText('Opinion saved', { exact: true })).toBeVisible();
@@ -145,7 +145,7 @@ test.describe('What is typed into an estimate and is no number', () => {
 
   test('is gone from the field once the opinion is deleted', async ({ page }) => {
     await openProject(page, { saved: true });
-    const lower = estimate(page, 'Lower');
+    const lower = estimate(page, 'Lowest');
     await lower.press('ControlOrMeta+a');
     await page.keyboard.press('Backspace');
     await page.keyboard.type('-');
@@ -164,19 +164,20 @@ test.describe('The order of the three values', () => {
   test('is told at the field that breaks it, and the repaired opinion is saved, by keyboard', async ({ page }) => {
     let saves = 0;
     await openProject(page, { onSave: () => saves++ });
-    const lower = estimate(page, 'Lower');
-    const peak = estimate(page, 'Peak');
-    const upper = estimate(page, 'Upper');
+    const lower = estimate(page, 'Lowest');
+    const peak = estimate(page, 'Best guess');
+    const upper = estimate(page, 'Highest');
 
     await position(page).focus();
     await page.keyboard.type('Director');
     await page.keyboard.press('Tab');
     await page.keyboard.type('500');
     await page.keyboard.press('Tab');
+    await page.keyboard.press('Tab');
     await page.keyboard.type('300');
     await page.keyboard.press('Tab');
 
-    await expect(lower).toHaveAccessibleDescription('Lower must not be above the peak Range: 100-1000 m');
+    await expect(lower).toHaveAccessibleDescription('The lowest value must not be above the best guess Range: 100-1000 m');
     await expect(peak).toHaveAttribute('aria-invalid', 'false');
 
     await lower.focus();
@@ -187,7 +188,7 @@ test.describe('The order of the three values', () => {
     await page.keyboard.type('250');
     await page.keyboard.press('Tab');
 
-    await expect(upper).toHaveAccessibleDescription('Upper must not be below the peak Range: 100-1000 m');
+    await expect(upper).toHaveAccessibleDescription('The highest value must not be below the best guess Range: 100-1000 m');
     await expect(lower).toHaveAttribute('aria-invalid', 'false');
     await expect(peak).toHaveAttribute('aria-invalid', 'false');
 

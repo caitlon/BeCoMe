@@ -82,7 +82,7 @@ describe('Documentation', () => {
     for (const [text, dash] of [
       ['Dashed line: arithmetic mean', '7 3'],
       ['Dotted line: median', '2 3'],
-      ['Thick solid line: best compromise', null],
+      ['Thick solid line: best compromise (BeCoMe)', null],
     ] as const) {
       const sample = screen.getByText(text).querySelector('line');
       expect(sample).toBeInTheDocument();

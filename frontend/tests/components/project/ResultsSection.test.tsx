@@ -439,6 +439,7 @@ describe('ResultsSection - Best Compromise Hero', () => {
     render(<ResultsSection result={result} project={project} showIndividual={false} setShowIndividual={vi.fn()} opinions={opinions} />);
 
     // Factory defaults: best_compromise lower 35, peak 52, upper 68.
+    for (const name of ['Lower', 'Peak', 'Upper']) expect(screen.getByText(name)).toBeInTheDocument();
     expect(screen.getByText('35.00')).toBeInTheDocument();
     expect(screen.getByText('52.00')).toBeInTheDocument();
     expect(screen.getByText('68.00')).toBeInTheDocument();
@@ -468,7 +469,7 @@ describe('ResultsSection - Confidence Card', () => {
     render(<ResultsSection result={result} project={project} showIndividual={false} setShowIndividual={vi.fn()} opinions={opinions} />);
 
     expect(
-      screen.getByText(/how close the mean and the median are\. the closer they are, the more precise the compromise/i)
+      screen.getByText(/how close the mean and the median are\. it does not say whether the experts agree with each other/i)
     ).toBeInTheDocument();
   });
 

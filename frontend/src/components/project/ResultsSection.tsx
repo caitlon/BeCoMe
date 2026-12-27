@@ -155,19 +155,19 @@ export const ResultsSection = ({
           {/* The columns give way to a long word of a caption. When the three cannot stand side by side, the last goes below. */}
           <div className="flex flex-wrap gap-x-4 gap-y-2 text-center border-t pt-4 max-[24rem]:gap-x-2">
             <div className="flex-1">
-              <div className="text-xs text-muted-foreground">{tFuzzy("fuzzy.lowerDesc")}</div>
+              <div className="text-xs text-muted-foreground">{tFuzzy("fuzzy.lower")}</div>
               <div className="font-mono text-sm text-secondary-foreground">
                 {result.best_compromise.lower.toFixed(2)}
               </div>
             </div>
             <div className="flex-1">
-              <div className="text-xs text-muted-foreground">{tFuzzy("fuzzy.peakDesc")}</div>
+              <div className="text-xs text-muted-foreground">{tFuzzy("fuzzy.peak")}</div>
               <div className="font-mono text-sm text-secondary-foreground">
                 {result.best_compromise.peak.toFixed(2)}
               </div>
             </div>
             <div className="flex-1">
-              <div className="text-xs text-muted-foreground">{tFuzzy("fuzzy.upperDesc")}</div>
+              <div className="text-xs text-muted-foreground">{tFuzzy("fuzzy.upper")}</div>
               <div className="font-mono text-sm text-secondary-foreground">
                 {result.best_compromise.upper.toFixed(2)}
               </div>

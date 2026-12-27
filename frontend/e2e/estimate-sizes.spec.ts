@@ -74,13 +74,13 @@ async function openTour(page: Page) {
   await page.getByRole('button', { name: 'Next' }).click();
   await expect(page.getByText('Step 3 of 6', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Next' }).click();
-  await expect(page.getByLabel('Lower Bound')).toBeVisible();
+  await expect(page.getByLabel('Lowest')).toBeVisible();
 }
 
 async function typeInTour(page: Page, [lower, peak, upper]: readonly string[]) {
-  await page.getByLabel('Lower Bound').fill(lower);
-  await page.getByLabel('Peak').fill(peak);
-  await page.getByLabel('Upper Bound').fill(upper);
+  await page.getByLabel('Lowest').fill(lower);
+  await page.getByLabel('Best guess').fill(peak);
+  await page.getByLabel('Highest').fill(upper);
 }
 
 for (const width of [1280, 390, 320]) {
@@ -98,9 +98,9 @@ for (const width of [1280, 390, 320]) {
         ['-1000', '-1000', '-1000'],
         ['1234.75', '1234.75', '1234.75'],
       ]) {
-        await estimate(page, 'Lower').fill(values[0]);
-        await estimate(page, 'Peak').fill(values[1]);
-        await estimate(page, 'Upper').fill(values[2]);
+        await estimate(page, 'Lowest').fill(values[0]);
+        await estimate(page, 'Best guess').fill(values[1]);
+        await estimate(page, 'Highest').fill(values[2]);
         await expectReadable(drawing);
       }
     });
@@ -140,7 +140,7 @@ test.describe('The estimate, 320px', () => {
     await expect(page.getByText('Krok 3 z 6', { exact: true })).toBeVisible();
     await page.getByRole('button', { name: 'Další' }).click();
 
-    await page.getByLabel('Dolní mez').fill('80');
+    await page.getByLabel('Nejnižší').fill('80');
 
     await expectReadable(page.getByLabel('Náhled trojúhelníku'));
   });
@@ -165,7 +165,7 @@ for (const width of [1280, 640, 320]) {
 
     test('show whole numbers, also beside the icon of an error', async ({ page }) => {
       await openTour(page);
-      const fields = ['Lower Bound', 'Peak', 'Upper Bound'].map((name) => page.getByRole('textbox', { name }));
+      const fields = ['Lowest', 'Best guess', 'Highest'].map((name) => page.getByRole('textbox', { name }));
       const expectWhole = async () => {
         for (const field of fields) {
           expect(await field.evaluate((input) => input.scrollWidth - input.clientWidth)).toBeLessThanOrEqual(0);

@@ -104,9 +104,9 @@ function OpinionDots({ opinions, label, toX, y, width }: OpinionDotsProps) {
       {opinions.map((opinion, index) => {
         const name = fullName(opinion.user_first_name, opinion.user_last_name);
         const values = [
-          `${t("fuzzy.lower")}: ${opinion.lower_bound.toFixed(2)}`,
-          `${t("fuzzy.peak")}: ${opinion.peak.toFixed(2)}`,
-          `${t("fuzzy.upper")}: ${opinion.upper_bound.toFixed(2)}`,
+          `${t("estimate.lower")}: ${opinion.lower_bound.toFixed(2)}`,
+          `${t("estimate.peak")}: ${opinion.peak.toFixed(2)}`,
+          `${t("estimate.upper")}: ${opinion.upper_bound.toFixed(2)}`,
         ];
         const centroid = `${t("centroidChart.centroidValue")}: ${opinion.centroid.toFixed(2)}`;
         const left = toX(opinion.centroid) - TARGET / 2;

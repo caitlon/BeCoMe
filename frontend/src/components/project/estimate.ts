@@ -1,6 +1,7 @@
-export const ESTIMATE_FIELDS = ["lower", "peak", "upper"] as const;
+/** The three values of an estimate, in the order their fields are asked in. */
+export const ESTIMATE_FIELDS = ["lower", "upper", "peak"] as const;
 export type EstimateField = (typeof ESTIMATE_FIELDS)[number];
-export type EstimateFault = "abovePeak" | "belowPeak" | "offScale";
+export type EstimateFault = "abovePeak" | "belowPeak" | "belowLower" | "offScale";
 
 /**
  * What is wrong with the three numbers of an estimate, the first fault of each field. A field with
@@ -23,5 +24,7 @@ export function judgeEstimate(
     if (lower > peak) faults.lower = "abovePeak";
     if (peak > upper) faults.upper = "belowPeak";
   }
+  // Left for a peak that is empty or off the scale: beside any other, a comparison above speaks.
+  if (!faults.lower && !faults.upper && lower > upper) faults.upper = "belowLower";
   return faults;
 }

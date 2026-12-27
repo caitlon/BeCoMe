@@ -288,7 +288,7 @@ describe('Onboarding - Keyboard Navigation', () => {
     render(<Onboarding />, { initialEntries: ['/onboarding'] });
     await user.click(screen.getByRole('button', { name: /go to step 4/i }));
 
-    await user.click(screen.getByLabelText('Lower Bound'));
+    await user.click(screen.getByLabelText('Lowest'));
     await user.keyboard('{Escape}');
 
     expect(mockNavigate).not.toHaveBeenCalled();

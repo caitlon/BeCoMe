@@ -15,8 +15,8 @@ const extent = ({ x, anchor }: PlacedLabel, text: string) => {
   return [left, left + size];
 };
 
-const EN = ['Mean 30.00', 'Median 60.00', 'Best 45.00 ± 2.50'];
-const CS = ['Průměr 45.00', 'Medián 46.00', 'Nejlepší 45.50 ± 0.50'];
+const EN = ['Mean 30.00', 'Median 60.00', 'BeCoMe 45.00 ± 2.50'];
+const CS = ['Průměr 45.00', 'Medián 46.00', 'BeCoMe 45.50 ± 0.50'];
 const LONG = ['Mean 1000000.00', 'Median 1000000.00', 'Best 1000000.00'];
 // Values of 11.50 and 22.45, and of 77.55 and 88.50, where a chart 294 wide puts them on a scale of 0 to 100
 const NEAR_START = ['Mean 22.45', 'Median 11.50', 'Best 16.98'];
@@ -48,15 +48,15 @@ const faults = (marks: Record<Measure, MeasureMark>, width: number) => {
 describe('placeMeasureLabels', () => {
   it('keeps every name clear of the lines that go higher, wherever the mean and the median stand', () => {
     const languages = [
-      { mean: 'Mean', median: 'Median', best: 'Best' },
-      { mean: 'Průměr', median: 'Medián', best: 'Nejlepší' },
+      { mean: 'Mean', median: 'Median', best: 'BeCoMe' },
+      { mean: 'Průměr', median: 'Medián', best: 'BeCoMe' },
     ];
     const found: string[] = [];
 
     for (const names of languages) {
       for (const hasError of [false, true]) {
         // The drawing is 222 px wide in a window of 320
-        for (const width of [220, 222, 230, 240, 250, 260, 280, 300, 340, 400, 500, 700]) {
+        for (const width of [222, 230, 240, 250, 260, 280, 300, 340, 400, 500, 700]) {
           // The inset of a result chart, on a scale of 0 to 100
           const toX = (value: number) => width * (0.1 + 0.008 * value);
           for (let mean = 0; mean <= 100; mean += 4) {

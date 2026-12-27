@@ -40,7 +40,7 @@ describe('CentroidBarChart', () => {
 
     expect(screen.getByTestId('mean-label')).toHaveTextContent('Mean 50.67');
     expect(screen.getByTestId('median-label')).toHaveTextContent('Median 52.67');
-    expect(screen.getByTestId('best-label')).toHaveTextContent('Best 51.67');
+    expect(screen.getByTestId('best-label')).toHaveTextContent('BeCoMe 51.67');
     // The axis of these opinions runs from 20 to 80 over the 360 px between its ends
     const place = (value: number) => 20 + ((value - 20) / 60) * 360;
     for (const [measure, value] of [['mean', 50.67], ['median', 52.67], ['best', 51.67]] as const) {
@@ -54,9 +54,9 @@ describe('CentroidBarChart', () => {
 
     expect(screen.getByRole('list', { name: 'Experts' })).toBeInTheDocument();
     expect(dots().map((dot) => dot.textContent)).toEqual([
-      'Bob Smith, Centroid: 30.00, Lower: 10.00, Peak: 30.00, Upper: 50.00',
-      'Clara, Expert, Centroid: 45.00, Lower: 25.00, Peak: 45.00, Upper: 65.00',
-      'Anna Lee, Expert, Centroid: 60.00, Lower: 40.00, Peak: 60.00, Upper: 80.00',
+      'Bob Smith, Centroid: 30.00, Lowest: 10.00, Best guess: 30.00, Highest: 50.00',
+      'Clara, Expert, Centroid: 45.00, Lowest: 25.00, Best guess: 45.00, Highest: 65.00',
+      'Anna Lee, Expert, Centroid: 60.00, Lowest: 40.00, Best guess: 60.00, Highest: 80.00',
     ]);
     expect(dots()[1]).toHaveAccessibleName(/^Clara, Expert, Centroid: 45.00/);
   });
@@ -107,8 +107,8 @@ describe('CentroidBarChart - keyboard', () => {
     await user.tab();
     const details = screen.getByTestId('opinion-details');
     expect(details).toHaveTextContent('Bob Smith');
-    expect(details).toHaveTextContent('Lower: 10.00 | Peak: 30.00 | Upper: 50.00');
-    expect(screen.getByText('Upper: 50.00')).toHaveClass('whitespace-nowrap');
+    expect(details).toHaveTextContent('Lowest: 10.00 | Best guess: 30.00 | Highest: 50.00');
+    expect(screen.getByText('Highest: 50.00')).toHaveClass('whitespace-nowrap');
     expect(details).toHaveTextContent('Centroid: 30.00');
     expect(details).toHaveAttribute('aria-hidden', 'true');
 

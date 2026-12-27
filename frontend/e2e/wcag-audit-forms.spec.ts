@@ -110,8 +110,8 @@ for (const theme of ['light', 'dark'] as const) {
     await openSignedIn(page, '/onboarding');
     await page.getByRole('button', { name: 'Go to step 4' }).click();
     // A text that is no number and a bound out of order: both kinds of message.
-    await page.getByRole('textbox', { name: 'Lower Bound' }).fill('abc');
-    await page.getByRole('textbox', { name: 'Upper Bound' }).fill('10');
+    await page.getByRole('textbox', { name: 'Lowest' }).fill('abc');
+    await page.getByRole('textbox', { name: 'Highest' }).fill('10');
     await page.keyboard.press('Tab');
     const alerts = page.getByRole('alert');
     await expect(alerts).toHaveCount(2);

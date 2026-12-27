@@ -211,9 +211,9 @@ export async function submitOpinion(
   [lower, peak, upper]: readonly [string, string, string],
 ) {
   await page.getByLabel('Position').first().fill(position);
-  await page.getByLabel('Lower (pessimistic)').first().fill(lower);
-  await page.getByLabel('Peak (most preferred)').first().fill(peak);
-  await page.getByLabel('Upper (optimistic)').first().fill(upper);
+  await page.getByRole('textbox', { name: 'Lowest' }).first().fill(lower);
+  await page.getByRole('textbox', { name: 'Best guess' }).first().fill(peak);
+  await page.getByRole('textbox', { name: 'Highest' }).first().fill(upper);
   await page.getByRole('button', { name: 'Save Opinion' }).click();
 }
 

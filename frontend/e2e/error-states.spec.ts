@@ -12,7 +12,7 @@ test.describe('Error States', () => {
     await submitOpinion(page, 'Tester', ['80', '50', '90']);
 
     // The error stands at the bound that breaks the order.
-    await expect(page.getByText('Lower must not be above the peak')).toBeVisible({ timeout: 10000 });
+    await expect(page.getByText('The lowest value must not be above the best guess')).toBeVisible({ timeout: 10000 });
   });
 
   test('shows error for empty project name', async ({ page }) => {

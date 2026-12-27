@@ -48,12 +48,14 @@ const asDrawn = (value: number) => Math.round(value * 100) / 100;
 
 export function StepEnterOpinion() {
   const { t } = useTranslation("onboarding");
+  const { t: tCommon } = useTranslation();
   const [texts, setTexts] = useState({ lower: "30", peak: "50", upper: "70" });
   // The faults on the page. One is told only when a field is left, never at a keystroke: "100" is
   // not wrong at its first digit.
   const [told, setTold] = useState<Faults>({});
   const id = useId();
   const ruleId = `${id}-rule`;
+  const questionId = `${id}-question`;
 
   const read = useNumberReader();
   const judge = (typed: typeof texts) => {
@@ -136,16 +138,19 @@ export function StepEnterOpinion() {
       >
         <Card>
           <CardContent className="pt-6 space-y-6">
-            <fieldset>
+            <fieldset aria-describedby={questionId}>
             <legend className="text-sm font-medium mb-2">{t("steps.enterOpinion.tryIt")}</legend>
+            <p id={questionId} className="text-xs text-muted-foreground mb-2">
+              {tCommon("estimate.question")}
+            </p>
 
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-2">
               {ESTIMATE_FIELDS.map((name) => {
                 const fault = told[name];
                 return (
                   <div key={name}>
                     <Label htmlFor={`${name}-input`} className="text-xs">
-                      {t(`steps.enterOpinion.fields.${name}`)}
+                      {tCommon(`estimate.${name}`)}
                     </Label>
                     <div className="relative mt-1">
                       <NumberField
@@ -160,9 +165,6 @@ export function StepEnterOpinion() {
                       />
                       {fault && <FieldIcon className="right-2" />}
                     </div>
-                    <p className="text-xs text-muted-foreground mt-1">
-                      {t(`steps.enterOpinion.fields.${name}Hint`)}
-                    </p>
                   </div>
                 );
               })}

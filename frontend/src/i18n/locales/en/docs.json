@@ -26,20 +26,20 @@
     "intro": "Experts answer the raised question by assessing a quantitative parameter. The form takes one input format, a fuzzy triangular number, and it covers three kinds of answer:",
     "crisp": {
       "title": "Crisp Number",
-      "description": "A single precise value when the expert is confident about their estimate. In the interface, enter the same value in all three fields (Lower = Peak = Upper).",
+      "description": "A single precise value when the expert is confident about their estimate. In the interface, enter the same value in all three fields (Lowest = Best guess = Highest).",
       "example": "Example: If you're certain the budget should be exactly 50 billion CZK, enter (50, 50, 50)."
     },
     "fuzzy": {
       "title": "Fuzzy Triangular Number",
       "description": "A triangular membership function with three values representing uncertainty. This is the general form of an answer.",
-      "lowerLabel": "Lower:",
-      "lower": "Lower bound (pessimistic estimate) - the minimum realistic value",
-      "peakLabel": "Peak:",
-      "peak": "Peak (preferred value) - the value you prefer most",
-      "upperLabel": "Upper:",
-      "upper": "Upper bound (optimistic estimate) - the maximum realistic value",
-      "example": "Example: If you think the budget should be around 60 billion, but could realistically be between 40 and 80, enter (40, 60, 80).",
-      "rule": "Values must satisfy: Lower ≤ Peak ≤ Upper"
+      "lowerLabel": "Lowest:",
+      "lower": "the lowest value that you still find plausible",
+      "peakLabel": "Best guess:",
+      "peak": "the value where the triangle has its peak",
+      "upperLabel": "Highest:",
+      "upper": "the highest value that you still find plausible",
+      "example": "Example: If your best guess for the budget is 60 billion, but anything between 40 and 80 still seems plausible to you, enter 40 as the lowest value, 80 as the highest and 60 as your best guess.",
+      "rule": "Values must satisfy: Lowest ≤ Best guess ≤ Highest"
     },
     "likert": {
       "title": "Likert Scale",
@@ -51,7 +51,7 @@
         "ratherAgree": "Rather agree = 75",
         "stronglyAgree": "Strongly agree = 100"
       },
-      "example": "Example: If you \"Rather agree\", you might enter (60, 75, 90) to express your position with some uncertainty.",
+      "example": "Example: If you \"Rather agree\", you might enter 60 as the lowest value, 90 as the highest and 75 as your best guess, to express your position with some uncertainty.",
       "verdict": "A project on the 0 to 100 scale with no unit reads its result this way: the result screen shows the agreement position in words and a recommendation."
     }
   },
@@ -86,7 +86,7 @@
       "opinions": "Thin gray triangles: individual expert opinions",
       "mean": "Dashed line: arithmetic mean",
       "median": "Dotted line: median",
-      "best": "Thick solid line: best compromise"
+      "best": "Thick solid line: best compromise (BeCoMe)"
     },
     "tip": "Toggle \"Show individual opinions\" to see how each expert's opinion compares to the aggregated result."
   },
@@ -94,7 +94,7 @@
     "title": "Glossary",
     "fuzzyNumber": {
       "term": "Fuzzy Triangular Number",
-      "definition": "A number represented by three values (lower, peak, upper) forming a triangle. Expresses uncertainty in expert estimates."
+      "definition": "A number represented by three values (lower, peak, upper) forming a triangle. In an expert's opinion they are the lowest value, the best guess and the highest value. Expresses uncertainty in expert estimates."
     },
     "centroid": {
       "term": "Centroid",

@@ -37,7 +37,7 @@ test.describe('Project Detail: Edge Cases', () => {
     await expect(updateBtn).toBeDisabled();
 
     // Now change a value to enable the button (fetchData already done, won't overwrite)
-    const peakField = page.getByLabel('Peak (most preferred)').first();
+    const peakField = page.getByRole('textbox', { name: 'Best guess' }).first();
     await peakField.fill('50');
     await peakField.blur();
 

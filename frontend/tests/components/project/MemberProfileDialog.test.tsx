@@ -131,9 +131,9 @@ describe('MemberProfileDialog - Opinion Content', () => {
       within(row).getByRole('cell').textContent,
     ]);
     expect(rows).toEqual([
-      ['Lower', '10.00'],
-      ['Peak', '20.00'],
-      ['Upper', '36.00'],
+      ['Lowest', '10.00'],
+      ['Best guess', '20.00'],
+      ['Highest', '36.00'],
       ['Centroid', '22.00'],
     ]);
   });

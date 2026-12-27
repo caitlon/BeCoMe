@@ -225,14 +225,14 @@ test.describe('the keys and the headings of the tour', () => {
 test.describe('a wrong estimate in the tour', () => {
   test.use({ viewport: { width: 1280, height: 720 }, contextOptions: { reducedMotion: 'reduce' } });
 
-  const RULE = 'Values must satisfy: 0 ≤ Lower ≤ Peak ≤ Upper ≤ 100';
+  const RULE = 'Values must satisfy: 0 ≤ Lowest ≤ Best guess ≤ Highest ≤ 100';
   const NOT_A_NUMBER = 'This is not a number. Enter one such as 12.5.';
   const THOUSANDS = 'A comma can stand for thousands or for decimals. Write 1234 or 1.234.';
 
   const fields = (page: Page) => ({
-    lower: page.getByRole('textbox', { name: 'Lower Bound' }),
-    peak: page.getByRole('textbox', { name: 'Peak' }),
-    upper: page.getByRole('textbox', { name: 'Upper Bound' }),
+    lower: page.getByRole('textbox', { name: 'Lowest' }),
+    peak: page.getByRole('textbox', { name: 'Best guess' }),
+    upper: page.getByRole('textbox', { name: 'Highest' }),
   });
 
   async function openStep(page: Page) {

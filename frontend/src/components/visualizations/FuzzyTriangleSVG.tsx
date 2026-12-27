@@ -68,9 +68,9 @@ export function FuzzyTriangleSVG() {
         strokeWidth="1"
       />
       
-      <text x="40" y="180" className="fill-muted-foreground text-xs">{t("fuzzy.lower")}</text>
-      <text x="180" y="180" className="fill-muted-foreground text-xs">{t("fuzzy.peak")}</text>
-      <text x="320" y="180" className="fill-muted-foreground text-xs">{t("fuzzy.upper")}</text>
+      <text x="40" y="180" className="fill-muted-foreground text-xs">{t("estimate.lower")}</text>
+      <text x="180" y="180" className="fill-muted-foreground text-xs">{t("estimate.peak")}</text>
+      <text x="320" y="180" className="fill-muted-foreground text-xs">{t("estimate.upper")}</text>
       <text x="20" y="30" className="fill-muted-foreground text-xs">{t("fuzzy.membershipFunction")}</text>
       
       {triangleForms.map((form, index) => (
