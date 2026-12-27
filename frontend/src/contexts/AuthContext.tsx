@@ -15,7 +15,7 @@ import { api } from '@/lib/api';
 import { logger } from '@/lib/logger';
 import { finishBeforeReload } from '@/lib/reload-hold';
 import { openAuthBroadcast, type AuthBroadcast } from '@/lib/auth-broadcast';
-import { isUnauthorized, ForbiddenError } from '@/lib/errors';
+import { isOfflineFailure, isUnauthorized, ForbiddenError } from '@/lib/errors';
 import { useToast } from '@/hooks/use-toast';
 
 type AuthStatus = 'loading' | 'authenticated' | 'unauthenticated' | 'serviceUnavailable';
@@ -28,6 +28,8 @@ interface AuthContextType {
   readonly isServiceUnavailable: boolean;
   /** How many session checks have not reached the service, so that the next failure can be told from the last. */
   readonly failedChecks: number;
+  /** Whether the browser was offline at the last of them. */
+  readonly failedOffline: boolean;
   readonly login: (
     email: string,
     password: string,
@@ -113,6 +115,7 @@ export function AuthProvider({ children }: { readonly children: React.ReactNode 
   const [user, setUser] = useState<User | null>(null);
   const [status, setStatus] = useState<AuthStatus>('loading');
   const [failedChecks, setFailedChecks] = useState(0);
+  const [failedOffline, setFailedOffline] = useState(false);
   // The channel to the other tabs, open while this provider is mounted, and the user this tab
   // holds, which a probe refused with 401/403 reads to tell a real sign-out from an anonymous
   // visitor's first probe. The ref changes in the same call as the state, so a reader that
@@ -234,9 +237,11 @@ export function AuthProvider({ children }: { readonly children: React.ReactNode 
       } else {
         // Network/server trouble, not "not logged in": keep the distinction so the
         // UI can offer a retry instead of bouncing an authenticated user to /login.
+        const offline = isOfflineFailure(err);
         startTransition(() => {
           setStatus('serviceUnavailable');
           setFailedChecks((count) => count + 1);
+          setFailedOffline(offline);
         });
         logger.debug('Session probe unavailable', {
           error: err instanceof Error ? err.message : String(err),
@@ -390,11 +395,12 @@ export function AuthProvider({ children }: { readonly children: React.ReactNode 
     isAuthenticated: status === 'authenticated',
     isServiceUnavailable: status === 'serviceUnavailable',
     failedChecks,
+    failedOffline,
     login,
     logout,
     refreshUser,
     setCurrentUser,
-  }), [user, status, failedChecks, login, logout, refreshUser, setCurrentUser]);
+  }), [user, status, failedChecks, failedOffline, login, logout, refreshUser, setCurrentUser]);
 
   return (
     <AuthContext.Provider value={value}>

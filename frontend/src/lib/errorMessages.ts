@@ -1,6 +1,6 @@
 import {
   HttpError,
-  NetworkError,
+  isOfflineFailure,
   isServiceUnavailable,
   isRateLimited,
   isTurnstileRefusal,
@@ -77,7 +77,7 @@ export function describeError(
   t: Translate,
   fallback: string
 ): string {
-  if (error instanceof NetworkError && error.offline) {
+  if (isOfflineFailure(error)) {
     return t('errors.offline');
   }
   if (isServiceUnavailable(error)) {

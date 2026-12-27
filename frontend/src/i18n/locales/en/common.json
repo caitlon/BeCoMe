@@ -148,6 +148,7 @@
   "errors": {
     "serviceUnavailable": "The service is temporarily unavailable. Please try again in a moment.",
     "offline": "You seem to be offline. Check your connection and try again.",
+    "stillOffline": "There is still no connection. Check it and try again.",
     "serviceStillUnavailable": "The service is still unavailable. Please try again in a moment.",
     "languageNotLoaded": "The page could not be switched to this language. Reload it to try again.",
     "sessionExpired": "Your session has expired. Please sign in again.",

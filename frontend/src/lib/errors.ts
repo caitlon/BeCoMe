@@ -50,6 +50,9 @@ export class NetworkError extends Error {
   }
 }
 
+/** The request failed while the browser said that it was offline. */
+export const isOfflineFailure = (error: unknown): boolean => error instanceof NetworkError && error.offline;
+
 /**
  * A streamed response ended before it said it was finished: the body closed with
  * no terminal event, so whatever was received is a truncated answer.
