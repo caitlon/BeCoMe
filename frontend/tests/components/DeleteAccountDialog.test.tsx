@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, onTestFinished } from 'vitest';
-import { act, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { render } from '@tests/utils';
 import i18n from '@/i18n';
@@ -53,6 +53,17 @@ function renderDialog(onConfirmed = vi.fn().mockResolvedValue(undefined)) {
   return { onConfirmed };
 }
 
+const OPINIONS_LINE =
+  'Your opinions are removed from every project that remains, including those you hand over, and the results there are calculated again without them.';
+const NO_ANSWER = 'Choose what happens';
+const DELETE_IT = 'Delete this project';
+
+/** Picks what happens to one project in its list. */
+async function answer(user: ReturnType<typeof userEvent.setup>, project: string, option: string) {
+  await user.click(await screen.findByRole('combobox', { name: project }));
+  await user.click(await screen.findByRole('option', { name: option }));
+}
+
 /** Types the password once the dialog has loaded, then returns the confirm button. */
 async function fillPassword(user: ReturnType<typeof userEvent.setup>, password = PASSWORD) {
   await user.type(await screen.findByLabelText('Current Password'), password);
@@ -74,7 +85,7 @@ describe('DeleteAccountDialog', () => {
     expect(screen.getByRole('button', { name: 'Cancel' })).toHaveFocus();
     // Already while the projects load: a screen reader reads it once, at the opening.
     expect(question).toHaveAccessibleDescription(
-      'Are you sure you want to delete your account? This action cannot be undone'
+      `Are you sure you want to delete your account? ${OPINIONS_LINE} This action cannot be undone`
     );
     expect(await screen.findByLabelText('Current Password')).toBeInTheDocument();
   });
@@ -111,23 +122,68 @@ describe('DeleteAccountDialog', () => {
     });
   });
 
-  it('lists an owned project and deletes it by default', async () => {
+  it('says what happens to the opinions of a person with projects too', async () => {
     mockApi.getProjects.mockResolvedValue([ownedProject()]);
-    mockApi.getMembers.mockResolvedValue([member()]);
+    renderDialog();
+
+    await screen.findByText('Owned Project');
+
+    expect(screen.getByText(OPINIONS_LINE)).toBeInTheDocument();
+  });
+
+  it.each([
+    ['another member', [member()]],
+    ['nobody to hand it to', []],
+  ])('sends nothing while the only project, with %s, has no answer', async (_name, members) => {
+    mockApi.getProjects.mockResolvedValue([ownedProject()]);
+    mockApi.getMembers.mockResolvedValue(members);
     const user = userEvent.setup();
     renderDialog();
 
-    expect(await screen.findByText('Owned Project')).toBeInTheDocument();
-
     const confirm = await fillPassword(user);
-    await waitFor(() => expect(confirm).toBeEnabled());
+    const list = screen.getByRole('combobox', { name: 'Owned Project' });
+    expect(list).toHaveTextContent(NO_ANSWER);
+    expect(list).toBeRequired();
+    expect(confirm).toBeDisabled();
+    await user.click(confirm);
+    await user.type(screen.getByLabelText('Current Password'), '{Enter}');
+    // Past the disabled button: the form itself holds the request back.
+    fireEvent.submit(confirm.closest('form')!);
+    expect(mockApi.deleteAccount).not.toHaveBeenCalled();
+
+    await answer(user, 'Owned Project', DELETE_IT);
+    expect(confirm).toBeEnabled();
     await user.click(confirm);
 
-    await waitFor(() => {
-      expect(mockApi.deleteAccount).toHaveBeenCalledWith(PASSWORD, [
-        { project_id: 'proj-1', action: 'delete' },
-      ]);
-    });
+    expect(mockApi.deleteAccount).toHaveBeenCalledExactlyOnceWith(PASSWORD, [
+      { project_id: 'proj-1', action: 'delete' },
+    ]);
+  });
+
+  it('waits for the answer of the second project and sends both on Enter', async () => {
+    mockApi.getProjects.mockResolvedValue([
+      ownedProject({ id: 'proj-1', name: 'Flood protection' }),
+      ownedProject({ id: 'proj-2', name: 'Bus network' }),
+    ]);
+    mockApi.getMembers.mockResolvedValue([member()]);
+    const user = userEvent.setup();
+    renderDialog();
+    const confirm = await fillPassword(user);
+
+    await answer(user, 'Bus network', 'Transfer to Jane Roe');
+    expect(screen.getByRole('combobox', { name: 'Flood protection' })).toHaveTextContent(NO_ANSWER);
+    expect(confirm).toBeDisabled();
+    await user.type(screen.getByLabelText('Current Password'), '{Enter}');
+    fireEvent.submit(confirm.closest('form')!);
+    expect(mockApi.deleteAccount).not.toHaveBeenCalled();
+
+    await answer(user, 'Flood protection', DELETE_IT);
+    await user.type(screen.getByLabelText('Current Password'), '{Enter}');
+
+    expect(mockApi.deleteAccount).toHaveBeenCalledExactlyOnceWith(PASSWORD, [
+      { project_id: 'proj-1', action: 'delete' },
+      { project_id: 'proj-2', action: 'transfer', new_admin_id: 'member-1' },
+    ]);
   });
 
   it('shows an inline error and keeps the user when deletion fails', async () => {
@@ -192,7 +248,7 @@ describe('DeleteAccountDialog', () => {
     expect(screen.getByRole('combobox', { name: 'Bus network' })).toBeInTheDocument();
   });
 
-  it('asks for the members of the regular project only and deletes the example project', async () => {
+  it('asks for the members of the regular project only', async () => {
     mockApi.getProjects.mockResolvedValue([
       ownedProject({ id: 'example-1', name: 'Example Project', is_example: true }),
       ownedProject({ id: 'proj-2', name: 'Regular Project' }),
@@ -205,6 +261,8 @@ describe('DeleteAccountDialog', () => {
     expect(mockApi.getMembers).toHaveBeenCalledTimes(1);
     expect(mockApi.getMembers).toHaveBeenCalledWith('proj-2');
 
+    await answer(user, 'Example Project', DELETE_IT);
+    await answer(user, 'Regular Project', DELETE_IT);
     const confirm = await fillPassword(user);
     await waitFor(() => expect(confirm).toBeEnabled());
     await user.click(confirm);
@@ -292,6 +350,7 @@ describe('DeleteAccountDialog', () => {
     const user = userEvent.setup();
     renderDialog();
 
+    await answer(user, 'Owned Project', DELETE_IT);
     const confirm = await fillPassword(user, 'Secret Pass 1!');
     await user.click(confirm);
 
@@ -419,6 +478,7 @@ describe('DeleteAccountDialog', () => {
         onConfirmed={vi.fn()}
       />
     );
+    await answer(user, 'Owned Project', DELETE_IT);
     await user.click(await fillPassword(user));
     expect(mockApi.deleteAccount).toHaveBeenCalledTimes(1);
     expect(screen.getByRole('combobox')).toBeDisabled();
@@ -462,7 +522,7 @@ describe('DeleteAccountDialog', () => {
     expect(mockApi.deleteAccount).toHaveBeenLastCalledWith(PASSWORD, []);
   });
 
-  it('starts every opening from the default choices, not from a stale transfer', async () => {
+  it('starts every opening with no answer, not with a stale transfer', async () => {
     mockApi.getProjects.mockResolvedValue([ownedProject()]);
     mockApi.getMembers.mockResolvedValue([member()]);
     mockApi.deleteAccount.mockRejectedValueOnce(
@@ -490,10 +550,13 @@ describe('DeleteAccountDialog', () => {
     rerender(<DeleteAccountDialog open={false} {...props} />);
     rerender(<DeleteAccountDialog open {...props} />);
 
-    // THEN the choice is back to the default and the next submit deletes the project
+    // THEN the project has no answer again and nothing can be sent before it gets one
     await waitFor(() => expect(mockApi.getProjects).toHaveBeenCalledTimes(2));
-    expect(await screen.findByRole('combobox')).toHaveTextContent('Delete this project');
-    await user.click(await fillPassword(user));
+    expect(await screen.findByRole('combobox')).toHaveTextContent(NO_ANSWER);
+    const confirm = await fillPassword(user);
+    expect(confirm).toBeDisabled();
+    await answer(user, 'Owned Project', DELETE_IT);
+    await user.click(confirm);
 
     await waitFor(() => {
       expect(mockApi.deleteAccount).toHaveBeenLastCalledWith(PASSWORD, [
@@ -606,6 +669,7 @@ describe('DeleteAccountDialog', () => {
 
     expect(await screen.findByText('Late Project')).toBeInTheDocument();
     expect(mockApi.getProjects).toHaveBeenLastCalledWith({ limit: 100, cursor: 'cursor-99' });
+    await answer(user, 'Late Project', DELETE_IT);
     await user.click(await fillPassword(user));
 
     await waitFor(() => {

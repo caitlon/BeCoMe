@@ -39,6 +39,8 @@
   },
   "deleteAccount": {
     "ownedIntro": "You are still the organizer of the projects below. Choose what happens to each one before your account is deleted.",
+    "opinionsRemoved": "Your opinions are removed from every project that remains, including those you hand over, and the results there are calculated again without them.",
+    "choose": "Choose what happens",
     "deleteProject": "Delete this project",
     "transferTo": "Transfer to {{name}}",
     "password": "Current Password",
