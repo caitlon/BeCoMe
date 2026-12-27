@@ -439,8 +439,9 @@ It runs three steps: `vite build` (the client), `vite build --ssr src/entry-serv
   check through `notFoundMeta()`, but it is not in `publicRoutes`, which would list it for indexing.
 - `scripts/prerender.mjs` takes the built `dist/index.html` as the template and renders the routes one
   after another, because `render` shares an i18n instance and a query client between calls. Each page
-  gets its HTML inside `#root` and its own `<title>`, description, `og:` and `twitter:` text, a
-  canonical link and `og:url` on `https://www.becomify.app`. Its root is
+  gets its HTML inside `#root` and its own `<title>`, description, `og:` and `twitter:` text (the
+  preview picture's `og:image:alt` among them), a canonical link and `og:url` on
+  `https://www.becomify.app`. Its root is
   `<div id="root" data-route="/about">`, the route the HTML was rendered for. It writes
   `dist/index.html` for `/` and `dist/<path>/index.html` for the rest, and the same pages in Czech as
   `index.cs.html` beside them, with the same canonical link. A page says its language on `<html>`, in
@@ -508,9 +509,10 @@ It runs three steps: `vite build` (the client), `vite build --ssr src/entry-serv
   checks it.
 
 `scripts/ci/check-prerender.sh` checks a build: every public route has its file in both languages
-with a non-empty root that names its route, its language, title, description, skip link and
-canonical link, `spa.html` has the noindex tag and an empty root, `404.html` has its title, the
-noindex tag, no canonical link and no `data-route`, every answer of the FAQ is in `/faq` in both languages,
+with a non-empty root that names its route, its language, title, description, skip link, preview
+picture text (`og:image:alt`, which in Czech must differ from the English one) and canonical link,
+`spa.html` has the noindex tag and an empty root, `404.html` has its title, the English preview text,
+the noindex tag, no canonical link and no `data-route`, every answer of the FAQ is in `/faq` in both languages,
 in a box with `hidden="until-found"`, and every inline script of every built page has
 its hash in the Content-Security-Policy. With `--docker` it also builds the image, runs it and
 fetches `/`, `/about`, `/about/`, a case study and every app route of the nginx allowlist
