@@ -16,10 +16,9 @@ Three case studies from Czech public policy show the BeCoMe method in action. Th
 COVID-19 budget support needs in billions of CZK. With an even expert count, this case
 shows how the median averages the two middle values.
 
-**Floods case.** Land owners, hydrologists, and rescue coordinators
-disagreed sharply on flood prevention measures. The 13 experts produced highly polarized
-opinions. That makes this case useful for understanding how BeCoMe handles outliers when the
-expert count is odd.
+**Floods case.** 13 experts, from hydrologists to land owners, disagreed sharply on how much
+arable land to convert. It is the most polarized of the three: two camps with a gap between them.
+With an odd expert count, the median is the middle opinion.
 
 **Pendlers case.** An illustrative panel rated cross-border
 travel policies on a Likert scale (0, 25, 50, 75, 100). Unlike the other cases, this one uses
