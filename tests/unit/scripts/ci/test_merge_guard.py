@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+import yaml
 
 ROOT = Path(__file__).resolve().parents[4]
 WORKFLOW = ROOT / ".github" / "workflows" / "merge-guard.yml"
@@ -28,7 +29,6 @@ exit "$STUB_GH_EXIT"
 
 def _workflow() -> dict[Any, Any]:
     """Return the parsed workflow."""
-    yaml = pytest.importorskip("yaml", reason="the docs extra supplies PyYAML")
     parsed: dict[Any, Any] = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
     return parsed
 

@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+import yaml
 
 from tests.shared.scripts import load_script
 
@@ -478,7 +479,6 @@ def test_workflow_posts_what_the_script_builds_with_the_least_rights() -> None:
     """The posting job looks for the script's marker, only it may write, the script reads the
     downloaded report, gets the pull request's own values and ends within the job's time."""
     # GIVEN
-    yaml = pytest.importorskip("yaml", reason="the docs extra supplies PyYAML")
     workflow = (ROOT / ".github" / "workflows" / "semgrep.yml").read_text(encoding="utf-8")
     settings = yaml.safe_load(workflow)
     jobs = settings["jobs"].values()

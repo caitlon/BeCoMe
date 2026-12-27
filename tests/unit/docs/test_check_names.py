@@ -7,8 +7,7 @@ GitHub shows a job under its `name`, and a job of a called workflow under
 from pathlib import Path
 
 import pytest
-
-yaml = pytest.importorskip("yaml", reason="the docs extra supplies PyYAML")
+import yaml
 
 ROOT = Path(__file__).resolve().parents[3]
 GROUPS = ("Quality", "Tests", "Dependencies", "SAST", "DAST", "PR")

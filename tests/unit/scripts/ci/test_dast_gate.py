@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+import yaml
 
 from tests.shared.scripts import load_script
 
@@ -669,7 +670,6 @@ def test_two_sites_in_one_report_are_both_read(run):
 
 def _dast_job() -> dict[str, Any]:
     """Read the job of the DAST workflow."""
-    yaml = pytest.importorskip("yaml", reason="the docs extra supplies PyYAML")
     workflow = (ROOT / ".github" / "workflows" / "dast.yml").read_text(encoding="utf-8")
     return yaml.safe_load(workflow)["jobs"]["dast"]
 

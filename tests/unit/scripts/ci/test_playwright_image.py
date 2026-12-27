@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import Any, NamedTuple
 
 import pytest
+import yaml
 
 ROOT = Path(__file__).resolve().parents[4]
 SCRIPT = ROOT / "scripts" / "ci" / "playwright-image.sh"
@@ -214,7 +215,6 @@ def _default_worst_case_seconds() -> int:
 
 def _pull_step_limits(workflow: Path) -> list[tuple[str, int, int]]:
     """Return the name, the `timeout-minutes` and the job's limit of every step that pulls."""
-    yaml = pytest.importorskip("yaml", reason="the docs extra supplies PyYAML")
     jobs: dict[str, Any] = yaml.safe_load(workflow.read_text(encoding="utf-8"))["jobs"]
     pulls = re.compile(r"/pull-(?:base-)?images?\.sh|playwright-image\.sh pull|start-postgres\.sh")
     return [
