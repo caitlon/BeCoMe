@@ -104,7 +104,7 @@ describe('StepEnterOpinion', () => {
     await user.type(lowerInput, '80');
 
     // The sentence stands where the triangle was
-    expect(screen.getByText('Your triangle will appear here')).toBeInTheDocument();
+    expect(screen.getByText('Your triangle will appear here')).toHaveClass('text-destructive');
     expect(screen.getByLabelText(/triangle preview/i).querySelector('polygon')).toBeNull();
   });
 
@@ -138,17 +138,32 @@ describe('StepEnterOpinion', () => {
     expect(values).toEqual(['0', '0', '0']);
   });
 
-  it('falls back to 50 for an empty peak', async () => {
+  it.each([
+    ['Lowest', '30'],
+    ['Highest', '70'],
+    ['Best guess', '50'],
+  ] as const)('draws no triangle while "%s" is empty, and draws it again', async (name, typed) => {
     const user = userEvent.setup();
     render(<StepEnterOpinion />);
-
-    await user.clear(screen.getByLabelText(/best guess|nejlepší odhad/i));
-
     const svg = screen.getByLabelText(/triangle preview/i);
-    const values = [...svg.querySelectorAll('text[font-weight="bold"]')].map(
-      (el) => el.textContent
-    );
-    expect(values).toEqual(['30', '50', '70']);
+
+    await user.clear(field(name));
+
+    const sentence = screen.getByText('Your triangle will appear here');
+    expect(sentence).toHaveClass('text-muted-foreground');
+    expect(sentence).not.toHaveClass('text-destructive');
+    expect(svg.querySelector('polygon')).toBeNull();
+    expect(svg.querySelectorAll('text[font-weight="bold"]')).toHaveLength(0);
+    expect(svg.outerHTML).not.toContain('NaN');
+
+    await user.tab();
+    expect(marked()).toEqual(['false', 'false', 'false']);
+    expect(alerts()).toEqual([]);
+
+    await user.type(field(name), typed);
+
+    expect(screen.queryByText('Your triangle will appear here')).not.toBeInTheDocument();
+    expect(svg.querySelector('polygon')).toHaveAttribute('points', '101.2,92 150,24 198.79999999999998,92');
   });
 
   it('reads a decimal comma and leaves the field as typed', async () => {
@@ -368,17 +383,33 @@ describe('StepEnterOpinion', () => {
       expect(alerts()).toEqual([RULE]);
     });
 
-    it('marks both bounds where the highest is below the lowest and the best guess is emptied', async () => {
+    it('finds no fault in bounds in order beside an emptied best guess', async () => {
       const user = userEvent.setup();
       render(<StepEnterOpinion />);
 
-      await retype(user, 'Lowest', '60');
-      await retype(user, 'Highest', '40');
       await user.clear(field('Best guess'));
+      await retype(user, 'Lowest', '60');
+      await retype(user, 'Highest', '80');
       await user.tab();
 
-      expect(marked()).toEqual(['true', 'true', 'false']);
+      expect(marked()).toEqual(['false', 'false', 'false']);
+      expect(alerts()).toEqual([]);
+      expect(screen.getByText('Your triangle will appear here')).toHaveClass('text-muted-foreground');
+    });
+
+    it('marks the highest alone, below the lowest, beside an emptied best guess', async () => {
+      const user = userEvent.setup();
+      render(<StepEnterOpinion />);
+
+      await user.clear(field('Best guess'));
+      await retype(user, 'Lowest', '60');
+      await retype(user, 'Highest', '40');
+      expect(alerts()).toEqual([]);
+      await user.tab();
+
+      expect(marked()).toEqual(['false', 'true', 'false']);
       expect(alerts()).toEqual([RULE]);
+      expect(screen.getByText('Your triangle will appear here')).toHaveClass('text-destructive');
     });
 
     it('marks the highest, below the lowest, beside a best guess off the scale', async () => {
