@@ -3,6 +3,13 @@
 You get four numbers and a chart. Three of the numbers are candidate answers, and the fourth is
 half the distance between the mean and the median.
 
+## Contents
+
+- [The four figures](#the-four-figures)
+- [What the chart shows](#what-the-chart-shows)
+- [Reading an agreement result](#reading-an-agreement-result)
+- [Words used on this page](#words-used-on-this-page)
+
 ## The four figures
 
 **Best compromise (ΓΩMean)** is the answer. It is calculated as the midpoint of the other two:
