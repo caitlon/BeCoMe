@@ -55,11 +55,12 @@ port_free() {
 }
 
 # A free port other than $1, from below the ports macOS and Linux give to outgoing connections,
-# so that the connections of the suite itself cannot take it.
+# so that the connections of the suite itself cannot take it. Not from $RANDOM: in the bash 3.2 of
+# macOS, scripts that start at the same moment often draw the same number.
 pick_port() {
   local port
   for _ in $(seq 1 100); do
-    port=$((20000 + RANDOM % 10000))
+    port=$((20000 + $(od -An -N4 -tu4 /dev/urandom) % 10000))
     if [ "$port" != "$1" ] && port_free "$port"; then
       echo "$port"
       return

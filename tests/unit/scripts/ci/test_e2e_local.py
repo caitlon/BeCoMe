@@ -13,6 +13,7 @@ import signal
 import socket
 import subprocess
 import sys
+import time
 from collections.abc import Iterator
 from contextlib import suppress
 from pathlib import Path
@@ -82,6 +83,9 @@ class OverIPv6(HTTPServer):
 
 class OtherOverIPv6(Healthy):
     def do_GET(self):
+        if os.environ["STUB_IPV6_ANSWERS"] == "0":
+            time.sleep(30)
+            return
         self.send_response(200)
         self.end_headers()
         self.wfile.write(b'{{"status":"ok","version":"another"}}')
@@ -104,7 +108,7 @@ if tool == "uv" and "uvicorn" in args:
         # Alive for longer than one round of the wait, while the other one answers.
         time.sleep(3)
         sys.exit(1)
-    if os.environ.pop("STUB_OTHER_ON_IPV6", ""):
+    if "STUB_IPV6_ANSWERS" in os.environ:
         other = OverIPv6(("::1", int(port)), OtherOverIPv6)
         threading.Thread(target=other.serve_forever, daemon=True).start()
     HTTPServer(("127.0.0.1", int(port)), Healthy).serve_forever()
@@ -319,9 +323,22 @@ def _has_ipv6_loopback() -> bool:
 @pytest.mark.skipif(not _has_ipv6_loopback(), reason="no IPv6 loopback on this machine")
 def test_another_server_on_the_other_loopback_address_is_refused(stubs: Path) -> None:
     """GIVEN ours on 127.0.0.1 and another on ::1, THEN `localhost` is not taken for ours."""
-    process = _run(stubs, "playwright", STUB_OTHER_ON_IPV6="1", E2E_API_TRIES="4")
+    process = _run(stubs, "playwright", STUB_IPV6_ANSWERS="1", E2E_API_TRIES="4")
 
     assert process.returncode == 1, process.stdout + process.stderr
     assert "another server answers" in process.stdout
     assert "API server ready" not in process.stdout
     assert not _calls(stubs, "npx")
+
+
+@pytest.mark.skipif(not _has_ipv6_loopback(), reason="no IPv6 loopback on this machine")
+def test_another_server_that_never_answers_does_not_hold_the_script(stubs: Path) -> None:
+    """GIVEN another server that takes the connection in silence, THEN the script still gives up."""
+    started = time.monotonic()
+
+    process = _run(stubs, "playwright", STUB_IPV6_ANSWERS="0", E2E_API_TRIES="2")
+
+    assert process.returncode == 1, process.stdout + process.stderr
+    assert not _calls(stubs, "npx")
+    # The other server lets go of a request only after 30 s.
+    assert time.monotonic() - started < 25
