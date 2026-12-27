@@ -33,7 +33,7 @@ export function ServiceUnavailable({ failedChecks, offline, onRetry }: ServiceUn
 
   // A second failure does not look like the first.
   const [first, again] = offline
-    ? [tCommon("errors.offline"), tCommon("errors.stillOffline")]
+    ? [tCommon("errors.offline"), tCommon("errors.offlineAgain")]
     : [tCommon("errors.serviceUnavailable"), tCommon("errors.serviceStillUnavailable")];
 
   return (

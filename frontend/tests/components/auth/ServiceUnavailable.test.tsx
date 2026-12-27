@@ -23,7 +23,7 @@ vi.mock('@/lib/api', () => ({
 
 const UNAVAILABLE = 'The service is temporarily unavailable. Please try again in a moment.';
 const OFFLINE = 'You seem to be offline. Check your connection and try again.';
-const STILL_OFFLINE = 'There is still no connection. Check it and try again.';
+const OFFLINE_AGAIN = 'There is no connection. Check it and try again.';
 const STILL_UNAVAILABLE = 'The service is still unavailable. Please try again in a moment.';
 
 function Page({ title = 'The page' }: { readonly title?: string }) {
@@ -111,11 +111,11 @@ describe('ServiceUnavailable', () => {
 
     await user.keyboard('{Enter}');
 
-    const second = await screen.findByText(STILL_OFFLINE);
+    const second = await screen.findByText(OFFLINE_AGAIN);
     expect(first).not.toBeInTheDocument();
     vi.mocked(api.getCurrentUser).mockRejectedValueOnce(new NetworkError());
     await user.keyboard('{Enter}');
-    await waitFor(() => expect(screen.getByText(STILL_OFFLINE)).not.toBe(second));
+    await waitFor(() => expect(screen.getByText(OFFLINE_AGAIN)).not.toBe(second));
   });
 
   it('names the service for an answer that came, although the browser is offline by now', async () => {
