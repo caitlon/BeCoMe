@@ -7,6 +7,7 @@ API or browser starts: the stub of the API is a few lines of HTTP on loopback, a
 
 import json
 import os
+import re
 import shutil
 import signal
 import socket
@@ -24,7 +25,7 @@ SCRIPT = ROOT / "scripts" / "ci" / "e2e-local.sh"
 
 # One file under four names. Every call is written down with the settings it was given.
 STUB = f"""#!{sys.executable}
-import json, os, subprocess, sys
+import json, os, socket, subprocess, sys, threading, time
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
@@ -43,7 +44,7 @@ if tool == "curl":
     os.execv(os.environ["STUB_REAL_CURL"], ["curl", *args])
 
 keys = ("E2E_PORT", "E2E_API_PORT", "E2E_API_LOG", "FRONTEND_BASE_URL", "CORS_ORIGINS",
-        "API_PUBLIC_URL", "DATABASE_URL")
+        "API_PUBLIC_URL", "API_VERSION", "DATABASE_URL")
 with (state / "calls").open("a") as file:
     env = {{key: os.environ.get(key) for key in keys}}
     file.write(json.dumps({{"tool": tool, "args": args, "env": env}}) + "\\n")
@@ -68,19 +69,44 @@ class Healthy(BaseHTTPRequestHandler):
     def do_GET(self):
         self.send_response(200)
         self.end_headers()
+        body = {{"status": "ok", "version": os.environ.get("API_VERSION")}}
+        self.wfile.write(json.dumps(body, separators=(",", ":")).encode())
 
     def log_message(self, *args):
         pass
+
+
+class OverIPv6(HTTPServer):
+    address_family = socket.AF_INET6
+
+
+class OtherOverIPv6(Healthy):
+    def do_GET(self):
+        self.send_response(200)
+        self.end_headers()
+        self.wfile.write(b'{{"status":"ok","version":"another"}}')
 
 
 if tool == "uv" and "uvicorn" in args:
     port = args[args.index("--port") + 1]
     if os.environ.pop("STUB_API_DIES", ""):
         other = subprocess.Popen([sys.argv[0], "run", "uvicorn", "--port", port],
+                                 env={{**os.environ, "API_VERSION": "another"}},
                                  stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                                  start_new_session=True)
         (state / "other.pid").write_text(str(other.pid))
+        for _ in range(100):
+            try:
+                socket.create_connection(("127.0.0.1", int(port)), timeout=1).close()
+                break
+            except OSError:
+                time.sleep(0.1)
+        # Alive for longer than one round of the wait, while the other one answers.
+        time.sleep(3)
         sys.exit(1)
+    if os.environ.pop("STUB_OTHER_ON_IPV6", ""):
+        other = OverIPv6(("::1", int(port)), OtherOverIPv6)
+        threading.Thread(target=other.serve_forever, daemon=True).start()
     HTTPServer(("127.0.0.1", int(port)), Healthy).serve_forever()
 """
 
@@ -106,6 +132,9 @@ def _run(stubs: Path, *args: str, **settings: str) -> subprocess.CompletedProces
     env["STUB_DIR"] = str(stubs)
     env["STUB_REAL_CURL"] = str(shutil.which("curl"))
     env["E2E_API_LOG"] = str(stubs / "api.log")
+    # A script that waits in vain must give up and clean up before the timeout below kills it,
+    # which would leave the stub server running.
+    env["E2E_API_TRIES"] = "10"
     env.update(settings)
     for tool in ("docker", "uv", "npx", "curl"):
         assert shutil.which(tool, path=env["PATH"]) == str(stubs / tool), f"{tool} is not the stub"
@@ -175,6 +204,7 @@ def test_run_takes_free_ports_and_tells_the_api_and_the_runner(stubs: Path) -> N
     assert api["env"]["CORS_ORIGINS"] == f'["https://localhost:{app_port}"]'
     assert api["env"]["FRONTEND_BASE_URL"] == f"https://localhost:{app_port}"
     assert api["env"]["API_PUBLIC_URL"] == f"http://localhost:{api_port}"
+    assert api["env"]["API_VERSION"].startswith("e2e-")
     assert api["env"]["DATABASE_URL"].endswith("@localhost:15432/become_test")
     (started,) = [call for call in _calls(stubs, "docker") if call["args"][0] == "run"]
     assert "127.0.0.1::5432" in started["args"]
@@ -182,15 +212,17 @@ def test_run_takes_free_ports_and_tells_the_api_and_the_runner(stubs: Path) -> N
     assert line in process.stdout
 
 
-def test_default_api_log_is_named_after_the_api_port(stubs: Path) -> None:
-    """GIVEN no log named by the caller, WHEN the script runs, THEN the log carries the API port."""
+def test_default_api_log_is_named_after_the_port_and_the_run(stubs: Path) -> None:
+    """GIVEN no log named by the caller, THEN the log carries the API port and the script's id."""
     process = _run(stubs, "playwright", E2E_API_LOG="")
 
     assert process.returncode == 0, process.stdout + process.stderr
     (runner,) = _calls(stubs, "npx")
     log = Path(runner["env"]["E2E_API_LOG"])
-    assert log == Path(f"/tmp/become-e2e-api-{runner['env']['E2E_API_PORT']}.log")  # noqa: S108
-    log.unlink()
+    log.unlink(missing_ok=True)
+    name = rf"become-e2e-api-{runner['env']['E2E_API_PORT']}-\d+\.log"
+    assert log.parent == Path("/tmp")  # noqa: S108
+    assert re.fullmatch(name, log.name), log
 
 
 @pytest.mark.parametrize("variable", ["E2E_PORT", "E2E_API_PORT"])
@@ -210,7 +242,8 @@ def test_taken_port_named_by_the_caller_is_refused(stubs: Path, variable: str) -
 
 def test_one_port_for_both_servers_is_refused(stubs: Path) -> None:
     """GIVEN the same port named twice, WHEN the script starts, THEN it stops there."""
-    process = _run(stubs, "playwright", E2E_PORT="23456", E2E_API_PORT="23456")
+    # A port the script never picks itself.
+    process = _run(stubs, "playwright", E2E_PORT="31000", E2E_API_PORT="31000")
 
     assert process.returncode == 1, process.stdout + process.stderr
     assert "must differ" in process.stdout
@@ -261,10 +294,34 @@ def test_extra_arguments_are_refused_by_the_other_modes(stubs: Path, mode: str) 
     assert not _calls(stubs, "docker")
 
 
-def test_dead_api_is_reported_although_another_server_answers(stubs: Path) -> None:
-    """GIVEN an API that dies as another takes its port, THEN the script fails and runs no test."""
+def test_answer_of_another_server_is_not_taken_for_the_api(stubs: Path) -> None:
+    """GIVEN another server on the API's port while ours starts, THEN no test runs against it."""
     process = _run(stubs, "playwright", STUB_API_DIES="1")
 
     assert process.returncode == 1, process.stdout + process.stderr
     assert "API server stopped while starting" in process.stdout
+    assert "API server ready" not in process.stdout
+    assert not _calls(stubs, "npx")
+    (api,) = [call for call in _calls(stubs, "uv") if "--project" in call["args"]]
+    port = int(api["args"][api["args"].index("--port") + 1])
+    socket.create_connection(("127.0.0.1", port), timeout=5).close()
+
+
+def _has_ipv6_loopback() -> bool:
+    try:
+        with socket.socket(socket.AF_INET6) as probe:
+            probe.bind(("::1", 0))
+    except OSError:
+        return False
+    return True
+
+
+@pytest.mark.skipif(not _has_ipv6_loopback(), reason="no IPv6 loopback on this machine")
+def test_another_server_on_the_other_loopback_address_is_refused(stubs: Path) -> None:
+    """GIVEN ours on 127.0.0.1 and another on ::1, THEN `localhost` is not taken for ours."""
+    process = _run(stubs, "playwright", STUB_OTHER_ON_IPV6="1", E2E_API_TRIES="2")
+
+    assert process.returncode == 1, process.stdout + process.stderr
+    assert "another server answers" in process.stdout
+    assert "API server ready" not in process.stdout
     assert not _calls(stubs, "npx")

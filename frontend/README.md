@@ -569,8 +569,9 @@ before pushing a frontend change.
 Playwright specs live in `e2e/`. The dev server for them runs over HTTPS, because the session
 cookies carry the `__Host-` prefix. The specs register real users, so they need the API and a
 database. `./scripts/ci/e2e-local.sh` starts PostgreSQL in Docker and the API, then runs them.
-Each run takes its own free ports, so two checkouts do not test each other. `E2E_PORT` (app)
-and `E2E_API_PORT` (API) name them instead. Arguments after the mode go to Playwright:
+Each run takes its own free ports, and each checkout has its own database container, so two
+checkouts do not test each other. In one checkout run one at a time. `E2E_PORT` (app) and
+`E2E_API_PORT` (API) name the ports instead. Arguments after the mode go to Playwright:
 
 ```bash
 ./scripts/ci/e2e-local.sh playwright --project=firefox e2e/turnstile.spec.ts

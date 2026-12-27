@@ -15,8 +15,10 @@ set -euo pipefail
 #   ./scripts/ci/e2e-local.sh playwright --project=firefox --repeat-each=30 e2e/turnstile.spec.ts
 # Without a --project of their own, Playwright runs chromium, firefox and webkit.
 #
-# A run has its own app and API ports and its own database container, so that two checkouts
-# can run side by side. E2E_PORT and E2E_API_PORT name the ports; unset, free ones are picked.
+# Each run takes its own app and API ports, and each checkout has its own database container,
+# so that two checkouts can run side by side. In one checkout run one at a time: a second run
+# removes the database of the first. E2E_PORT and E2E_API_PORT name the ports; unset, free
+# ones are picked.
 
 PROJECT_ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 # Named after this checkout: a run removes what a killed run of this one left, and no other's.
@@ -67,6 +69,10 @@ pick_port() {
   return 1
 }
 
+if [ -n "${E2E_PORT:-}" ] && [ "${E2E_PORT:-}" = "${E2E_API_PORT:-}" ]; then
+  echo "ERROR: E2E_PORT and E2E_API_PORT must differ"
+  exit 1
+fi
 for port in "${E2E_PORT:-}" "${E2E_API_PORT:-}"; do
   if [ -n "$port" ] && ! port_free "$port"; then
     echo "ERROR: port $port is already in use; stop that process first"
@@ -75,10 +81,6 @@ for port in "${E2E_PORT:-}" "${E2E_API_PORT:-}"; do
 done
 E2E_PORT="${E2E_PORT:-$(pick_port "${E2E_API_PORT:-}")}"
 E2E_API_PORT="${E2E_API_PORT:-$(pick_port "$E2E_PORT")}"
-if [ "$E2E_PORT" = "$E2E_API_PORT" ]; then
-  echo "ERROR: E2E_PORT and E2E_API_PORT must differ"
-  exit 1
-fi
 export E2E_PORT E2E_API_PORT
 
 cleanup() {
@@ -153,7 +155,7 @@ export API_PUBLIC_URL="http://localhost:$E2E_API_PORT"
 # is the only place one exists, since the flow deliberately keeps it out of the response.
 # PYTHONUNBUFFERED because stdout to a file is block-buffered: without it a link can
 # sit unwritten in an 8 KiB buffer for the whole run.
-export E2E_API_LOG="${E2E_API_LOG:-/tmp/become-e2e-api-$E2E_API_PORT.log}"
+export E2E_API_LOG="${E2E_API_LOG:-/tmp/become-e2e-api-$E2E_API_PORT-$$.log}"
 export PYTHONUNBUFFERED=1
 : > "$E2E_API_LOG"
 echo "  API log: $E2E_API_LOG"
@@ -172,31 +174,38 @@ if [ "$MODE" = "docs" ]; then
   }
 fi
 
+# /health answers with the version, so a value of this run tells its API from any other server.
+RUN_VERSION="e2e-$$-$RANDOM"
 CORS_ORIGINS="[\"https://localhost:$E2E_PORT\"]" \
+API_VERSION="$RUN_VERSION" \
 DEBUG="false" \
   uv run --project "$PROJECT_ROOT" uvicorn api.main:app \
     --host 127.0.0.1 --port "$E2E_API_PORT" \
     --log-level warning > "$E2E_API_LOG" 2>&1 &
 API_PID=$!
 
-for i in $(seq 1 30); do
-  answered=false
-  if curl -sf "http://localhost:$E2E_API_PORT/api/v1/health" >/dev/null 2>&1; then
-    answered=true
-  fi
-  # Asked after the answer: the port may have gone to another server since it was found free,
-  # and then ours dies while that one answers.
+# The port may have gone to another server since it was found free, on either loopback address,
+# so only an answer with this run's version counts. The tests shorten the wait with E2E_API_TRIES.
+tries="${E2E_API_TRIES:-30}"
+for i in $(seq 1 "$tries"); do
+  body="$(curl -s --noproxy "*" "http://localhost:$E2E_API_PORT/api/v1/health" || true)"
+  case "$body" in
+    *"\"$RUN_VERSION\""*)
+      echo "  API server ready"
+      break
+      ;;
+  esac
   if ! kill -0 "$API_PID" 2>/dev/null; then
     echo "  ERROR: API server stopped while starting"
     tail -n 40 "$E2E_API_LOG"
     exit 1
   fi
-  if [ "$answered" = true ]; then
-    echo "  API server ready"
-    break
-  fi
-  if [ "$i" -eq 30 ]; then
-    echo "  ERROR: API server failed to start"
+  if [ "$i" -eq "$tries" ]; then
+    if [ -n "$body" ]; then
+      echo "  ERROR: another server answers on port $E2E_API_PORT; stop that process first"
+    else
+      echo "  ERROR: API server failed to start"
+    fi
     tail -n 40 "$E2E_API_LOG"
     exit 1
   fi

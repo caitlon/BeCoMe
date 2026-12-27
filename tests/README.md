@@ -116,10 +116,11 @@ ten reconnect attempts per worker with the stack down, and a cascade of timeouts
 with it up. Anything new that drives the live stack belongs in this directory, or
 needs the same guard.
 
-Each run has its own app and API ports and its own database container, so two checkouts
-can run side by side without testing each other's code. The script picks free ports and
-prints them with the folder it runs from. `E2E_PORT` (app) and `E2E_API_PORT` (API) name
-them instead, and the script stops if a named port is taken.
+Each run takes its own app and API ports, and each checkout has its own database
+container, so two checkouts can run side by side without testing each other's code. In one
+checkout run one at a time, because a second run removes the database of the first. The
+script picks free ports and prints them with the folder it runs from. `E2E_PORT` (app) and
+`E2E_API_PORT` (API) name them instead, and the script stops if a named port is taken.
 
 Arguments after `playwright` go to Playwright, and after `backend` to pytest. Without a
 `--project` of your own, Playwright runs chromium, firefox and webkit:
