@@ -117,9 +117,9 @@ choices were measured on 35 and 37 questions. The right document is among the th
 of the first set instead of 83%, and for 92% of the second instead of 89%. The answers to 45
 questions, judged without knowing the setting, showed no difference beyond the noise. More
 candidates alone, another weight alone, or a limit on passages from one document did not help both
-sets. In the run of 27 December 2026 the right one was among the three for 97% of the first set,
-counted without the question whose page has since gone, and for 95% of the second, which still
-holds that question.
+sets. In the run of 27 December 2026 the right one was among the three for 97% of the first set
+and 95% of the second. The figure for the first set leaves out one question whose page was removed
+after the run. The second still counts it as a miss.
 
 Most documents are in English, so a word search for a Czech question finds nothing. A Czech question
 is therefore translated into English before the search, by a model at temperature 0. The request
@@ -158,8 +158,9 @@ as it stands, without the earlier turns, which is a known limit.
 When you ask from a project's panel, the server reads that project before the model is called: its
 name, description and scale, its result, and the opinions. It reads them through the app's own API,
 with your access, so it never sees more than you do. It sees less: at most 50 opinions, no addresses
-or photos, and nothing of the members who hid their opinions from it. It makes read-only requests
-and cannot change anything. A project you cannot open is refused the same way the app refuses it.
+or photos, and no entry of a member who hid their opinions from it. The result it reads still counts
+the hidden opinions. It makes read-only requests and cannot change anything. A project you cannot
+open is refused the same way the app refuses it.
 
 What reaches the model passes a list of allowed fields. Email addresses, account IDs and photos are
 dropped. Each opinion carries the expert's name, position and values, and at most 50 opinions are
@@ -683,8 +684,9 @@ use `Qwen3.5-9B`, and the embeddings use `bge-m3`.
 OVHcloud was chosen because user data must stay in the EU. It was the only provider found that
 serves these exact models from the EU, with terms that keep no questions or answers and do not use
 them for training. Routers that pass requests on to compute mostly outside the EU were ruled out.
-A question without a project sends about 1,300 tokens to the model, a question about a project with
-thirteen opinions about 2,200, and the answer comes on top.
+A first question without a project sends about 1,300 tokens to the model, a first question about a
+project with thirteen opinions about 2,200, and the answer comes on top. A later question also sends
+the earlier messages.
 
 The server talks to the provider through LangChain's client for that API, on the
 `/v1/chat/completions` and `/v1/embeddings` endpoints. Each role is configured separately, so each

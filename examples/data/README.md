@@ -54,8 +54,7 @@ Deputy Minister of MEYS | 15 | 40 | 60
 ### Floods case
 
 Experts debated what percentage of arable land should be converted for flood prevention. The 13
-participants held sharply divided views: hydrologists, land owners, rescue coordinators, and
-economists.
+participants, from hydrologists to land owners, held sharply divided views.
 
 Hydrologists recommended 37-50% reduction. Land owners proposed 0-4%. The panel splits into two camps with a gap between them.
 With an odd expert count, the median is the middle element after sorting.
