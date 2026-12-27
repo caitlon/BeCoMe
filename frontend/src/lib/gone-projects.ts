@@ -13,10 +13,14 @@ const goneProjects = new WeakMap<QueryClient, Set<string>>();
  * project anew at once.
  */
 export function forgetProject(queryClient: QueryClient, projectId: string): void {
-  goneProjects.set(queryClient, (goneProjects.get(queryClient) ?? new Set<string>()).add(projectId));
+  const queryKey = queryKeys.project(projectId);
   // What nothing watches goes at once: a page left while the request ran may never be opened
   // again, and only its unmount would drop the rest.
-  queryClient.removeQueries({ queryKey: queryKeys.project(projectId), type: "inactive" });
+  queryClient.removeQueries({ queryKey, type: "inactive" });
+  // Only for a page still on screen: a person invited again keeps what is read then.
+  if (queryClient.getQueryCache().findAll({ queryKey }).length > 0) {
+    goneProjects.set(queryClient, (goneProjects.get(queryClient) ?? new Set<string>()).add(projectId));
+  }
   void queryClient.invalidateQueries({ queryKey: queryKeys.projects, exact: true });
 }
 

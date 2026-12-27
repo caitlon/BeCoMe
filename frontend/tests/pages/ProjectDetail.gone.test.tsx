@@ -81,11 +81,12 @@ function BrowserButtons() {
 function renderProjectRoute({
   list = <p>projects list</p>,
   profile = <p>profile page</p>,
-}: { list?: ReactNode; profile?: ReactNode } = {}) {
+  address = '/projects/project-1',
+}: { list?: ReactNode; profile?: ReactNode; address?: string } = {}) {
   const queryClient = createQueryClient();
   // The browser's own router and history: only they say where a person is while a page loads.
   window.history.pushState(null, '', '/projects');
-  window.history.pushState(null, '', '/projects/project-1');
+  window.history.pushState(null, '', address);
   render(
     <Suspense>
       <Routes>
@@ -286,6 +287,20 @@ describe('ProjectDetail - a project that is gone', () => {
       expect(await screen.findByText('profile page')).toBeInTheDocument();
       expect(window.location.pathname).toBe('/profile');
       expect(cachedForProject(queryClient)).toHaveLength(0);
+    }
+  );
+
+  it.each(WAYS_OUT)(
+    'opens the list after %s a project whose address has capitals',
+    async (_action, role, open, confirm, write) => {
+      serveProject(role);
+      mockApi[write].mockResolvedValue(undefined);
+      renderProjectRoute({ address: '/projects/PROJECT-1' });
+
+      await confirmWayOut(open, confirm);
+
+      expect(await screen.findByText('projects list')).toBeInTheDocument();
+      expect(mockApi[write]).toHaveBeenCalledWith('project-1');
     }
   );
 
