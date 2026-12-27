@@ -100,7 +100,7 @@ export const filterMotionProps = (props: Record<string, unknown>) => {
  * Usage: vi.mock('framer-motion', () => framerMotionMock);
  *
  * Covers all motion elements used across the app:
- * div, section, nav, span, h1, h2, p, polygon, circle, line.
+ * div, section, nav, span, li, h1, h2, p, polygon, circle, line.
  */
 const makeMotionComponent = (Tag: keyof React.JSX.IntrinsicElements) => {
   const Component = ({ children, ...props }: React.PropsWithChildren<Record<string, unknown>>) => {
@@ -126,6 +126,7 @@ export const framerMotionMock = {
     section: makeMotionComponent('section'),
     nav: makeMotionComponent('nav'),
     span: makeMotionComponent('span'),
+    li: makeMotionComponent('li'),
     h1: makeMotionComponent('h1'),
     h2: makeMotionComponent('h2'),
     p: makeMotionComponent('p'),

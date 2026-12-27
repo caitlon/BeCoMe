@@ -28,6 +28,7 @@ import { api } from "@/lib/api";
 import { queryKeys } from "@/lib/queryKeys";
 import { ProjectWithRole } from "@/types/api";
 import { isUnauthorized } from "@/lib/errors";
+import { forgetProject } from "@/lib/gone-projects";
 import { neighbourControl } from "@/lib/focus";
 import { useErrorToast } from "@/hooks/use-error-toast";
 import { useToast } from "@/hooks/use-toast";
@@ -147,7 +148,7 @@ const Projects = () => {
       toast({ title: t("toast.projectDeleted") });
       setDeleteModalOpen(false);
       setSelectedProject(null);
-      queryClient.invalidateQueries({ queryKey: queryKeys.projects });
+      forgetProject(queryClient, projectId);
       forgetAssistantProject(projectId);
     },
     onError: (error) => {
