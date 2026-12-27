@@ -107,8 +107,14 @@ def _add_measures(
     drawing.height = floor + layout.rows * _ROW_HEIGHT
     places = (layout.mean, layout.median, layout.best)
     baselines = [floor + (layout.rows - 1 - p.row) * _ROW_HEIGHT + _BASELINE for p in places]
-    # The mean and median labels stand beside their lines, the compromise's on top of its own.
-    tops = [baselines[0] + _TEXT_RISE, baselines[1] + _TEXT_RISE, baselines[2] - _BASELINE]
+    # A line ends beside its label, or under one that is centred, or that is the compromise's in
+    # the top row, which an edge of the canvas anchors to itself.
+    under = [place.anchor == "middle" for place in places]
+    under[2] = under[2] or layout.best.row == 0
+    tops = [
+        baseline - _BASELINE if below else baseline + _TEXT_RISE
+        for baseline, below in zip(baselines, under, strict=True)
+    ]
     for mark, x, foot, top in zip(marks, xs, feet, tops, strict=True):
         stroke = line_width or mark.width
         drawing.add(
