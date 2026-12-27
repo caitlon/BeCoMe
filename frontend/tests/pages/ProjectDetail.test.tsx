@@ -106,6 +106,8 @@ vi.mock('framer-motion', () => framerMotionMock);
 // Reset to the desktop layout before every test; mobile-specific tests opt in.
 beforeEach(() => {
   mediaState.isDesktop = true;
+  // The router is mocked, and the page asks the browser itself where the person is.
+  window.history.replaceState(null, '', '/projects/project-1');
 });
 
 type User = ReturnType<typeof userEvent.setup>;

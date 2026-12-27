@@ -1,7 +1,7 @@
 import "@/i18n/english/projects";
 import { useState, useEffect, useId, useRef } from "react";
-import { useParams, Link, useNavigate } from "react-router";
-import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
+import { matchPath, useParams, Link, useNavigate } from "react-router";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import {
   ArrowLeft,
@@ -47,6 +47,7 @@ import { useRefusal } from "@/components/forms/useRefusal";
 import { api, HttpError } from "@/lib/api";
 import { queryKeys } from "@/lib/queryKeys";
 import { describeError } from "@/lib/errorMessages";
+import { dropGoneProject, forgetProject } from "@/lib/gone-projects";
 import { fullName } from "@/lib/names";
 import { Member, ProjectInvitation, ProjectWithRole } from "@/types/api";
 import { useAuth } from "@/contexts/AuthContext";
@@ -61,9 +62,13 @@ import { useFocusAfterRetry } from "./projects-focus";
 // after the page unmounts.
 const forgottenErrors = new WeakSet<Error>();
 
-// Projects deleted or left whose cache a page still has to drop. Outside the component: the page
-// can be left and opened anew while the request runs.
-const goneProjects = new WeakMap<QueryClient, Set<string>>();
+/**
+ * Whether the person is on the page of this project now. The address says it and the page does
+ * not: a page that was left stays on screen until the next one has loaded.
+ */
+function isAtProject(projectId: string): boolean {
+  return matchPath("/projects/:id", window.location.pathname)?.params.id?.toLowerCase() === projectId;
+}
 
 /** The answer to a save that was refused, for the opinion `shownOpinion` names and no other. */
 function useSaveRefusal(shownOpinion: string, describe: (error: unknown) => string) {
@@ -83,9 +88,7 @@ function useProjectTitle(project: ProjectWithRole | null, ready: boolean) {
   useDocumentTitle(project ? t("pageTitle.projectDetail", { name: project.name }) : withoutProject, { ready });
 }
 
-const ProjectDetail = () => {
-  // The API takes an id typed in capitals too. The assistant compares ids, so the page has one form.
-  const id = useParams<{ id: string }>().id?.toLowerCase();
+const ProjectPage = ({ id }: { readonly id: string | undefined }) => {
   const navigate = useNavigate();
   const { user } = useAuth();
   const { toast } = useToast();
@@ -171,9 +174,7 @@ const ProjectDetail = () => {
   // the page again while it is still on screen, and its queries would ask for the project anew.
   useEffect(
     () => () => {
-      if (goneProjects.get(queryClient)?.delete(projectId)) {
-        queryClient.removeQueries({ queryKey: queryKeys.project(projectId) });
-      }
+      dropGoneProject(queryClient, projectId);
     },
     [projectId, queryClient],
   );
@@ -247,23 +248,21 @@ const ProjectDetail = () => {
   const invalidateProject = () =>
     queryClient.invalidateQueries({ queryKey: queryKeys.project(projectId) });
 
-  const forgetProject = () => {
-    goneProjects.set(queryClient, (goneProjects.get(queryClient) ?? new Set<string>()).add(projectId));
-    // What nothing watches goes at once: a page left while the request ran may never be opened
-    // again, and only its unmount would drop the rest.
-    queryClient.removeQueries({ queryKey: queryKeys.project(projectId), type: "inactive" });
-    queryClient.invalidateQueries({ queryKey: queryKeys.projects, exact: true });
+  // The project is gone for this person, who may have left its page while the request ran.
+  const leaveGoneProject = () => {
+    forgetProject(queryClient, projectId);
     forgetAssistantProject(projectId);
+    if (isAtProject(projectId)) navigate("/projects");
   };
 
-  // The project whose page is on screen, null once the page has gone.
-  const shownProject = useRef<string | null>(null);
+  // False once this page has gone. The project can be open again then, in a page of its own.
+  const mounted = useRef(false);
   useEffect(() => {
-    shownProject.current = projectId;
+    mounted.current = true;
     return () => {
-      shownProject.current = null;
+      mounted.current = false;
     };
-  }, [projectId]);
+  }, []);
 
   const saveOpinion = useMutation({
     mutationFn: (values: OpinionFormOutput) =>
@@ -273,16 +272,14 @@ const ProjectDetail = () => {
         peak: values.peak,
         upper_bound: values.upper,
       }),
-    // Taken as the save starts: the callbacks of a running save are those of the latest render.
-    onMutate: () => projectId,
     onSuccess: () => {
       toast({ title: t("toast.opinionSaved") });
       invalidateProject();
     },
     // This runs after the page has gone too. A toast tells what no strip on screen can: the page
     // left, or the form behind another tab.
-    onError: (error, _values, savedProject) => {
-      const onPage = shownProject.current === savedProject;
+    onError: (error) => {
+      const onPage = mounted.current && isAtProject(projectId);
       if (onPage) saveRefusal.refuse(error);
       if (!onPage || (!isDesktop && openTab !== "opinions")) {
         showError(error, t("toast.error"), t("toast.saveFailed"));
@@ -303,8 +300,7 @@ const ProjectDetail = () => {
     try {
       await api.deleteProject(projectId);
       toast({ title: t("toast.projectDeleted") });
-      forgetProject();
-      navigate("/projects");
+      leaveGoneProject();
     } catch {
       toast({
         title: t("toast.error"),
@@ -318,8 +314,7 @@ const ProjectDetail = () => {
     try {
       await api.leaveProject(projectId);
       toast({ title: t("toast.leftProject") });
-      forgetProject();
-      navigate("/projects");
+      leaveGoneProject();
     } catch (error) {
       showError(error, t("toast.error"), t("toast.leaveProjectFailed"));
       // The role may be stale after a transfer or removal in another session.
@@ -650,6 +645,13 @@ const ProjectDetail = () => {
       />
     </PageShell>
   );
+};
+
+const ProjectDetail = () => {
+  // The API takes an id typed in capitals too. The assistant compares ids, so the page has one form.
+  const id = useParams<{ id: string }>().id?.toLowerCase();
+  // A page of its own for each project: what was typed, opened or sent in one stays with it.
+  return <ProjectPage key={id} id={id} />;
 };
 
 export default ProjectDetail;
