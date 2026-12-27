@@ -29,6 +29,29 @@ import type { Member, ProjectDisposition, ProjectWithRole } from "@/types/api";
 const DELETE_VALUE = "delete";
 const TRANSFER_PREFIX = "transfer:";
 
+/** What is sent for the projects, or null while one of them has no answer. */
+function buildDispositions(
+  projects: readonly ProjectWithRole[],
+  choices: Readonly<Record<string, string>>,
+): ProjectDisposition[] | null {
+  const dispositions: ProjectDisposition[] = [];
+  for (const { id } of projects) {
+    const choice = choices[id];
+    if (choice === DELETE_VALUE) {
+      dispositions.push({ project_id: id, action: "delete" });
+    } else if (choice?.startsWith(TRANSFER_PREFIX)) {
+      dispositions.push({
+        project_id: id,
+        action: "transfer",
+        new_admin_id: choice.slice(TRANSFER_PREFIX.length),
+      });
+    } else {
+      return null;
+    }
+  }
+  return dispositions;
+}
+
 interface DeleteAccountDialogProps {
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
@@ -40,9 +63,9 @@ interface DeleteAccountDialogProps {
  * Account-deletion dialog. Each project the user still owns must be handled first:
  * deleted, or transferred to another member (GDPR Art. 17 right to erasure), and the
  * current password confirms the request, as it does for a password change. Every opening
- * starts from the default choices and an empty password. Enter in the password field
- * submits the form. A deletion that is sent cannot be taken back, so the dialog stays open
- * until its answer.
+ * starts with no project answered and an empty password, and nothing is sent until each
+ * project has an answer. Enter in the password field submits the form. A deletion that is
+ * sent cannot be taken back, so the dialog stays open until its answer.
  */
 export function DeleteAccountDialog({
   open,
@@ -61,6 +84,7 @@ export function DeleteAccountDialog({
   const passwordHintId = useId();
   const projectNameId = useId();
   const descriptionId = useId();
+  const opinionsId = useId();
   const noUndoId = useId();
   const [submitting, setSubmitting] = useState(false);
   const [failedMessage, setFailedMessage] = useState<string | null>(null);
@@ -113,27 +137,14 @@ export function DeleteAccountDialog({
     return () => opening.abort();
   }, [open, loadOwnedProjects]);
 
-  const choiceFor = (id: string) => choices[id] ?? DELETE_VALUE;
+  const dispositions = buildDispositions(ownedProjects, choices);
 
-  const buildDispositions = (): ProjectDisposition[] =>
-    ownedProjects.map((p) => {
-      const choice = choiceFor(p.id);
-      if (choice.startsWith(TRANSFER_PREFIX)) {
-        return {
-          project_id: p.id,
-          action: "transfer",
-          new_admin_id: choice.slice(TRANSFER_PREFIX.length),
-        };
-      }
-      return { project_id: p.id, action: "delete" };
-    });
-
-  const handleConfirm = async () => {
+  const handleConfirm = async (answers: ProjectDisposition[]) => {
     setSubmitting(true);
     setFailedMessage(null);
     setPasswordRefusal(false);
     try {
-      await api.deleteAccount(password, buildDispositions());
+      await api.deleteAccount(password, answers);
       await onConfirmed();
     } catch (err) {
       logger.error("Account deletion failed", { error: String(err) });
@@ -148,8 +159,8 @@ export function DeleteAccountDialog({
 
   const handleSubmit = (event: React.SyntheticEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (loading || loadError || submitting || password === "") return;
-    void handleConfirm();
+    if (loading || loadError || submitting || password === "" || dispositions === null) return;
+    void handleConfirm(dispositions);
   };
 
   const passwordError = passwordRefusal
@@ -161,7 +172,7 @@ export function DeleteAccountDialog({
       <AlertDialogContent
         closeDisabled={submitting}
         className="sm:max-w-lg"
-        aria-describedby={`${descriptionId} ${noUndoId}`}
+        aria-describedby={`${descriptionId} ${opinionsId} ${noUndoId}`}
       >
         <DialogHeader>
           <AlertDialogTitle className="flex items-center gap-2 text-destructive">
@@ -171,6 +182,9 @@ export function DeleteAccountDialog({
           <AlertDialogDescription id={descriptionId} className="text-muted-foreground">
             {ownedProjects.length > 0 ? t("deleteAccount.ownedIntro") : t("deleteModal.description")}
           </AlertDialogDescription>
+          <p id={opinionsId} className="text-sm text-muted-foreground">
+            {t("deleteAccount.opinionsRemoved")}
+          </p>
         </DialogHeader>
 
         <form onSubmit={handleSubmit} className="grid gap-4">
@@ -195,15 +209,16 @@ export function DeleteAccountDialog({
                           {p.name}
                         </span>
                         <Select
-                          value={choiceFor(p.id)}
+                          value={choices[p.id] ?? ""}
                           onValueChange={(v) => setChoices((c) => ({ ...c, [p.id]: v }))}
                           disabled={submitting}
                         >
                           <SelectTrigger
                             aria-labelledby={`${projectNameId}-${p.id}`}
+                            aria-required
                             className="w-full sm:w-56 sm:shrink-0"
                           >
-                            <SelectValue />
+                            <SelectValue placeholder={t("deleteAccount.choose")} />
                           </SelectTrigger>
                           <SelectContent>
                             <SelectItem value={DELETE_VALUE}>
@@ -264,7 +279,7 @@ export function DeleteAccountDialog({
               type="submit"
               variant="destructive"
               isLoading={submitting}
-              disabled={loading || loadError || password === ""}
+              disabled={loading || loadError || password === "" || dispositions === null}
               loadingText={t("deleteModal.deleting")}
             >
               {t("deleteModal.confirm")}

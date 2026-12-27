@@ -39,6 +39,8 @@
   },
   "deleteAccount": {
     "ownedIntro": "Stále jste organizátorem níže uvedených projektů. Před smazáním účtu zvolte, co se s každým z nich stane.",
+    "opinionsRemoved": "Vaše názory se odstraní ze všech projektů, které zůstanou, včetně těch, které předáte, a výsledky se tam vypočítají znovu bez nich.",
+    "choose": "Zvolte, co se stane",
     "deleteProject": "Smazat tento projekt",
     "transferTo": "Převést na {{name}}",
     "password": "Současné heslo",
