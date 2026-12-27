@@ -5,10 +5,10 @@ disagreement cost.
 
 ## The problem it solves
 
-Ask thirteen experts how much arable land a country should convert to flood plains and you get
-thirteen answers, most of them ranges rather than single figures. On one Czech panel the
-hydrologists recommended converting 37 to 50 percent. The land owners, whose fields those would
-be, said 0 to 4. Both groups had reasons.
+Ask thirteen experts how much arable land in a flood-prone catchment should be turned into
+grassland, and you get thirteen different answers, most of them ranges rather than single figures.
+On one Czech panel the hydrologists recommended converting 37 to 50 percent. The land owners, whose
+fields those would be, said 0 to 4. Both groups had reasons.
 
 The usual move is to average everything, and it fails quietly. The plain average of that panel is
 about 20 percent: far too little for the hydrologists, ruinous for the farmers, and not one of the
@@ -27,8 +27,8 @@ plausible, and their best guess. That is a fuzzy triangular number, and it lets 
 have.
 
 The method then computes two things the panel already implies. The **average** shows where the
-opinions sit in aggregate. The **median** shows where the middle of the panel sits, and it barely
-moves when one person takes an extreme position. BeCoMe takes the midpoint of the two, and reports
+opinions sit in aggregate. The **median** shows where the middle of the panel sits, however
+far out the extreme opinions lie. BeCoMe takes the midpoint of the two, and reports
 half the distance between them as a separate number, the maximum error.
 
 That second number is the part most methods leave out. It says how far the answer lies from the

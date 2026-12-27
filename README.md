@@ -27,7 +27,7 @@ Software that helps a panel of experts turn genuine disagreement into one defens
 
 ## The problem
 
-Ask thirteen experts how much arable land a country should convert into flood plains and you get thirteen different answers, most of them ranges rather than single numbers. The hydrologists on one Czech panel recommended converting 37 to 50 percent. The land owners, whose fields those would be, said 0 to 4. Both groups had good reasons.
+Ask thirteen experts how much arable land in a flood-prone catchment should be turned into grassland, and you get thirteen different answers, most of them ranges rather than single numbers. The hydrologists on one Czech panel recommended converting 37 to 50 percent. The land owners, whose fields those would be, said 0 to 4. Both groups had good reasons.
 
 The usual move is to average everything, and it fails quietly here. The plain average of that panel is about 20 percent, a figure not one of the thirteen would defend: far too little for the hydrologists, ruinous for the farmers. It is also fragile. Add one more strong opinion at either end and the answer moves again.
 
@@ -35,7 +35,7 @@ The usual move is to average everything, and it fails quietly here. The plain av
 
 Each expert gives three numbers instead of one: the lowest and the highest value they still find plausible, and their best guess. That is a fuzzy triangular number, and it lets someone say "around 40, though 37 is still plausible" without claiming a precision they do not have.
 
-The method then computes two things the panel already implies. The average shows where the opinions sit in aggregate. The median shows where the middle of the panel sits, and it barely moves when one person takes an extreme position. BeCoMe combines the two into a best compromise, and it reports half the distance between them, the maximum error, as a number in its own right.
+The method then computes two things the panel already implies. The average shows where the opinions sit in aggregate. The median shows where the middle of the panel sits, however far out the extreme opinions lie. BeCoMe combines the two into a best compromise, and it reports half the distance between them, the maximum error, as a number in its own right.
 
 That second number is the useful part. On the flood panel the average landed at 20.3 percent and the median at 8.3, so the compromise came out at 14.3, with a maximum error of 5.97. When the average and the median sit close together the number is small: the authors' illustrative budget example scores 2.20. A small number means the two summaries agree with each other, which is not the same as the experts agreeing. The method does not hide the gap under a single confident-looking figure. It reports it next to the result.
 
@@ -43,7 +43,7 @@ That second number is the useful part. On the flood panel the average landed at 
 
 The project ships the three panels from the authors' own Excel workbook. The flood panel is a real case study, the one the paper reports. The other two are examples the authors built to show the method on other kinds of input, and the workbook marks them as illustrative, fictitious data.
 
-**Flood prevention.** 13 experts, split between hydrologists, land owners, rescue coordinators, and economists, on how much arable land to convert. The most polarized of the three, and the reason outlier resistance matters.
+**Flood prevention.** 13 experts, from hydrologists to land owners, on how much arable land to convert. The most polarized of the three: two camps with a gap between them.
 
 **COVID-19 budget support, illustrative.** A panel of 22 official roles, among them deputy ministers, the Police President, and the Chief Hygienist, estimating support for affected businesses in billions of CZK. The average and the median land close together here, although the individual proposals range widely.
 
@@ -59,7 +59,7 @@ To calculate the three cases from a terminal instead, run the [example in the co
 
 ## The assistant
 
-Signed-in users can ask an AI assistant how the method works and what their own project's result means. It answers from this documentation, from the published papers and the thesis behind the method, and from the data of the project it is asked about. It sees only what you see as a member of that project, and it only reads: it cannot change a project, an opinion, or an account. The models run in the EU, at OVHcloud AI Endpoints. [How the assistant works](https://docs.becomify.app/assistant/) explains how an answer is put together and why.
+Signed-in users can ask an AI assistant how the method works and what their own project's result means. It answers from this documentation, from the published papers and a thesis on the first version of this application, and from the data of the project it is asked about. It sees only what you see as a member of that project, and it only reads: it cannot change a project, an opinion, or an account. The models run in the EU, at OVHcloud AI Endpoints. [How the assistant works](https://docs.becomify.app/assistant/) explains how an answer is put together and why.
 
 ## Where the method comes from
 
@@ -69,7 +69,7 @@ The [method description](https://docs.becomify.app/method-description/) works th
 
 ## Project status
 
-This is an MVP: a working proof of concept rather than a finished product. The three case studies run end to end, the web application is live, and the results match the reference implementation. It is under active development and the scope is still growing.
+The web application is live and in public beta: its pages and its API can still change between versions, and every version is listed under [Releases](https://github.com/caitlon/BeCoMe/releases). The results match the authors' workbook on its three panels, the published flood case among them, and tests compare them on every pull request.
 
 ## For developers
 

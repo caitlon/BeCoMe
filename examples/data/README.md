@@ -54,10 +54,9 @@ Deputy Minister of MEYS | 15 | 40 | 60
 ### Floods case
 
 Experts debated what percentage of arable land should be converted for flood prevention. The 13
-participants held sharply divided views: hydrologists, land owners, rescue coordinators, and
-economists.
+participants, from hydrologists to land owners, held sharply divided views.
 
-Hydrologists recommended 37-50% reduction. Land owners proposed 0-4%. That polarization makes the Floods case useful for demonstrating BeCoMe's outlier resistance.
+Hydrologists recommended 37-50% reduction. Land owners proposed 0-4%. The panel splits into two camps with a gap between them.
 With an odd expert count, the median is the middle element after sorting.
 
 ```
@@ -89,7 +88,7 @@ opinions, metadata = load_data_from_txt("examples/data/budget_case.txt")
 print(metadata["case"])  # "Budget"
 print(len(opinions))  # 22
 print(opinions[0].expert_id)  # "Chairman"
-print(opinions[0].opinion)  # FuzzyTriangleNumber(40, 70, 90)
+print(opinions[0].opinion)  # (40.00, 70.00, 90.00)
 ```
 
 ## Data quality
