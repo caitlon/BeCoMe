@@ -24,6 +24,11 @@ export function forgetProject(queryClient: QueryClient, projectId: string): void
   void queryClient.invalidateQueries({ queryKey: queryKeys.projects, exact: true });
 }
 
+/** Whether a page on screen still shows a project that was forgotten. */
+export function isGoneProject(queryClient: QueryClient, projectId: string): boolean {
+  return goneProjects.get(queryClient)?.has(projectId) ?? false;
+}
+
 /** Drops the rest of a forgotten project. Called as its page goes. */
 export function dropGoneProject(queryClient: QueryClient, projectId: string): void {
   if (goneProjects.get(queryClient)?.delete(projectId)) {

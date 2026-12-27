@@ -312,6 +312,43 @@ describe('ProjectDetail - a project that is gone', () => {
   );
 
   it.each(WAYS_OUT)(
+    'opens the list when Back returns to a project opened again while %s it ran',
+    async (_action, role, open, confirm, write) => {
+      serveProject(role);
+      const request = deferred<void>();
+      mockApi[write].mockReturnValue(request.promise);
+      const { page } = latePage('profile page');
+      renderProjectRoute({ profile: page });
+
+      await confirmWayOut(open, confirm);
+      fireEvent.click(screen.getByText('browser back'));
+      expect(await screen.findByText('projects list')).toBeInTheDocument();
+      fireEvent.click(screen.getByText('browser forward'));
+      expect(await screen.findByRole('heading', { name: 'Doomed' })).toBeInTheDocument();
+      fireEvent.click(screen.getByText('profile', { selector: 'button' }));
+      await act(async () => request.resolve());
+      expect(window.location.pathname).toBe('/profile');
+      fireEvent.click(screen.getByText('browser back'));
+
+      expect(await screen.findByText('projects list')).toBeInTheDocument();
+    }
+  );
+
+  it('stays with a project that is not gone when Back returns to it', async () => {
+    const { page } = latePage('profile page');
+    renderProjectRoute({ profile: page });
+    await screen.findByRole('heading', { name: 'Doomed' });
+
+    fireEvent.click(screen.getByText('profile', { selector: 'button' }));
+    fireEvent.click(screen.getByText('browser back'));
+    await waitFor(() => expect(window.location.pathname).toBe('/projects/project-1'));
+    await settle();
+
+    expect(window.location.pathname).toBe('/projects/project-1');
+    expect(screen.getByRole('heading', { name: 'Doomed' })).toBeInTheDocument();
+  });
+
+  it.each(WAYS_OUT)(
     'opens the list after %s a project whose address has capitals',
     async (_action, role, open, confirm, write) => {
       serveProject(role);

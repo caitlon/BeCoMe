@@ -47,7 +47,7 @@ import { useRefusal } from "@/components/forms/useRefusal";
 import { api, HttpError } from "@/lib/api";
 import { queryKeys } from "@/lib/queryKeys";
 import { describeError } from "@/lib/errorMessages";
-import { dropGoneProject, forgetProject } from "@/lib/gone-projects";
+import { dropGoneProject, forgetProject, isGoneProject } from "@/lib/gone-projects";
 import { fullName } from "@/lib/names";
 import { Member, ProjectInvitation, ProjectWithRole } from "@/types/api";
 import { useAuth } from "@/contexts/AuthContext";
@@ -248,9 +248,7 @@ const ProjectPage = ({ id }: { readonly id: string | undefined }) => {
     queryClient.invalidateQueries({ queryKey: queryKeys.project(projectId) });
 
   // The project is gone for this person, who may have left its page while the request ran.
-  const isGone = useRef(false);
   const leaveGoneProject = () => {
-    isGone.current = true;
     forgetProject(queryClient, projectId);
     forgetAssistantProject(projectId);
     if (isAtProject(projectId)) navigate("/projects");
@@ -259,11 +257,11 @@ const ProjectPage = ({ id }: { readonly id: string | undefined }) => {
   // router sees no change.
   useEffect(() => {
     const leaveOnReturn = () => {
-      if (isGone.current && isAtProject(projectId)) navigate("/projects");
+      if (isGoneProject(queryClient, projectId) && isAtProject(projectId)) navigate("/projects");
     };
     window.addEventListener("popstate", leaveOnReturn);
     return () => window.removeEventListener("popstate", leaveOnReturn);
-  }, [navigate, projectId]);
+  }, [navigate, projectId, queryClient]);
 
   // False once this page has gone. The project can be open again then, in a page of its own.
   const mounted = useRef(false);
