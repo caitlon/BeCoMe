@@ -61,7 +61,7 @@ for (const theme of ['light', 'dark'] as const) {
       await page.goto('/onboarding');
       await page.getByRole('button', { name: 'Go to step 4' }).click();
       const note = page.getByText('Your triangle will appear here');
-      await page.getByLabel('Lowest').fill('99');
+      await page.getByRole('textbox', { name: 'Lowest' }).fill('99');
       await expect(note).toBeVisible();
       // The step fades in from JavaScript, which `settled` does not see
       await expect.poll(() => contrastWithin(note, 'color')).toBeGreaterThanOrEqual(TEXT);

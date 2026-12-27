@@ -773,7 +773,7 @@ describe('OpinionForm - A switch of the language', () => {
     rerender(<Harness myOpinion={opinion} />);
     await act(() => new Promise<void>((resolve) => setTimeout(resolve)));
 
-    for (const name of [/nejnižší/i, /nejlepší odhad/i, /nejvyšší/i]) {
+    for (const name of ['Nejnižší', 'Nejlepší odhad', 'Nejvyšší']) {
       expect(screen.getByLabelText(name)).toHaveAttribute('aria-invalid', 'false');
     }
   });
