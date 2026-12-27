@@ -135,7 +135,7 @@ describe('Onboarding assistant step', () => {
 
       const body = screen.getByText(/Click the assistant button/);
       expect(body.textContent).toBe(
-        'Not sure what a result or a term means? Click the assistant button  in the top bar and ask in your own words. It knows the BeCoMe method and the projects you are a member of. It is an AI and can be wrong, so check what matters on the result page.',
+        'Not sure what a result or a term means? Click the assistant button  in the top bar and ask in your own words. It knows the BeCoMe method and, when you open it on the page of a project, that project. It is an AI and can be wrong, so check what matters on the result page.',
       );
       expect(body.querySelector('svg')).toHaveAttribute('aria-hidden', 'true');
     });

@@ -110,9 +110,11 @@ If you do not want other members' assistant to show your opinions, turn on **Hid
 other members' assistant** in your profile. It still shows them to you. The project result is
 calculated as before and still includes your opinion.
 
-The switch has two limits. If no one else in the project has hidden theirs, your values can be
-worked out from the result and the other opinions. The assistant is told not to do that
-calculation. Other members may also notice that one opinion is missing.
+The switch has three limits. An answer given before you turned it on can still stand in the
+conversation of another member, and it goes to the model again with their next question. If no one
+else in the project has hidden theirs, your values can be worked out from the result and the other
+opinions. The assistant is told not to do that calculation. Other members may also notice that one
+opinion is missing.
 
 Do not type sensitive data into the assistant, such as health information or other people's contact
 details.

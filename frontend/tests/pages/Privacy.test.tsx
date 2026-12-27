@@ -53,6 +53,21 @@ describe('Privacy', () => {
     expect(screen.getByText(/expert opinions you enter in them/)).toBeInTheDocument();
   });
 
+  it.each([
+    ['the address', /The organizer of a project you join sees it, and so do the people you invite/],
+    ['the name', /to the organizer of a project you are invited to\. Before they join, the people you invite see only your first name/],
+    ['the photo', /Anybody who has its link can open it/],
+    ['the opinions', /Every member of a project sees the opinions you enter in it/],
+    ['the notice of a repeated registration', /delivers .* and the notice of a repeated registration/],
+    ['the record of a conversation', /Apart from the 14-day record described above/],
+    ['an answer from before an objection', /can still stand in the conversation of another member/],
+    ['the export', /Download your data as a single file: your profile, the projects you organize/],
+  ])('says who sees or keeps %s', (_what, text) => {
+    render(<Privacy />);
+
+    expect(screen.getByText(text)).toBeInTheDocument();
+  });
+
   it('names the controller and offers a mailto link', () => {
     render(<Privacy />);
 

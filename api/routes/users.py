@@ -347,7 +347,7 @@ def export_current_user_data(
     current_user: CurrentUserFresh,
     service: Annotated[DataExportService, Depends(get_data_export_service)],
 ) -> DataExportResponse:
-    """Return all of the authenticated user's data in machine-readable form.
+    """Return the data of the authenticated user's account in machine-readable form.
 
     Serves the GDPR Article 20 right to data portability: profile, owned
     projects with results, memberships, submitted opinions, and pending

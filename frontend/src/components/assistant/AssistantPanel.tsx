@@ -82,9 +82,12 @@ function EmptyState({ scoped, onSuggestion }: EmptyStateProps) {
         {scoped ? t("empty.titleProject") : t("empty.titleGeneral")}
       </h3>
       <p className="mb-4 text-sm text-muted-foreground">
-        {t("empty.hint")}
+        {scoped ? t("empty.hintProject") : t("empty.hintGeneral")}
         <br />
-        <span className="text-xs">{t("panel.seesOnly")}</span>
+        <span className="text-xs">
+          {scoped && <>{t("panel.seesOnly")} </>}
+          {t("panel.goesTo")}
+        </span>
       </p>
       <div className="flex flex-col gap-1.5">
         {SUGGESTION_INDEXES.map((index) => {

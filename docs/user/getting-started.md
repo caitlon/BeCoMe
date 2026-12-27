@@ -56,6 +56,10 @@ They will find the invitation in their **Invitations** tab. No email is sent, so
 look there. Until they accept it they are not on the panel and their absence does not hold anything
 up.
 
+Once an expert accepts the invitation, they see every opinion already given, with the name of its
+author, and the running result, before they enter their own. If you want independent opinions, ask
+the experts to settle on their three numbers before they open the project.
+
 ## What happens next
 
 Nothing, until the experts answer. The result appears once opinions arrive, and it updates as more
