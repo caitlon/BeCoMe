@@ -39,7 +39,7 @@ const GAP = 6;
 /**
  * Widths of the characters of the names and of % in Inter, in em and rounded up, at the heavier weight of the best
  * compromise. Chromium on Linux draws each character in whole pixels, so there a name can be up to 3 px wider.
- * `e2e/chart-names.spec.ts` compares them with what the browsers draw.
+ * `e2e/chart-names.spec.ts` compares the names with what the browsers draw.
  */
 const WIDTHS: Readonly<Record<string, number>> = {
   " ": 0.29, ".": 0.31, "±": 0.67, "-": 0.47, "%": 1,

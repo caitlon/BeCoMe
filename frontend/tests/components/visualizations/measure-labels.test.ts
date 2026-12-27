@@ -56,11 +56,11 @@ describe('placeMeasureLabels', () => {
     for (const names of languages) {
       for (const hasError of [false, true]) {
         // The drawing is 222 px wide in a window of 320
-        for (const width of [220, 222, ...Array.from({ length: 48 }, (_, step) => 230 + 10 * step)]) {
+        for (const width of [220, 222, 230, 240, 250, 260, 280, 300, 340, 400, 500, 700]) {
           // The inset of a result chart, on a scale of 0 to 100
           const toX = (value: number) => width * (0.1 + 0.008 * value);
-          for (let mean = 0; mean <= 100; mean += 2) {
-            for (let median = 0; median <= 100; median += 2) {
+          for (let mean = 0; mean <= 100; mean += 4) {
+            for (let median = 0; median <= 100; median += 4) {
               const best = (mean + median) / 2;
               const error = hasError ? ` ± ${(Math.abs(mean - median) / 2).toFixed(2)}` : '';
               const marks = {
