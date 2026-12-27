@@ -120,7 +120,8 @@
     },
     "agreementScale": {
       "closest": "Na škále souhlasu je výsledek nejblíže stupni „{{step}}“ ({{value}}).",
-      "notAgreement": "Neříká to, zda se experti mezi sebou shodují: polovina na 0 a polovina na 100 dá „Neutrální“.",
+      "between": "Na škále souhlasu leží výsledek přesně mezi stupni „{{step}}“ ({{value}}) a „{{upperStep}}“ ({{upperValue}}).",
+      "notAgreement": "Neříká to, zda se experti mezi sebou shodují: skupina, ve které polovina odpoví 0 a polovina 100, dostane „Neutrální“ (50).",
       "step": {
         "0": "Rozhodně nesouhlasím",
         "25": "Spíše nesouhlasím",

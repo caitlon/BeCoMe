@@ -130,8 +130,8 @@ export function createCalculationResult(
     num_experts: 5,
     agreement_level: 'high',
     likert_value: null,
+    likert_upper_value: null,
     likert_decision: null,
-    likert_recommendation: null,
     calculated_at: '2024-01-01T00:00:00Z',
     ...overrides,
   };

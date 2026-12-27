@@ -74,12 +74,12 @@ scale runs 0 to 100 with no unit is read as an agreement scale. Experts enter tr
 scale as usual: 0 is strongly disagree, 25 rather disagree, 50 neutral, 75 rather agree and 100
 strongly agree.
 
-Under the best compromise, the result screen names the closest of the five steps in one sentence: On
-the agreement scale the result is closest to "Rather disagree" (25). The exported PDF says the same.
-When the centroid lies exactly between two steps, the lower one is taken. That is our choice. The
-sentence draws no conclusion for you. It also does not say whether the experts agree with each
-other: half of them at 0 and half at 100 give "Neutral". The four figures and the chart are the same
-as in any other project.
+Under the best compromise, the result screen names the closest of the five steps, for example: On
+the agreement scale the result is closest to "Rather disagree" (25). When the result lies exactly
+between two steps, the sentence names both. The exported PDF says the same. The sentence draws no
+conclusion. What follows from the result is for you to decide. It also does not say whether the
+experts agree with each other: a group in which half answer 0 and half 100 gets "Neutral" (50). The
+four figures and the chart are the same as in any other project.
 
 ![The result card of an agreement project: a best compromise of 75.00 and, under it, the sentence that names the closest step, "Rather agree" (75)](img/project-likert-verdict.png)
 

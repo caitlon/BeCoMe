@@ -114,7 +114,8 @@
     },
     "agreementScale": {
       "closest": "On the agreement scale the result is closest to \"{{step}}\" ({{value}}).",
-      "notAgreement": "This does not say whether the experts agree with each other: half of them at 0 and half at 100 give \"Neutral\".",
+      "between": "On the agreement scale the result lies exactly between \"{{step}}\" ({{value}}) and \"{{upperStep}}\" ({{upperValue}}).",
+      "notAgreement": "This does not say whether the experts agree with each other: a group in which half answer 0 and half 100 gets \"Neutral\" (50).",
       "step": {
         "0": "Strongly disagree",
         "25": "Rather disagree",

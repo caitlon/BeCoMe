@@ -98,6 +98,12 @@ class CalculationResultResponse(CalculateResponse):
 
     agreement_level: AgreementLevel
     likert_value: int | None = Field(None, ge=0, le=100)
+    likert_upper_value: int | None = Field(
+        None,
+        ge=0,
+        le=100,
+        description="The step above likert_value when the result lies exactly between the two",
+    )
     likert_decision: str | None = None
     likert_recommendation: str | None = None
     calculated_at: AwareDatetime = Field(..., description="Since when these numbers hold")
@@ -138,6 +144,7 @@ class CalculationResultResponse(CalculateResponse):
             max_error=result.max_error,
             num_experts=result.num_experts,
             likert_value=verdict.likert_value if verdict else None,
+            likert_upper_value=verdict.upper_value if verdict else None,
             likert_decision=verdict.decision_text if verdict else None,
             likert_recommendation=verdict.recommendation if verdict else None,
             calculated_at=result.calculated_at,

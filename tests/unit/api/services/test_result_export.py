@@ -190,22 +190,32 @@ class TestPdfResultRenderer:
         assert f"{labels.generated_at}: 2026-06-28 16:30 UTC" in text
 
     @pytest.mark.parametrize("lang", list(ReportLang))
-    def test_the_closest_step_is_said_in_the_words_of_the_page(
-        self, export_data: ResultExportData, lang: ReportLang
+    @pytest.mark.parametrize(("upper", "sentence"), [(None, "closest"), (50, "between")])
+    def test_the_step_is_said_in_the_words_of_the_page(
+        self, export_data: ResultExportData, lang: ReportLang, upper: int | None, sentence: str
     ):
         """An agreement project gets the page's two sentences, and no label of a decision."""
         # GIVEN the texts of the result page
         labels = get_labels(lang)
         locale = _LOCALES / lang.value / "projects.json"
         page = json.loads(locale.read_text(encoding="utf-8"))["detail"]["agreementScale"]
-        closest = page["closest"].replace("{{step}}", page["step"]["25"]).replace("{{value}}", "25")
+        said = page[sentence]
+        for name, value in {
+            "step": page["step"]["25"],
+            "value": "25",
+            "upperStep": page["step"]["50"],
+            "upperValue": "50",
+        }.items():
+            said = said.replace(f"{{{{{name}}}}}", value)
 
         # WHEN
-        content = PdfResultRenderer(get_palette(ReportTheme.LIGHT)).render(export_data, labels)
+        content = PdfResultRenderer(get_palette(ReportTheme.LIGHT)).render(
+            replace(export_data, likert_upper_value=upper), labels
+        )
 
         # THEN
         text = " ".join(_pdf_text(content).split())
-        assert f"{closest} {page['notAgreement']}" in text
+        assert f"{said} {page['notAgreement']}" in text
         assert labels.likert_decision not in text
 
     def test_a_result_off_the_agreement_scale_names_no_step(self, export_data: ResultExportData):

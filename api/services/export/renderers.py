@@ -74,6 +74,26 @@ def _decision(data: ResultExportData, labels: ResultLabels) -> str | None:
     return labels.likert_decisions[data.likert_value]
 
 
+def _agreement_sentence(data: ResultExportData, labels: ResultLabels) -> str | None:
+    """Say where the result lies on the agreement scale, in the words of the result page.
+
+    :param data: Assembled result data.
+    :param labels: Localized report labels (carry the sentences and the steps' names).
+    :return: The sentence, or None when the project is not on that scale.
+    """
+    if data.likert_value is None:
+        return None
+    step = labels.likert_decisions[data.likert_value]
+    if data.likert_upper_value is None:
+        return labels.closest_step.format(step=step, value=data.likert_value)
+    return labels.between_steps.format(
+        step=step,
+        value=data.likert_value,
+        upper_step=labels.likert_decisions[data.likert_upper_value],
+        upper_value=data.likert_upper_value,
+    )
+
+
 def _thirds(width: float) -> list[float]:
     """Split a width into three columns that add up to exactly it.
 
@@ -354,10 +374,9 @@ class PdfResultRenderer(ResultRenderer):
                 Spacer(1, 6),
             ]
         )
-        decision = _decision(data, labels)
-        if decision is not None:
-            closest = labels.closest_step.format(step=decision, value=data.likert_value)
-            story.append(Paragraph(_escape(closest), body_style))
+        sentence = _agreement_sentence(data, labels)
+        if sentence is not None:
+            story.append(Paragraph(_escape(sentence), body_style))
             story.append(Paragraph(_escape(labels.not_agreement), body_style))
         story.extend(
             [

@@ -314,7 +314,7 @@ def _result_payload(project: Project, result: CalculationResult) -> dict[str, An
     :param project: Project the result belongs to, for its scale.
     :param result: The stored calculation.
     :return: The ``result`` object of the output document: that answer without
-        ``likert_recommendation`` and ``calculated_at``.
+        ``likert_recommendation``, ``likert_upper_value`` and ``calculated_at``.
     """
     verdict = derive_verdict(
         project,
@@ -327,7 +327,9 @@ def _result_payload(project: Project, result: CalculationResult) -> dict[str, An
         agreement_level=derive_agreement(project, result.max_error),
         verdict=verdict,
     )
-    return response.model_dump(mode="json", exclude={"likert_recommendation", "calculated_at"})
+    return response.model_dump(
+        mode="json", exclude={"likert_recommendation", "likert_upper_value", "calculated_at"}
+    )
 
 
 def _project_payload(session: Session, key: str, project: Project) -> dict[str, Any]:

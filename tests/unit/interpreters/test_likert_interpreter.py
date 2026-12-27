@@ -124,7 +124,17 @@ class TestLikertDecisionInterpreter:
         decision = interpreter.interpret(FuzzyTriangleNumber(*bounds))
 
         # THEN
-        assert decision.likert_value == expected_value
+        assert (decision.likert_value, decision.upper_value) == (
+            expected_value,
+            expected_value + 25,
+        )
+
+    @pytest.mark.parametrize("centroid", [0, 24, 25, 50, 100, 12.4, 37.499, 37.501, 87.51])
+    def test_a_centroid_nearer_to_one_level_names_no_upper_one(self, interpreter, centroid):
+        """Test that the second level is named halfway between two and nowhere else."""
+        fuzzy = FuzzyTriangleNumber(centroid, centroid, centroid)
+
+        assert interpreter.interpret(fuzzy).upper_value is None
 
     def test_a_midpoint_of_a_panel_of_whole_numbers_reads_as_the_lower_level(self, interpreter):
         """Test a compromise whose exact centroid is 37.5 and whose float is above it."""
@@ -141,7 +151,7 @@ class TestLikertDecisionInterpreter:
         decision = interpreter.interpret(compromise)
 
         # THEN
-        assert decision.likert_value == 25
+        assert (decision.likert_value, decision.upper_value) == (25, 50)
 
     @pytest.mark.parametrize("above", [0.1, 1e-3, 1e-6])
     def test_a_centroid_above_the_midpoint_reads_as_the_upper_level(self, interpreter, above):
@@ -153,4 +163,4 @@ class TestLikertDecisionInterpreter:
         decision = interpreter.interpret(fuzzy)
 
         # THEN
-        assert decision.likert_value == 50
+        assert (decision.likert_value, decision.upper_value) == (50, None)

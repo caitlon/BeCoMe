@@ -106,6 +106,7 @@ export const ResultsSection = ({
   // The rule that reads Δmax against the scale lives in the backend, so that this
   // page and the PDF export cannot label the same result differently.
   const agreementLevel = result.agreement_level;
+  const upperStep = result.likert_upper_value ?? null;
   const agreementClasses = {
     high: {
       badge: "bg-success text-success-foreground",
@@ -174,12 +175,14 @@ export const ResultsSection = ({
           </div>
           {result.likert_value !== null && (
             <div className="border-t mt-4 pt-4 text-center">
-              {/* The interpreter returns only 0, 25, 50, 75 or 100, so the step is translated
+              {/* The interpreter returns only 0, 25, 50, 75 or 100, so a step is translated
                   by its number and the page follows the interface language. */}
               <p>
-                {t("detail.agreementScale.closest", {
+                {t(`detail.agreementScale.${upperStep === null ? "closest" : "between"}`, {
                   step: t(`detail.agreementScale.step.${result.likert_value}`),
                   value: result.likert_value,
+                  upperStep: t(`detail.agreementScale.step.${upperStep}`),
+                  upperValue: upperStep,
                 })}
               </p>
               <p className="mt-1 text-sm text-muted-foreground">

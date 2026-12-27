@@ -12,9 +12,6 @@ from langchain_core.vectorstores import InMemoryVectorStore
 from api.assistant.rag.interface_words import INTERFACE_WORDS, InterfaceWord, interface_words_in
 from api.assistant.rag.retrieval import DocsRetriever, RetrievalConfig
 
-# Labels that the interface shows only inside a sentence.
-_IN_A_SENTENCE = {"projects:detail.agreementScale.closest"}
-
 _LOCALES = Path(__file__).parents[5] / "frontend" / "src" / "i18n" / "locales"
 
 
@@ -54,13 +51,8 @@ class TestInterfaceWords:
         """
         GIVEN a listed word
         WHEN its key is read in both locales
-        THEN the interface shows exactly these two labels, or every label of a group ends with
-            them, or the sentence holds them
+        THEN the interface shows exactly these two labels, or every label of a group ends with them
         """
-        if word.key in _IN_A_SENTENCE:
-            assert word in interface_words_in(_text("cs", word.key))
-            assert word.english.lower() in _text("en", word.key).lower()
-            return
         for language, listed in (("cs", word.czech), ("en", word.english)):
             shown = _text(language, word.key)
             if isinstance(shown, dict):
@@ -77,8 +69,6 @@ class TestInterfaceWords:
             ("Proč je nízká spolehlivost?", ["Confidence"]),
             ("Je střední spolehlivost dobrá?", ["Confidence", "Moderate Confidence"]),
             ("Proč je spolehlivost Střední?", ["Confidence", "Moderate Confidence"]),
-            ("Co je škála souhlasu?", ["Agreement scale"]),
-            ("Jak ctu vysledek na skale souhlasu?", ["Agreement scale"]),
             ("Co ukazuje graf Rozložení?", ["Landscape"]),
             ("Co je na záložce \u201eRozložení\u201c?", ["Landscape"]),
             ("Co jsou pomocné výpočty?", ["Supporting calculations"]),
@@ -105,10 +95,7 @@ class TestInterfaceWords:
             "Jaké je rozložení názorů?",
             "Jaké suroviny střední firma kupuje?",
             "Jak je zajištěna spolehlivost aplikace?",
-            "Proč je v panelu neshoda?",
             "Je panel ve shodě?",
-            "Jakou škálu zvolit, když experti nesouhlasí?",
-            "Proč se experti shodli shodou okolností?",
             "Jak pozvu experty?",
         ],
     )

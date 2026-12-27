@@ -118,7 +118,7 @@ describe('ResultsSection - agreement scale', () => {
   };
 
   const NOT_AGREEMENT =
-    'This does not say whether the experts agree with each other: half of them at 0 and half at 100 give "Neutral".';
+    'This does not say whether the experts agree with each other: a group in which half answer 0 and half 100 gets "Neutral" (50).';
 
   it.each([
     [0, 'Strongly disagree'],
@@ -127,11 +127,10 @@ describe('ResultsSection - agreement scale', () => {
     [75, 'Rather agree'],
     [100, 'Strongly agree'],
   ])('names the closest step for the value %i and advises nothing', (value, step) => {
-    // The page keys its text on the number, and shows neither of the API's English texts.
+    // The page keys its text on the number, and does not show the API's English text.
     renderResult({
       likert_value: value,
       likert_decision: 'server decision text',
-      likert_recommendation: 'server recommendation text',
     });
 
     const sentence = screen.getByText(`On the agreement scale the result is closest to "${step}" (${value}).`);
@@ -140,20 +139,39 @@ describe('ResultsSection - agreement scale', () => {
     expect(screen.queryByText(/server|policy|verdict/i)).not.toBeInTheDocument();
   });
 
-  it('says it in Czech when the interface language is Czech', async () => {
+  it('names both steps for a result exactly between them', () => {
+    renderResult({ likert_value: 25, likert_upper_value: 50, likert_decision: 'x' });
+
+    expect(
+      screen.getByText(
+        'On the agreement scale the result lies exactly between "Rather disagree" (25) and "Neutral" (50).'
+      )
+    ).toBeInTheDocument();
+    expect(screen.getByText(NOT_AGREEMENT)).toBeInTheDocument();
+    expect(screen.queryByText(/closest/)).not.toBeInTheDocument();
+  });
+
+  it('names the one step an API without the second field sends', () => {
+    renderResult({ likert_value: 25, likert_upper_value: undefined, likert_decision: 'x' });
+
+    expect(screen.getByText(/closest to "Rather disagree" \(25\)/)).toBeInTheDocument();
+  });
+
+  it.each([
+    [null, 'Na škále souhlasu je výsledek nejblíže stupni „Spíše nesouhlasím“ (25).'],
+    [50, 'Na škále souhlasu leží výsledek přesně mezi stupni „Spíše nesouhlasím“ (25) a „Neutrální“ (50).'],
+  ])('says it in Czech when the interface language is Czech (upper step %s)', async (upper, sentence) => {
     await act(async () => {
       await i18n.changeLanguage('cs');
     });
 
     try {
-      renderResult({ likert_value: 25, likert_decision: 'x', likert_recommendation: 'y' });
+      renderResult({ likert_value: 25, likert_upper_value: upper, likert_decision: 'x' });
 
-      expect(
-        screen.getByText('Na škále souhlasu je výsledek nejblíže stupni „Spíše nesouhlasím“ (25).')
-      ).toBeInTheDocument();
+      expect(screen.getByText(sentence)).toBeInTheDocument();
       expect(
         screen.getByText(
-          'Neříká to, zda se experti mezi sebou shodují: polovina na 0 a polovina na 100 dá „Neutrální“.'
+          'Neříká to, zda se experti mezi sebou shodují: skupina, ve které polovina odpoví 0 a polovina 100, dostane „Neutrální“ (50).'
         )
       ).toBeInTheDocument();
     } finally {
@@ -164,7 +182,7 @@ describe('ResultsSection - agreement scale', () => {
   });
 
   it('says nothing about a step when the project is not on the agreement scale', () => {
-    renderResult({ likert_value: null, likert_decision: null, likert_recommendation: null });
+    renderResult({ likert_value: null, likert_decision: null });
 
     expect(screen.queryByText(/agreement scale/)).not.toBeInTheDocument();
     expect(screen.queryByText(NOT_AGREEMENT)).not.toBeInTheDocument();
