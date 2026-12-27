@@ -156,6 +156,10 @@ describe('StepEnterOpinion', () => {
     expect(svg.querySelectorAll('text[font-weight="bold"]')).toHaveLength(0);
     expect(svg.outerHTML).not.toContain('NaN');
 
+    await user.tab();
+    expect(marked()).toEqual(['false', 'false', 'false']);
+    expect(alerts()).toEqual([]);
+
     await user.type(field(name), typed);
 
     expect(screen.queryByText('Your triangle will appear here')).not.toBeInTheDocument();
