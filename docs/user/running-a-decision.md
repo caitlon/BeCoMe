@@ -22,7 +22,7 @@ to one of them, and the form refuses anything else.
 
 The form has asked with this sentence, these names and this order since `v1.12.0-beta`. Before that
 no sentence stood over the fields, and they were called "Lower (pessimistic)", "Peak (most
-preferred)" and "Upper (optimistic)". Until `v1.6.1-beta` the second was "Peak (most likely)". An
+preferred)" and "Upper (optimistic)". Before `v1.7.0-beta` the second was "Peak (most likely)". An
 estimate from an older version answers those words.
 
 ![The opinion form: position, and the three estimate fields](img/project-opinions.png)
