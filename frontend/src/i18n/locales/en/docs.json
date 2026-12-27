@@ -94,7 +94,7 @@
     "title": "Glossary",
     "fuzzyNumber": {
       "term": "Fuzzy Triangular Number",
-      "definition": "A number represented by three values (lower, peak, upper) forming a triangle. Expresses uncertainty in expert estimates."
+      "definition": "A number represented by three values (lower, peak, upper) forming a triangle. In an expert's opinion they are the lowest value, the best guess and the highest value. Expresses uncertainty in expert estimates."
     },
     "centroid": {
       "term": "Centroid",

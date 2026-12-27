@@ -11,7 +11,7 @@
     "subtitle": "Třístupňový proces od názorů expertů k nejlepšímu kompromisu",
     "collect": {
       "title": "Sběr",
-      "description": "Experti poskytují své odhady jako fuzzy trojúhelníková čísla (nejnižší hodnota, nejlepší odhad, nejvyšší hodnota)"
+      "description": "Experti poskytují své odhady jako fuzzy trojúhelníková čísla (nejnižší hodnota, nejvyšší hodnota, nejlepší odhad)"
     },
     "calculate": {
       "title": "Výpočet",

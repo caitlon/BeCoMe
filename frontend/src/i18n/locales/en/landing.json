@@ -11,7 +11,7 @@
     "subtitle": "A three-step process from expert opinions to the best compromise",
     "collect": {
       "title": "Collect",
-      "description": "Experts provide their estimates as fuzzy triangular numbers (lowest value, best guess, highest value)"
+      "description": "Experts provide their estimates as fuzzy triangular numbers (lowest value, highest value, best guess)"
     },
     "calculate": {
       "title": "Calculate",

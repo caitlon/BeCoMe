@@ -57,13 +57,13 @@ describe('the words the texts keep away from', () => {
   });
 
   it.each([
-    ['en', 'projects.json', ['The project admin', 'Your owned projects', 'Projects you own', 'Transfer ownership', 'Optimistic estimate']],
+    ['en', 'projects.json', ['The project admin', 'Your owned projects', 'Projects you own', 'Transfer ownership', 'Optimistic estimate', 'Pessimistic estimate']],
     [
       'cs',
       'projects.json',
       [
         'Vlastníci projektu', 'Chcete vlastnit projekt', 'Správkyně', 'Přidal/a se', 'Pozval(a)', 'Admin projektu',
-        'Vlastnictví projektu', 'Vlastníte projekt', 'Byl/-a jste', 'Pozván(-a)', 'Pesimistický odhad',
+        'Vlastnictví projektu', 'Vlastníte projekt', 'Byl/-a jste', 'Pozván(-a)', 'Pesimistický odhad', 'Optimistický odhad',
       ],
     ],
     ['cs', 'privacy.json', ['Správce projektu']],
@@ -77,5 +77,30 @@ describe('the words the texts keep away from', () => {
     ['cs', 'privacy.json', ['Správcem zde popsaných údajů']],
   ])('lets the words of others through in %s/%s', (language, file, texts) => {
     expect(texts.filter((text) => isBanned(language, file, text))).toEqual([]);
+  });
+});
+
+describe('the names of the three values', () => {
+  const text = (language: string, file: string, key: string) =>
+    Object.fromEntries(strings(JSON.parse(readFileSync(path.join(locales, language, file), 'utf-8'))))[key];
+
+  it.each([
+    ['common.json', 'estimate.lower', 'Lowest', 'Nejnižší'],
+    ['common.json', 'estimate.peak', 'Best guess', 'Nejlepší odhad'],
+    ['common.json', 'estimate.upper', 'Highest', 'Nejvyšší'],
+    ['common.json', 'fuzzy.lower', 'Lower', 'Dolní'],
+    ['common.json', 'fuzzy.peak', 'Peak', 'Vrchol'],
+    ['common.json', 'fuzzy.upper', 'Upper', 'Horní'],
+    ['common.json', 'fuzzy.best', 'BeCoMe', 'BeCoMe'],
+    ['projects.json', 'detail.lowerAbovePeak', 'The lowest value must not be above the best guess', 'Nejnižší hodnota nesmí být nad nejlepším odhadem'],
+    ['projects.json', 'detail.upperBelowPeak', 'The highest value must not be below the best guess', 'Nejvyšší hodnota nesmí být pod nejlepším odhadem'],
+    ['projects.json', 'detail.upperBelowLower', 'The highest value must not be below the lowest', 'Nejvyšší hodnota nesmí být pod nejnižší'],
+    [
+      'onboarding.json', 'steps.enterOpinion.rule',
+      'Values must satisfy: 0 ≤ Lowest ≤ Best guess ≤ Highest ≤ 100',
+      'Hodnoty musí splňovat: 0 ≤ Nejnižší ≤ Nejlepší odhad ≤ Nejvyšší ≤ 100',
+    ],
+  ])('%s %s says the same in both languages', (file, key, english, czech) => {
+    expect([text('en', file, key), text('cs', file, key)]).toEqual([english, czech]);
   });
 });

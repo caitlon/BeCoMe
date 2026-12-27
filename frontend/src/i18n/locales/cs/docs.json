@@ -94,7 +94,7 @@
     "title": "Slovník pojmů",
     "fuzzyNumber": {
       "term": "Fuzzy trojúhelníkové číslo",
-      "definition": "Číslo reprezentované třemi hodnotami (dolní, vrchol, horní) tvořícími trojúhelník. Vyjadřuje nejistotu v expertních odhadech."
+      "definition": "Číslo reprezentované třemi hodnotami (dolní, vrchol, horní) tvořícími trojúhelník. V názoru experta jsou to nejnižší hodnota, nejlepší odhad a nejvyšší hodnota. Vyjadřuje nejistotu v expertních odhadech."
     },
     "centroid": {
       "term": "Centroid",
