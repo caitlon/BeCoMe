@@ -111,9 +111,9 @@ opinion = ExpertOpinion(
     project_id=project.id,
     user_id=user.id,
     position="Financial Analyst",
-    lower_bound=30.0,  # pessimistic
-    peak=45.0,  # most likely
-    upper_bound=60.0,  # optimistic
+    lower_bound=30.0,  # lowest
+    peak=45.0,  # best guess
+    upper_bound=60.0,  # highest
 )
 ```
 

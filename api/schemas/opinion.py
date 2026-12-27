@@ -24,9 +24,9 @@ class OpinionCreate(BaseModel):
     position: str = Field(
         ..., min_length=1, max_length=OPINION_POSITION_MAX, description="Expert's position/role"
     )
-    lower_bound: float = Field(..., description="Lower bound (pessimistic estimate)")
-    peak: float = Field(..., description="Peak value (most preferred)")
-    upper_bound: float = Field(..., description="Upper bound (optimistic estimate)")
+    lower_bound: float = Field(..., description="Lowest value the expert still finds plausible")
+    peak: float = Field(..., description="The expert's best guess")
+    upper_bound: float = Field(..., description="Highest value the expert still finds plausible")
 
     @field_validator("position", mode="after")
     @classmethod

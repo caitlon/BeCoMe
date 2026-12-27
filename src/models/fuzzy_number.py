@@ -15,9 +15,9 @@ def triangular_centroid(lower_bound: float, peak: float, upper_bound: float) -> 
     Formula (from article, equation 9):
         Gx = (A + C + B) / 3
 
-    :param lower_bound: Minimum value (pessimistic estimate)
-    :param peak: Most likely value
-    :param upper_bound: Maximum value (optimistic estimate)
+    :param lower_bound: Minimum value
+    :param peak: Peak value
+    :param upper_bound: Maximum value
     :return: The centroid value as a float
 
     >>> triangular_centroid(5.0, 10.0, 15.0)

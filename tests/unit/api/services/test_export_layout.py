@@ -127,6 +127,58 @@ class TestAgreementBadge:
         assert badge._cellvalues[0][0].text == texts["detail"]["confidenceLevel"][level.value]
 
 
+def _header_rows(flowables) -> list[list[object]]:
+    """Return the first row of every table in the flowables, nested ones included."""
+    found = []
+    for flowable in flowables:
+        rows = getattr(flowable, "_cellvalues", None)
+        if not rows:
+            continue
+        found.append(list(rows[0]))
+        for row in rows:
+            found.extend(_header_rows(row))
+    return found
+
+
+class TestTheNamesOfTheThreeValues:
+    """An expert's estimate and a calculated number have names of their own."""
+
+    @pytest.mark.parametrize(
+        ("lang", "calculated", "estimate"),
+        [
+            (ReportLang.EN, ["Lower", "Peak", "Upper"], ["Low", "Guess", "High"]),
+            (
+                ReportLang.CS,
+                ["Doln\u00ed", "Vrchol", "Horn\u00ed"],
+                ["Nejn.", "Odhad", "Nejv."],
+            ),
+        ],
+    )
+    def test_each_table_heads_its_columns_with_the_names_of_its_values(
+        self, lang: ReportLang, calculated: list[str], estimate: list[str]
+    ):
+        """The compromise card and the results table name calculated values, the opinions
+        table names the experts' estimates in short."""
+        # GIVEN a report in one language
+        labels = get_labels(lang)
+        renderer = PdfResultRenderer(get_palette(ReportTheme.LIGHT))
+
+        # WHEN its tables are read
+        headers = _header_rows(renderer._story(_data(), labels))
+        card = next(
+            [cell.text for cell in row]
+            for row in headers
+            if len(row) == 3 and hasattr(row[0], "text")
+        )
+        results = next(row for row in headers if row[0] == "")
+        opinions = next(row for row in headers if row[0] == labels.col_expert)
+
+        # THEN each carries the names of what it lists
+        assert card == calculated
+        assert results[1:4] == calculated
+        assert opinions[2:5] == estimate
+
+
 class TestNothingOverflowsThePage:
     """Every table fits what its parent actually leaves it, not just the page."""
 
