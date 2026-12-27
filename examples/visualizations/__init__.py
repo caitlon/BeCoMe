@@ -1,1 +1,0 @@
-"""BeCoMe visualizations module."""
