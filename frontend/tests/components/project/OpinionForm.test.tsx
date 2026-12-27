@@ -531,6 +531,12 @@ describe('OpinionForm - A decimal comma', () => {
     );
   });
 
+  it('names each number in the text of the preview', () => {
+    render(<Harness myOpinion={createOpinion({ lower_bound: 10, peak: 50, upper_bound: 90 })} />);
+
+    expect(preview()).toHaveAccessibleName('Preview of your fuzzy triangular number: lowest 10, best guess 50, highest 90');
+  });
+
   it('draws no preview while a field holds no number', async () => {
     const user = userEvent.setup();
     render(<Harness myOpinion={existingOpinion()} />);
