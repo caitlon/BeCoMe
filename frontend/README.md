@@ -430,8 +430,9 @@ It runs three steps: `vite build` (the client), `vite build --ssr src/entry-serv
 - `src/entry-server.tsx` exports `render(url, language)`, which returns the HTML of one route as a
   signed-out visitor sees it in that language and the default theme. It rejects when React reports any error, a
   failure inside a Suspense boundary included, so a broken page fails the build instead of shipping
-  its loader. `pageMeta(path, language)` returns the title and description of a public route, built from the
-  same i18n keys and the same `documentTitle()` rule the page uses at runtime. `App.tsx` exports
+  its loader. `pageMeta(path, language)` returns the texts of a public route outside the app: the title and
+  the description, built from the same i18n keys and the same `documentTitle()` rule the page uses at
+  runtime, the skip link and the text of the preview picture. `App.tsx` exports
   `AppWithRouter`, the same tree with the router passed in, so the server can use a static one.
 - `src/seo/publicRoutes.ts` lists the routes that need no login, with the keys of their title and
   description. A route added there gets a prerendered page, and `tests/seo/page-titles.test.tsx`

@@ -58,7 +58,7 @@ describe('entry-server render', () => {
       title: 'O metodě - BeCoMe',
       description: expect.stringContaining('metod'),
       skipLink: 'Přejít k hlavnímu obsahu',
-      imageAlt: 'BeCoMe: mnoho odhadů expertů spojených do jednoho nejlepšího kompromisu',
+      imageAlt: 'BeCoMe: mnoho expertních odhadů spojených do jednoho nejlepšího kompromisu',
     });
     expect(heading(await render('/about', 'en'))).toBe('About BeCoMe');
     expect((await pageMeta('/about')).title).toBe('About the Method - BeCoMe');
