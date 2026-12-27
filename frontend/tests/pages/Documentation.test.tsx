@@ -140,7 +140,7 @@ describe('Documentation', () => {
         lang: 'en',
         texts: [
           'The optimal aggregation of all expert opinions. It lies midway between the arithmetic mean (Γ) and the median (Ω), so it uses every opinion without letting an extreme one dominate.',
-          'If max error is high relative to the scale, the mean and the median landed far apart. That happens when the opinions lean to one side or a few of them sit far from the rest.',
+          'If the maximum error is high relative to the scale, the mean and the median landed far apart. That happens when the opinions lean to one side or a few of them sit far from the rest.',
         ],
       },
       {

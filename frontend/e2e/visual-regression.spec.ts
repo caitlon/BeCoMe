@@ -30,7 +30,7 @@ function createThemeTest(theme: 'light' | 'dark') {
 }
 
 const CONFIDENCE_HINT =
-  'How close the mean and the median are. It does not say whether the experts agree with each other.';
+  'Half the distance between the mean and the median. It does not say whether the experts agree with each other.';
 
 // `resultsInView: false` is for a narrow screen, where the Results tab is not the one
 // showing after the save, so the results heading is not visible until that tab is opened.

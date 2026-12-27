@@ -111,7 +111,7 @@
     "median": "Medián (Ω)",
     "supportingCalcs": "Pomocné výpočty",
     "confidence": "Spolehlivost",
-    "confidenceHint": "Jak blízko jsou si průměr a medián. Neříká, zda se experti mezi sebou shodují.",
+    "confidenceHint": "Polovina vzdálenosti mezi průměrem a mediánem. Neříká, zda se experti mezi sebou shodují.",
     "maxErrorShare": "Maximální chyba jako podíl škály",
     "confidenceLevel": {
       "high": "Vysoká spolehlivost",
@@ -163,7 +163,7 @@
     "measuresCoincide": "Průměr, medián a nejlepší kompromis se u tohoto projektu shodují.",
     "exampleBanner": {
       "title": "Toto je ukázkový projekt",
-      "body": "Experti níže pocházejí z publikované studie protipovodňové ochrany a nejsou to skuteční lidé. Přidejte svůj názor a uvidíte, jak se kompromis posune, nebo projekt smažte, pokud ho nepotřebujete.",
+      "body": "Experti níže pocházejí z publikované studie protipovodňové ochrany. Jejich jména jsou smyšlená. Přidejte svůj názor a uvidíte, jak se kompromis posune, nebo projekt smažte, pokud ho nepotřebujete.",
       "inviteReason": "Do ukázkového projektu nelze nikoho pozvat, experty můžete zvát do vlastního projektu."
     }
   },

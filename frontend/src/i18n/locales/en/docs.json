@@ -35,7 +35,7 @@
       "lowerLabel": "Lowest:",
       "lower": "the lowest value that you still find plausible",
       "peakLabel": "Best guess:",
-      "peak": "the value where the triangle has its peak",
+      "peak": "the value you would give if you could give only one. The triangle has its peak there.",
       "upperLabel": "Highest:",
       "upper": "the highest value that you still find plausible",
       "example": "Example: If your best guess for the budget is 60 billion, but anything between 40 and 80 still seems plausible to you, enter 40 as the lowest value, 80 as the highest and 60 as your best guess.",
@@ -74,7 +74,7 @@
     "maxError": {
       "title": "Maximum Error (Δmax)",
       "description": "Half the distance between the mean and the median, which is also the distance from the compromise to each of them. A low value does not by itself mean the experts agreed, because a panel split into two camps can produce one too. Check the chart of individual opinions.",
-      "interpretation": "If max error is high relative to the scale, the mean and the median landed far apart. That happens when the opinions lean to one side or a few of them sit far from the rest."
+      "interpretation": "If the maximum error is high relative to the scale, the mean and the median landed far apart. That happens when the opinions lean to one side or a few of them sit far from the rest."
     }
   },
   "visualization": {

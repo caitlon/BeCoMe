@@ -469,7 +469,7 @@ describe('ResultsSection - Confidence Card', () => {
     render(<ResultsSection result={result} project={project} showIndividual={false} setShowIndividual={vi.fn()} opinions={opinions} />);
 
     expect(
-      screen.getByText(/how close the mean and the median are\. it does not say whether the experts agree with each other/i)
+      screen.getByText(/half the distance between the mean and the median\. it does not say whether the experts agree with each other/i)
     ).toBeInTheDocument();
   });
 

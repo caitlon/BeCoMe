@@ -24,6 +24,7 @@ class ResultLabels:
     arithmetic_mean: str
     median: str
     max_error: str
+    csv_max_error: str
     likert_decision: str
     chart_heading: str
     membership_axis: str
@@ -57,7 +58,8 @@ _EN = ResultLabels(
     best_compromise="Best Compromise (ΓΩMean)",
     arithmetic_mean="Arithmetic Mean (Γ)",
     median="Median (Ω)",
-    max_error="Max Error (Δmax)",
+    max_error="Maximum error (Δmax)",
+    csv_max_error="Max Error (Δmax)",
     likert_decision="Likert decision",
     chart_heading="Fuzzy triangle visualization",
     membership_axis="Membership",
@@ -68,9 +70,9 @@ _EN = ResultLabels(
     col_peak="Peak",
     col_upper="Upper",
     col_centroid="Centroid",
-    opinion_lower="Low",
-    opinion_peak="Guess",
-    opinion_upper="High",
+    opinion_lower="Lowest",
+    opinion_peak="Best guess",
+    opinion_upper="Highest",
     legend_mean="Arithmetic mean",
     legend_median="Median",
     best_short="BeCoMe",
@@ -101,7 +103,8 @@ _CS = ResultLabels(
     best_compromise="Nejlepší kompromis (ΓΩMean)",
     arithmetic_mean="Aritmetický průměr (Γ)",
     median="Medián (Ω)",
-    max_error="Max. chyba (Δmax)",
+    max_error="Maximální chyba (Δmax)",
+    csv_max_error="Max. chyba (Δmax)",
     likert_decision="Likertovo rozhodnutí",
     chart_heading="Vizualizace fuzzy trojúhelníku",
     membership_axis="Příslušnost",
@@ -112,9 +115,9 @@ _CS = ResultLabels(
     col_peak="Vrchol",
     col_upper="Horní",
     col_centroid="Těžiště",
-    opinion_lower="Nejn.",
-    opinion_peak="Odhad",
-    opinion_upper="Nejv.",
+    opinion_lower="Nejnižší",
+    opinion_peak="Nejlepší odhad",
+    opinion_upper="Nejvyšší",
     legend_mean="Aritmetický průměr",
     legend_median="Medián",
     best_short="BeCoMe",

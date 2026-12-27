@@ -11,6 +11,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
+from reportlab.pdfbase.pdfmetrics import stringWidth
 
 from api.services.export.data import (
     FuzzyTriple,
@@ -18,6 +19,7 @@ from api.services.export.data import (
     ReportLang,
     ResultExportData,
 )
+from api.services.export.fonts import FONT_SANS_BOLD
 from api.services.export.labels import get_labels
 from api.services.export.renderers import (
     _CARD_PADDING,
@@ -146,11 +148,11 @@ class TestTheNamesOfTheThreeValues:
     @pytest.mark.parametrize(
         ("lang", "calculated", "estimate"),
         [
-            (ReportLang.EN, ["Lower", "Peak", "Upper"], ["Low", "Guess", "High"]),
+            (ReportLang.EN, ["Lower", "Peak", "Upper"], ["Lowest", "Best guess", "Highest"]),
             (
                 ReportLang.CS,
                 ["Doln\u00ed", "Vrchol", "Horn\u00ed"],
-                ["Nejn.", "Odhad", "Nejv."],
+                ["Nejni\u017e\u0161\u00ed", "Nejlep\u0161\u00ed odhad", "Nejvy\u0161\u0161\u00ed"],
             ),
         ],
     )
@@ -158,7 +160,7 @@ class TestTheNamesOfTheThreeValues:
         self, lang: ReportLang, calculated: list[str], estimate: list[str]
     ):
         """The compromise card and the results table name calculated values, the opinions
-        table names the experts' estimates in short."""
+        table names the experts' estimates."""
         # GIVEN a report in one language
         labels = get_labels(lang)
         renderer = PdfResultRenderer(get_palette(ReportTheme.LIGHT))
@@ -177,6 +179,26 @@ class TestTheNamesOfTheThreeValues:
         assert card == calculated
         assert results[1:4] == calculated
         assert opinions[2:5] == estimate
+
+    @pytest.mark.parametrize("lang", list(ReportLang))
+    def test_each_head_of_the_opinions_table_fits_its_column(self, lang: ReportLang):
+        """A head is a plain string, which reportlab draws past its cell instead of wrapping."""
+        # GIVEN the opinions table of a report in one language
+        renderer = PdfResultRenderer(get_palette(ReportTheme.LIGHT))
+        table = renderer._opinions_table(_data(), get_labels(lang))
+
+        # WHEN each head is measured as it is drawn, in the bold face with the cell's padding
+        widths = [
+            stringWidth(head, style.fontname, style.fontsize)
+            + style.leftPadding
+            + style.rightPadding
+            for head, style in zip(table._cellvalues[0], table._cellStyles[0], strict=True)
+        ]
+
+        # THEN none is wider than its column, and the head's face is the bold one
+        assert {style.fontname for style in table._cellStyles[0]} == {FONT_SANS_BOLD}
+        for width, column in zip(widths, table._colWidths, strict=True):
+            assert width <= column
 
 
 class TestNothingOverflowsThePage:

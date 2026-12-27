@@ -26,9 +26,9 @@ class ExampleExpert:
     :ivar email: Undeliverable ``.invalid`` address.
     :ivar position_en: Role shown with the opinion in English.
     :ivar position_cs: Role shown with the opinion in Czech.
-    :ivar lower_bound: Lowest value of the expert's estimate.
-    :ivar peak: The expert's best guess.
-    :ivar upper_bound: Highest value of the expert's estimate.
+    :ivar lower_bound: Lower limit that the expert recommends.
+    :ivar peak: The expert's best proposal.
+    :ivar upper_bound: Upper limit that the expert recommends.
     """
 
     user_id: UUID

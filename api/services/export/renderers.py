@@ -218,7 +218,7 @@ class CsvResultRenderer(ResultRenderer):
             )
 
         write_row([])
-        write_row([labels.max_error, _n4(data.max_error)])
+        write_row([labels.csv_max_error, _n4(data.max_error)])
         write_row([labels.experts, str(data.num_experts)])
         decision = _decision(data, labels)
         if decision is not None:
@@ -651,7 +651,7 @@ class PdfResultRenderer(ResultRenderer):
                     _n2(opinion.centroid),
                 ]
             )
-        table = Table(rows, colWidths=[110, 110, 68, 68, 68, 68])
+        table = Table(rows, colWidths=[110, 110, 68, 77, 68, 68])
         table.setStyle(self._table_style(numeric_from=2))
         return table
 
