@@ -110,7 +110,7 @@
     "arithmeticMean": "Aritmetický průměr (Γ)",
     "median": "Medián (Ω)",
     "supportingCalcs": "Pomocné výpočty",
-    "confidence": "Spolehlivost",
+    "confidence": "Maximální chyba",
     "confidenceHint": "Polovina vzdálenosti mezi průměrem a mediánem. Neříká, zda se experti mezi sebou shodují.",
     "maxErrorShare": "Maximální chyba jako podíl škály",
     "confidenceLevel": {

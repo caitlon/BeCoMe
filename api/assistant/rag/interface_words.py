@@ -1,9 +1,9 @@
 """Czech words of the interface that a plain translation turns into another English word.
 
-The Czech interface shows "Spolehlivost" where the English one shows "Confidence", and a
-translator that does not know the interface writes "reliability". The documents use the English
-interface's names, so a search with the plain translation finds other pages. The words listed here
-go to the translator together with their English names.
+The Czech interface shows "Vysoká spolehlivost" where the English one shows "High Confidence",
+and a translator that does not know the interface writes "reliability". The documents use the
+English interface's names, so a search with the plain translation finds other pages. The words
+listed here go to the translator together with their English names.
 
 The labels are copies of the locale files, which the deployed API does not have. A unit test
 compares each one with its key in both languages, so a renamed label fails the test.
@@ -35,9 +35,9 @@ class InterfaceWord:
 INTERFACE_WORDS: tuple[InterfaceWord, ...] = (
     # The reliability of an application or a server keeps its plain translation.
     InterfaceWord(
-        "projects:detail.confidence",
-        "Spolehlivost",
-        "Confidence",
+        "projects:detail.confidenceLevel.high",
+        "Vysoká spolehlivost",
+        "High Confidence",
         r"spolehlivost\w*\b(?! (?:aplikac|server|softwar|system|databaz|sluz|zaloh))",
     ),
     # "Stredni hodnota" is a mean and "rozlozeni nazoru" a distribution, so these two words count

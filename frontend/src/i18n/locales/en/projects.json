@@ -104,7 +104,7 @@
     "arithmeticMean": "Arithmetic Mean (Γ)",
     "median": "Median (Ω)",
     "supportingCalcs": "Supporting calculations",
-    "confidence": "Confidence",
+    "confidence": "Maximum error",
     "confidenceHint": "Half the distance between the mean and the median. It does not say whether the experts agree with each other.",
     "maxErrorShare": "Maximum error as a share of the scale",
     "confidenceLevel": {

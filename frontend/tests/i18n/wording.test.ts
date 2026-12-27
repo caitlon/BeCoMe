@@ -100,6 +100,7 @@ describe('the settled names and sentences', () => {
       'Values must satisfy: 0 ≤ Lowest ≤ Best guess ≤ Highest ≤ 100',
       'Hodnoty musí splňovat: 0 ≤ Nejnižší ≤ Nejlepší odhad ≤ Nejvyšší ≤ 100',
     ],
+    ['projects.json', 'detail.confidence', 'Maximum error', 'Maximální chyba'],
     [
       'projects.json', 'detail.confidenceHint',
       'Half the distance between the mean and the median. It does not say whether the experts agree with each other.',

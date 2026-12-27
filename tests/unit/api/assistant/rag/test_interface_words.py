@@ -59,11 +59,11 @@ class TestInterfaceWords:
     @pytest.mark.parametrize(
         ("question", "english"),
         [
-            ("Co znamená úroveň spolehlivosti?", ["Confidence"]),
-            ("co znamena uroven spolehlivosti", ["Confidence"]),
-            ("Co znamená vysoká spolehlivost u výsledku?", ["Confidence"]),
-            ("Je střední spolehlivost dobrá?", ["Confidence", "Moderate Confidence"]),
-            ("Proč je spolehlivost Střední?", ["Confidence", "Moderate Confidence"]),
+            ("Co znamená úroveň spolehlivosti?", ["High Confidence"]),
+            ("co znamena uroven spolehlivosti", ["High Confidence"]),
+            ("Co znamená vysoká spolehlivost u výsledku?", ["High Confidence"]),
+            ("Je střední spolehlivost dobrá?", ["High Confidence", "Moderate Confidence"]),
+            ("Proč je spolehlivost Střední?", ["High Confidence", "Moderate Confidence"]),
             ("Co znamená verdikt shody?", ["Agreement verdict"]),
             ("Je panel ve shodě?", ["Agreement verdict"]),
             ("Co ukazuje graf Rozložení?", ["Landscape"]),
@@ -117,7 +117,8 @@ class TestTranslationWithInterfaceWords:
         THEN the prompt names the badge in English and ends with the question itself
         """
         # GIVEN
-        label = _text("cs", "projects:detail.confidence")[:-1].lower()
+        badge = _text("cs", "projects:detail.confidenceLevel.high")
+        label = badge.split()[-1][:-1].lower()
         [question] = [
             text for text in _text("cs", "assistant:empty.suggestionsProject") if label in text
         ]
@@ -127,7 +128,7 @@ class TestTranslationWithInterfaceWords:
 
         # THEN
         assert prompt.startswith("Translate the following Czech text to English. ")
-        assert '"Spolehlivost" is "Confidence"' in prompt
+        assert '"Vysoká spolehlivost" is "High Confidence"' in prompt
         assert prompt.endswith(f"\n\n{question}")
 
     @pytest.mark.asyncio
