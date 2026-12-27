@@ -72,7 +72,7 @@ async function openTour(page: Page) {
   await page.goto('/onboarding');
   await page.getByRole('button', { name: 'Get Started' }).click();
   await page.getByRole('button', { name: 'Next' }).click();
-  await expect(page.getByText('Step 3 of 6')).toBeVisible();
+  await expect(page.getByText('Step 3 of 6', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Next' }).click();
   await expect(page.getByLabel('Lower Bound')).toBeVisible();
 }
@@ -137,7 +137,7 @@ test.describe('The estimate, 320px', () => {
     await page.goto('/onboarding');
     await page.getByRole('button', { name: 'Začít' }).click();
     await page.getByRole('button', { name: 'Další' }).click();
-    await expect(page.getByText('Krok 3 z 6')).toBeVisible();
+    await expect(page.getByText('Krok 3 z 6', { exact: true })).toBeVisible();
     await page.getByRole('button', { name: 'Další' }).click();
 
     await page.getByLabel('Dolní mez').fill('80');
