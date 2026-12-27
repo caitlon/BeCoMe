@@ -70,12 +70,12 @@ function isAtProject(projectId: string): boolean {
   return matchPath("/projects/:id", window.location.pathname)?.params.id?.toLowerCase() === projectId;
 }
 
-/** The answer to a save that was refused, for the opinion `shownOpinion` names and no other. */
-function useSaveRefusal(shownOpinion: string, describe: (error: unknown) => string) {
+/** The answer to a save that was refused, dropped once the opinion it is about comes or goes. */
+function useSaveRefusal(hasOpinion: boolean, describe: (error: unknown) => string) {
   const refusal = useRefusal(describe);
-  const [refusedOpinion, setRefusedOpinion] = useState(shownOpinion);
-  if (refusedOpinion !== shownOpinion) {
-    setRefusedOpinion(shownOpinion);
+  const [hadOpinion, setHadOpinion] = useState(hasOpinion);
+  if (hadOpinion !== hasOpinion) {
+    setHadOpinion(hasOpinion);
     refusal.clear();
   }
   return refusal;
@@ -236,8 +236,7 @@ const ProjectPage = ({ id }: { readonly id: string | undefined }) => {
 
   const myOpinion = opinions.find((o) => o.user_id === user?.id);
   const opinionForm = useOpinionForm(project, myOpinion);
-  // A refused save is about one opinion of one project: with either gone, it is out of date.
-  const saveRefusal = useSaveRefusal(`${projectId}:${!!myOpinion}`, (error) =>
+  const saveRefusal = useSaveRefusal(!!myOpinion, (error) =>
     describeError(error, tCommon, t("toast.saveFailed")),
   );
   const otherOpinions = opinions.filter((o) => o.user_id !== user?.id);
@@ -249,11 +248,22 @@ const ProjectPage = ({ id }: { readonly id: string | undefined }) => {
     queryClient.invalidateQueries({ queryKey: queryKeys.project(projectId) });
 
   // The project is gone for this person, who may have left its page while the request ran.
+  const isGone = useRef(false);
   const leaveGoneProject = () => {
+    isGone.current = true;
     forgetProject(queryClient, projectId);
     forgetAssistantProject(projectId);
     if (isAtProject(projectId)) navigate("/projects");
   };
+  // Back, pressed before the next page has come, returns to this one without rendering it: the
+  // router sees no change.
+  useEffect(() => {
+    const leaveOnReturn = () => {
+      if (isGone.current && isAtProject(projectId)) navigate("/projects");
+    };
+    window.addEventListener("popstate", leaveOnReturn);
+    return () => window.removeEventListener("popstate", leaveOnReturn);
+  }, [navigate, projectId]);
 
   // False once this page has gone. The project can be open again then, in a page of its own.
   const mounted = useRef(false);
