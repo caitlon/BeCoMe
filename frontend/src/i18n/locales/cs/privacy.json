@@ -13,12 +13,12 @@
     "heading": "Co se ukládá",
     "intro": "Účet obsahuje pouze to, co služba potřebuje k provozu:",
     "items": [
-      "Vaši e-mailovou adresu, která identifikuje účet a přijímá ověřovací zprávy a odkazy pro obnovu hesla.",
+      "Vaši e-mailovou adresu, která identifikuje účet a na kterou chodí ověřovací zprávy, odkazy pro obnovu hesla a upozornění, že se s ní někdo pokusil zaregistrovat. Vidí ji organizátor projektu, do kterého vstoupíte, a také lidé, které pozvete do svého projektu.",
       "Vaše jméno a příjmení, viditelné ostatním členům projektu, do kterého se zapojíte.",
       "Vaše heslo, uložené pouze jako otisk. Původní podoba se nikdy nezapisuje a z uloženého ji nelze získat zpět.",
-      "Profilovou fotografii, pokud ji nahrajete.",
+      "Profilovou fotografii, pokud ji nahrajete. Otevře ji každý, kdo má odkaz na ni.",
       "Datum vytvoření účtu a datum potvrzení e-mailu.",
-      "Projekty, které organizujete nebo do nichž patříte, a expertní názory, které v nich zadáte."
+      "Projekty, které organizujete nebo do nichž patříte, a expertní názory, které v nich zadáte. Názory, které v projektu zadáte, vidí všichni jeho členové, i s vaším jménem a pozicí."
     ],
     "outro": "Odděleně od účtu služba vede serverové záznamy. Každý požadavek na API se zaznamenává s časem, s cestou, na kterou směřoval, a s IP adresou, ze které přišel, což dohromady tvoří přehled o tom, co účet dělal a kdy. U požadavků, které vás přihlašují, narazí na limit nebo neprojdou kontrolou formuláře, se zaznamenává i dotčený účet. E-mailové adresy se v těchto záznamech ukládají jako klíčovaný otisk, nikoli čitelně. Není zde žádná reklama ani profilování a žádné údaje se neprodávají ani nesdílejí s nikým mimo níže uvedené poskytovatele."
   },
@@ -43,7 +43,7 @@
     "items": [
       "Railway hostuje aplikaci, její databáze a mezipaměť a profilové fotografie v Amsterdamu, tedy v Evropské unii.",
       "Cloudflare zajišťuje doručování webu a provozuje kontrolu robotů, která chrání formuláře pro přihlášení, registraci, obnovu hesla a opětovné zaslání ověřovacího e-mailu. Každý požadavek zpracovává v datovém centru nejbližším návštěvníkovi, což použitý tarif neomezuje na Evropskou unii, a kontrola robotů přijímá vaši IP adresu.",
-      "Resend doručuje ověřovací zprávy a odkazy pro obnovu hesla, takže se k němu dostává vaše e-mailová adresa. Zprávy odesílá z Irska, ale údaje o účtu včetně záznamů o zprávách uchovává ve Spojených státech, jde tedy o předání mimo Evropskou unii podle kapitoly V GDPR.",
+      "Resend doručuje ověřovací zprávy, odkazy pro obnovu hesla a upozornění na opakovanou registraci, takže se k němu dostává vaše e-mailová adresa. Zprávy odesílá z Irska, ale údaje o účtu včetně záznamů o zprávách uchovává ve Spojených státech, jde tedy o předání mimo Evropskou unii podle kapitoly V GDPR.",
       "Sentry přijímá hlášení o chybách z prohlížeče i ze serveru, ve svém frankfurtském regionu. Server zhruba u každého desátého požadavku odesílá výkonnostní trasu s cestou, URL a časy databázových dotazů. Přístupové tokeny a tokeny pro obnovu hesla se odstraňují dříve, než cokoli z toho odejde.",
       "Better Stack přijímá výše popsané serverové záznamy včetně IP adres, ve svém datovém regionu v Evropské unii.",
       "OVHcloud provozuje v Evropské unii model AI, na kterém běží asistent. Co dostává, popisuje oddíl o asistentovi níže.",
@@ -69,9 +69,9 @@
       "Model běží v OVHcloud AI Endpoints v Evropské unii (Gravelines, Francie). OVHcloud otázky ani odpovědi neukládá a nepoužívá je k trénování modelů.",
       "Aby šlo najít a opravit chyby, zaznamenává se otázka, kterou odešlete, když je panel nastaven na „Metoda a aplikace“, jako trasa v LangSmith, který provozuje společnost LangChain, Inc.: vaše otázka, předchozí zprávy té konverzace, úryvky z dokumentace a článků a odpověď, případně chyba, když zpracování otázky selže. Trasy se ukládají v Evropské unii (Nizozemsko) a po 14 dnech se mažou. LangChain je americká společnost a může k nim přistupovat ze Spojených států; tento přenos kryjí standardní smluvní doložky EU v její smlouvě o zpracování a o jejich kopii si můžete napsat na výše uvedenou adresu. Zda je panel nastaven na „Metoda a aplikace“, nebo na projekt, ukazuje jeho horní část. I na stránce projektu může být panel nastaven na „Metoda a aplikace“. Jméno nebo cokoli jiného o projektu, co do takové otázky napíšete, se zaznamená.",
       "Když je panel nastaven na projekt, do LangSmith se nezaznamená nic: ani vaše otázka, ani konverzace, ani úryvky, ani údaje projektu, ani odpověď. Serverový záznam o otázce neobsahuje žádný její text. Je v něm ID vašeho účtu, časy, počty, model, použité stránky dokumentace, informace, zda čísla a citace prošly kontrolou, a při selhání druh chyby. Dříve se zaznamenávaly i tyto otázky a služba v nich nahrazovala jména a pozice, které rozpoznala, označením jako „Expert 1“. I tyto trasy se po 14 dnech mažou.",
-      "Konverzace se uchovává jen v záložce vašeho prohlížeče a služba ji na svých serverech neukládá. Odhlášením se konverzace smaže. Zavřením záložky také skončí, ale prohlížeč ji může vrátit, když záložku znovu otevře nebo obnoví svá okna, proto se na sdíleném počítači odhlaste.",
+      "Konverzace se uchovává jen v záložce vašeho prohlížeče. Kromě čtrnáctidenního záznamu popsaného výše ji služba na svých serverech neukládá. Odhlášením se konverzace smaže. Zavřením záložky také skončí, ale prohlížeč ji může vrátit, když záložku znovu otevře nebo obnoví svá okna, proto se na sdíleném počítači odhlaste.",
       "Vaše vlastní otázky a názory se posílají, aby služba mohla poskytnout to, o co žádáte (čl. 6 odst. 1 písm. b) GDPR). Odesílání názorů ostatních členů k modelu stojí na oprávněném zájmu podle čl. 6 odst. 1 písm. f): zájmu členů porozumět společnému výsledku. Na oprávněném zájmu stojí i trasy: zájmu správce na správných odpovědích asistenta.",
-      "Můžete vznést námitku. V profilu zapněte „Skrýt moje názory před asistentem ostatních členů“. Od té chvíle asistent ostatních členů vaše názory vůbec nevidí: ani jméno, ani pozici, ani hodnoty. Váš vlastní asistent vám je ukazuje dál. Výsledek projektu, třeba průměr a počet expertů, se počítá jako dřív a váš názor v něm zůstává. Pokud v projektu nikdo jiný námitku nevznesl, dají se vaše hodnoty dopočítat z výsledku a ostatních názorů; asistent má tento výpočet zakázaný. Ostatní členové si také mohou všimnout, že jeden názor chybí.",
+      "Můžete vznést námitku. V profilu zapněte „Skrýt moje názory před asistentem ostatních členů“. Od té chvíle asistent ostatních členů vaše názory vůbec nevidí: ani jméno, ani pozici, ani hodnoty. Dřívější odpověď ale může zůstat v konverzaci jiného člena a s jeho další otázkou se k modelu odešle znovu. Váš vlastní asistent vám je ukazuje dál. Výsledek projektu, třeba průměr a počet expertů, se počítá jako dřív a váš názor v něm zůstává. Pokud v projektu nikdo jiný námitku nevznesl, dají se vaše hodnoty dopočítat z výsledku a ostatních názorů; asistent má tento výpočet zakázaný. Ostatní členové si také mohou všimnout, že jeden názor chybí.",
       "Do asistenta nepište citlivé údaje, například o zdraví nebo kontakty na jiné lidi."
     ],
     "outro": "V trase není e-mailová adresa, ID účtu ani IP adresa, takže ji na žádost nelze přiřadit k vašemu účtu. Všechny trasy se proto mažou po 14 dnech bez ohledu na žádost."
@@ -80,7 +80,7 @@
     "heading": "Vaše práva a jak je uplatnit",
     "intro": "GDPR vám k těmto údajům dává práva. Dvě z nich jsou už tlačítka ve vašem profilu:",
     "items": [
-      "Stáhnout vše, co o vás služba uchovává, jedním souborem.",
+      "Stáhnout svá data v jednom souboru: profil, projekty, které organizujete (i s výsledky), projekty, do kterých jste se zapojili, své názory a pozvánky, které jste dostali.",
       "Smazat účet i vše, co obsahuje. Projekty, které organizujete, je nutné vyřešit nejdříve a dialog se na každý z nich zeptá: předat jinému členovi, nebo smazat i s názory. Předaný projekt zůstává, stejně jako názory ostatních členů. Smazání nelze vzít zpět.",
       "Kdykoli opravit své jméno a příjmení. E-mailovou adresu v aplikaci změnit nelze; o její opravu napište na výše uvedenou adresu.",
       "Vznést námitku proti zpracování nebo požádat o jeho omezení písemně na výše uvedené adrese."

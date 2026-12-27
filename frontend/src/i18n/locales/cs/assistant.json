@@ -15,7 +15,8 @@
     "title": "Asistent",
     "scopeProject": "Projekt „{{name}}“",
     "scopeGeneral": "Metoda a aplikace",
-    "seesOnly": "Vidí jen to, co v projektu vidíte vy. Otázky odcházejí k modelu AI v EU.",
+    "seesOnly": "Vidí jen to, co v projektu vidíte vy.",
+    "goesTo": "Otázky odcházejí k modelu AI v EU.",
     "clear": "Vymazat konverzaci",
     "clearConfirm": "Vymazat konverzaci? Nelze vrátit zpět.",
     "clearYes": "Vymazat",
@@ -25,7 +26,8 @@
   "empty": {
     "titleProject": "Zeptejte se na tento projekt",
     "titleGeneral": "Zeptejte se na metodu nebo aplikaci",
-    "hint": "Odpovědi vycházejí z dokumentace a z dat tohoto projektu. Za každým tvrzením je zdroj.",
+    "hintProject": "Odpovědi vycházejí z dokumentace a z dat tohoto projektu.",
+    "hintGeneral": "Odpovědi vycházejí z dokumentace.",
     "suggestionsProject": [
       "Co výsledek znamená?",
       "Co znamená úroveň spolehlivosti?",
@@ -53,7 +55,7 @@
     "ready": "Odpověď je hotová",
     "sources": "Zdroje",
     "localCopy": "Místní kopie",
-    "localHint": "Z diplomové práce a článků, které nemají veřejnou stránku.",
+    "localHint": "Z bakalářské práce a článků. Nejsou součástí veřejné dokumentace.",
     "publicLayer": "Dokumentace",
     "openSource": "Otevřít stránku",
     "noSuchSource": "Zdroj neexistuje",
@@ -117,7 +119,7 @@
         "title": "Omezení",
         "rate": "Za hodinu můžete poslat nejvýše 60 zpráv. Po dosažení limitu vám asistent řekne, kolik minut počkat.",
         "time": "Odpověď může trvat až minutu.",
-        "storage": "Konverzace se do vašeho účtu neukládá. Zůstává jen v této záložce prohlížeče.",
+        "storage": "Konverzace se do vašeho účtu neukládá. Otázka poslaná z panelu „Metoda a aplikace“ se ale i s předchozími zprávami a odpovědí zaznamená a 14 dní uchovává.",
         "history": "V dlouhé konverzaci se starší zprávy s novými otázkami už neposílají, takže k nim asistent přestane přihlížet."
       },
       "data": {
@@ -129,7 +131,7 @@
     },
     "tour": {
       "title": "Zeptejte se asistenta",
-      "body": "Nevíte, co znamená výsledek nebo pojem? Klikněte v horní liště na tlačítko asistenta <icon/> a zeptejte se vlastními slovy. Zná metodu BeCoMe a projekty, jejichž jste členem. Je to AI a může se mýlit, proto důležité věci ověřte na stránce výsledku.",
+      "body": "Nevíte, co znamená výsledek nebo pojem? Klikněte v horní liště na tlačítko asistenta <icon/> a zeptejte se vlastními slovy. Zná metodu BeCoMe, a když ho otevřete na stránce projektu, zná i daný projekt. Je to AI a může se mýlit, proto důležité věci ověřte na stránce výsledku.",
       "hint": "Více v <docs>dokumentaci<sr>, otevře se v nové záložce</sr></docs>, v části Asistent."
     }
   }

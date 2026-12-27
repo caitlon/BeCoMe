@@ -177,11 +177,23 @@ describe('AssistantPanel', () => {
     expect(screen.getByText('What does the result mean?')).toBeInTheDocument();
   });
 
+  it('says what it sees of an open project, and promises no source after a claim', () => {
+    renderPanel({ projectId: 'p1' });
+
+    expect(screen.getByText(/^Answers come from the documentation and from this project’s data\.$/)).toBeInTheDocument();
+    expect(
+      screen.getByText('Sees only what you see in this project. Your questions go to an AI model in the EU.'),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/source/)).not.toBeInTheDocument();
+  });
+
   it('shows the general empty state and suggestions with no project', () => {
     renderPanel();
 
     expect(screen.getByText('Ask about the method or the app')).toBeInTheDocument();
-    expect(screen.getByText('Sees only what you see in this project. Your questions go to an AI model in the EU.')).toBeInTheDocument();
+    expect(screen.getByText(/^Answers come from the documentation\.$/)).toBeInTheDocument();
+    expect(screen.getByText('Your questions go to an AI model in the EU.')).toBeInTheDocument();
+    expect(screen.queryByText(/this project/)).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'What is a fuzzy opinion?' })).toBeInTheDocument();
     expect(screen.getByText('The assistant can be wrong. Check the result page.')).toBeInTheDocument();
   });

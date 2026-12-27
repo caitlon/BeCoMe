@@ -177,7 +177,7 @@ describe('AssistantMessage', () => {
 
       expect(screen.queryByRole('link', { name: 'Open the page' })).not.toBeInTheDocument();
       expect(document.body.innerHTML).not.toContain('example.com/leak');
-      expect(screen.getAllByText(/thesis and articles, which have no public page/).length).toBeGreaterThan(0);
+      expect(screen.getAllByText(/^From the thesis and the articles\. They are not part of the public documentation\.$/).length).toBeGreaterThan(0);
     });
 
     it('shows no Local copy badge for a public source', () => {
@@ -688,7 +688,7 @@ describe('AssistantMessage', () => {
       expect(screen.getByText('Místní kopie')).toBeInTheDocument();
       expect(screen.getByText('Místní kopie')).toHaveAttribute(
         'title',
-        'Z diplomové práce a článků, které nemají veřejnou stránku.'
+        'Z bakalářské práce a článků. Nejsou součástí veřejné dokumentace.'
       );
       expect(screen.getByText('Čísla, která zdroje nepotvrzují: 17')).toBeInTheDocument();
       expect(screen.getByText('Citace odkazuje na neexistující zdroj.')).toBeInTheDocument();

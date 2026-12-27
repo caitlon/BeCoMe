@@ -15,7 +15,8 @@
     "title": "Assistant",
     "scopeProject": "Project “{{name}}”",
     "scopeGeneral": "Method and app",
-    "seesOnly": "Sees only what you see in this project. Your questions go to an AI model in the EU.",
+    "seesOnly": "Sees only what you see in this project.",
+    "goesTo": "Your questions go to an AI model in the EU.",
     "clear": "Clear conversation",
     "clearConfirm": "Clear the conversation? This cannot be undone.",
     "clearYes": "Clear",
@@ -25,7 +26,8 @@
   "empty": {
     "titleProject": "Ask about this project",
     "titleGeneral": "Ask about the method or the app",
-    "hint": "Answers come from the documentation and from this project’s data. Every claim is followed by its source.",
+    "hintProject": "Answers come from the documentation and from this project’s data.",
+    "hintGeneral": "Answers come from the documentation.",
     "suggestionsProject": [
       "What does the result mean?",
       "What does the confidence level mean?",
@@ -53,7 +55,7 @@
     "ready": "Answer ready",
     "sources": "Sources",
     "localCopy": "Local copy",
-    "localHint": "From the thesis and articles, which have no public page.",
+    "localHint": "From the thesis and the articles. They are not part of the public documentation.",
     "publicLayer": "Documentation",
     "openSource": "Open the page",
     "noSuchSource": "No such source",
@@ -117,7 +119,7 @@
         "title": "Limits",
         "rate": "You can send up to 60 messages an hour. When you reach the limit, the assistant tells you how many minutes to wait.",
         "time": "An answer can take up to a minute.",
-        "storage": "The conversation is not saved to your account. It stays only in this browser tab.",
+        "storage": "The conversation is not saved to your account. A question sent from \"Method and app\" is recorded with the earlier messages and the answer, and kept for 14 days.",
         "history": "In a long conversation, older messages are no longer sent with new questions, so the assistant stops taking them into account."
       },
       "data": {
@@ -129,7 +131,7 @@
     },
     "tour": {
       "title": "Ask the assistant",
-      "body": "Not sure what a result or a term means? Click the assistant button <icon/> in the top bar and ask in your own words. It knows the BeCoMe method and the projects you are a member of. It is an AI and can be wrong, so check what matters on the result page.",
+      "body": "Not sure what a result or a term means? Click the assistant button <icon/> in the top bar and ask in your own words. It knows the BeCoMe method and, when you open it on the page of a project, that project. It is an AI and can be wrong, so check what matters on the result page.",
       "hint": "More in the <docs>documentation<sr>, opens in new tab</sr></docs>, section Assistant."
     }
   }
