@@ -21,9 +21,10 @@ cannot hear the difference.
 
 ## How it answers
 
-Each expert gives three numbers rather than one: the lowest value they would accept, the value they
-prefer most, and the highest. That is a fuzzy triangular number, and it lets someone say
-"around forty, but I could live with thirty-seven" without claiming a precision they do not have.
+Each expert gives three numbers rather than one: the lowest and the highest value they still find
+plausible, and their best guess. That is a fuzzy triangular number, and it lets someone say
+"around forty, though thirty-seven is still plausible" without claiming a precision they do not
+have.
 
 The method then computes two things the panel already implies. The **average** shows where the
 opinions sit in aggregate. The **median** shows where the middle of the panel sits, and it barely

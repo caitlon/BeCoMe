@@ -69,9 +69,9 @@ A fuzzy triangular number is denoted as: **FTN(A, C, B)** or **(A, C, B)**
 #### Example
 
 An expert estimates project duration:
-- Optimistic: 5 days (minimum)
-- Most preferred: 8 days (peak)
-- Pessimistic: 12 days (maximum)
+- Lowest: 5 days (minimum)
+- Best guess: 8 days (peak)
+- Highest: 12 days (maximum)
 
 This is represented as: **FTN(5, 8, 12)**
 

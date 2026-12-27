@@ -14,19 +14,25 @@ An expert who says 60 with a range of 40 to 80 and an expert who says 60 with a 
 have said different things, and a method that averages single numbers cannot hear the difference.
 
 So an opinion here is a **fuzzy opinion**: three numbers that say what you think and how sure you
-are. The **lower** bound is the pessimistic end of what is realistic, the **peak** is the single
-most preferred value, and the **upper** bound is the optimistic end. They must satisfy
-`lower ≤ peak ≤ upper`, and the form will refuse anything else.
+are. The form asks for them in this order: the **lowest** and the **highest** value that you still
+find plausible, and your **best guess**. The best guess has to lie between the other two or be equal
+to one of them, and the form refuses anything else.
+
+The names and the order of the fields are these since `v1.12.0-beta`. Before that version the form
+asked for a lower, a peak and an upper value, so an estimate from that time answers a question in
+other words.
 
 ![The opinion form: position, and the three estimate fields](img/project-opinions.png)
 
 ## The three ways to answer
 
 **A fuzzy triangular number** is the normal case, and the one to reach for by default. Enter three
-different values: `(40, 60, 80)` says "sixty, and I would accept anything from forty to eighty".
+different values: `(40, 60, 80)` says "sixty, and anything from forty to eighty still seems
+plausible to me". The brackets hold the lowest value, the best guess and the highest value.
 
 Widening your range does not weaken your vote, which is worth saying because most people assume the
-opposite. Take a panel of four and vary only the fourth opinion's width, keeping its peak at 60:
+opposite. Take a panel of four and vary only the fourth opinion's width, keeping its best guess at
+60:
 
 | Fourth opinion | Compromise | Centroid |
 |---|---|---|
@@ -34,8 +40,8 @@ opposite. Take a panel of four and vary only the fourth opinion's width, keeping
 | `(40, 60, 80)` | `(33.75, 47.50, 61.25)` | 47.50 |
 | `(20, 60, 100)` | `(26.25, 47.50, 68.75)` | 47.50 |
 
-Here the compromise gets wider and its centroid stays at 47.50. That holds in general: when you
-move your lower bound down and your upper bound up by the same amount and keep the peak, the
+Here the compromise gets wider and its centroid stays at 47.50. That holds in general: when you move
+your lowest value down and your highest value up by the same amount and keep the best guess, the
 centroid of the compromise does not move. The centroid is the center of gravity of the triangle, as
 defined in [reading the result](reading-the-result.md). The peak of the compromise can shift, and
 the compromise can even get narrower, only when two opinions have exactly the same centroid. An
@@ -49,9 +55,10 @@ earned.
 
 **An agreement answer** is what the method offers for "should we" questions instead of "how much"
 ones, on a scale of 0 to 100 with no unit. Enter triangles on that scale as above: 0 is strongly
-disagree and 100 is strongly agree, and `(60, 75, 90)` is "rather agree, with some doubt". The
-result screen turns the compromise into a position in words and a recommendation, described under
-[reading an agreement result](reading-the-result.md#reading-an-agreement-result).
+disagree and 100 is strongly agree, and `(60, 75, 90)`, with 60 as the lowest value, 75 as the best
+guess and 90 as the highest, is "rather agree, with some doubt". The result screen turns the
+compromise into a position in words and a recommendation, described under [reading an agreement
+result](reading-the-result.md#reading-an-agreement-result).
 
 ## When the result appears
 
