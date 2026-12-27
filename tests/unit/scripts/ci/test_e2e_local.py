@@ -84,6 +84,7 @@ class OverIPv6(HTTPServer):
 class OtherOverIPv6(Healthy):
     def do_GET(self):
         if os.environ["STUB_IPV6_ANSWERS"] == "0":
+            (state / "held").touch()
             time.sleep(30)
             return
         self.send_response(200)
@@ -336,9 +337,10 @@ def test_another_server_that_never_answers_does_not_hold_the_script(stubs: Path)
     """GIVEN another server that takes the connection in silence, THEN the script still gives up."""
     started = time.monotonic()
 
-    process = _run(stubs, "playwright", STUB_IPV6_ANSWERS="0", E2E_API_TRIES="2")
+    process = _run(stubs, "playwright", STUB_IPV6_ANSWERS="0", E2E_API_TRIES="3")
 
     assert process.returncode == 1, process.stdout + process.stderr
     assert not _calls(stubs, "npx")
+    assert (stubs / "held").exists(), "the other server was never asked"
     # The other server lets go of a request only after 30 s.
     assert time.monotonic() - started < 25
