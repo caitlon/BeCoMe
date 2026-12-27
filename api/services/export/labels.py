@@ -34,15 +34,15 @@ class ResultLabels:
     col_peak: str
     col_upper: str
     col_centroid: str
+    opinion_lower: str
+    opinion_peak: str
+    opinion_upper: str
     legend_mean: str
     legend_median: str
     best_short: str
     result_value: str
     confidence_share: str
     supporting_calcs: str
-    lower_desc: str
-    peak_desc: str
-    upper_desc: str
     confidence_levels: dict[str, str]
     likert_decisions: dict[int, str]
 
@@ -68,15 +68,15 @@ _EN = ResultLabels(
     col_peak="Peak",
     col_upper="Upper",
     col_centroid="Centroid",
+    opinion_lower="Low",
+    opinion_peak="Guess",
+    opinion_upper="High",
     legend_mean="Arithmetic mean",
     legend_median="Median",
-    best_short="Best",
+    best_short="BeCoMe",
     result_value="Result value",
     confidence_share="{percent}% of the scale",
     supporting_calcs="Supporting calculations",
-    lower_desc="Lower (pessimistic)",
-    peak_desc="Peak (most preferred)",
-    upper_desc="Upper (optimistic)",
     confidence_levels={
         "high": "High Confidence",
         "moderate": "Moderate Confidence",
@@ -112,15 +112,15 @@ _CS = ResultLabels(
     col_peak="Vrchol",
     col_upper="Horní",
     col_centroid="Těžiště",
+    opinion_lower="Nejn.",
+    opinion_peak="Odhad",
+    opinion_upper="Nejv.",
     legend_mean="Aritmetický průměr",
     legend_median="Medián",
-    best_short="Nejlepší",
+    best_short="BeCoMe",
     result_value="Výsledná hodnota",
     confidence_share="{percent} % rozsahu",
     supporting_calcs="Pomocné výpočty",
-    lower_desc="Dolní (pesimistický)",
-    peak_desc="Vrchol (nejvhodnější)",
-    upper_desc="Horní (optimistický)",
     confidence_levels={
         "high": "Vysoká spolehlivost",
         "moderate": "Střední spolehlivost",

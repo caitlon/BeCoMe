@@ -100,8 +100,8 @@ Expert2 | 12 | 18 | 25
 ...
 ```
 
-Lower, Peak, and Upper represent the fuzzy triangular number: the pessimistic, most likely, and
-optimistic estimates.
+Lower, Peak, and Upper represent the fuzzy triangular number: the lowest value, the best guess and
+the highest value of the expert.
 
 ## Custom data
 

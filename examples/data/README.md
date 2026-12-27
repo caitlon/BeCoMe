@@ -33,7 +33,7 @@ Expert1 | 10 | 15 | 20
 Expert2 | 12 | 18 | 25
 ```
 
-**Lower**, **Peak**, **Upper** form a fuzzy triangular number (pessimistic, most likely, optimistic). Constraint: Lower ≤ Peak ≤ Upper. For Likert scale data, all three values are equal.
+**Lower**, **Peak**, **Upper** form a fuzzy triangular number: the lowest value, the best guess and the highest value of the expert. Constraint: Lower ≤ Peak ≤ Upper. For Likert scale data, all three values are equal.
 
 ## Datasets
 

@@ -68,6 +68,21 @@ class TestCsvResultRenderer:
         assert "Aggregated results" in text
         assert "Rather disagree" in text
 
+    @pytest.mark.parametrize(
+        ("lang", "heads"),
+        [
+            (ReportLang.EN, "Lower,Peak,Upper"),
+            (ReportLang.CS, "Doln\u00ed,Vrchol,Horn\u00ed"),
+        ],
+    )
+    def test_both_tables_keep_the_names_of_the_calculated_values(
+        self, export_data: ResultExportData, lang: ReportLang, heads: str
+    ):
+        """The headers are what people's spreadsheets already read, so the experts' table
+        keeps them too."""
+        text = CsvResultRenderer().render(export_data, get_labels(lang)).decode("utf-8-sig")
+        assert text.count(heads) == 2
+
     def test_render_uses_czech_labels(self, export_data: ResultExportData):
         """Requesting Czech localizes both the headers and the Likert decision."""
         text = (
@@ -197,6 +212,11 @@ class TestResultLabels:
     def test_every_likert_level_has_a_decision_text(self, lang: ReportLang):
         """The renderers look a level up directly, so no language may miss one."""
         assert set(get_labels(lang).likert_decisions) == set(_LEVELS)
+
+    @pytest.mark.parametrize("lang", list(ReportLang))
+    def test_the_compromise_is_named_by_the_method_in_a_chart(self, lang: ReportLang):
+        """The line of the best compromise is labelled with the method's name."""
+        assert get_labels(lang).best_short == "BeCoMe"
 
 
 class TestRendererFactory:

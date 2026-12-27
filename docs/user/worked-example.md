@@ -20,7 +20,7 @@ here are genuinely awkward.
 
 The scale runs from 0 to 100 with the unit `%`. Thirteen experts answered.
 
-| Expert | Lower | Peak | Upper |
+| Expert | Lowest | Best guess | Highest |
 |---|---|---|---|
 | Hydrologist 1 | 37 | 42 | 47 |
 | Hydrologist 2 | 42 | 50 | 50 |
@@ -36,10 +36,10 @@ The scale runs from 0 to 100 with the unit `%`. Thirteen experts answered.
 | Land owner 2 | 0 | 0 | 2 |
 | Land owner 3 | 0 | 2 | 3 |
 
-Read the column of peaks and the panel splits in two. Five of them, the two hydrologists, risk
-management, the rescue coordinator and one municipality, want 38 to 50 percent. The land owners, whose fields those
-would be, say 0 to 3. Nobody is being unreasonable and nobody is near the middle. There is no
-opinion at 25.
+Read the column of best guesses and the panel splits in two. Five of them, the two hydrologists,
+risk management, the rescue coordinator and one municipality, want 38 to 50 percent. The land
+owners, whose fields those would be, say 0 to 3. Nobody is being unreasonable and nobody is near the
+middle. There is no opinion at 25.
 
 ## What the method returned
 
@@ -113,9 +113,9 @@ triangle reaches, and the mean just past it, at the start of the gap.
 ## What to say when you quote it
 
 Quote 14.31 percent on its own and you imply a panel that broadly settled around fourteen. It did
-not. Exactly one of the thirteen is anywhere near that figure: the economist, whose peak is 14 and
-whose range is the only one on the list containing 14.31. Every other opinion sits in one camp or
-the other, and 14.31 falls in the gap between them.
+not. Exactly one of the thirteen is anywhere near that figure: the economist, whose best guess is 14
+and whose range is the only one on the list containing 14.31. Every other opinion sits in one camp
+or the other, and 14.31 falls in the gap between them.
 
 So the answer to this question is not "14.31 percent". It is "14.31 percent, from a panel that
 split into two camps roughly 40 percent apart, and here is the chart".

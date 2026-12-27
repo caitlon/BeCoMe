@@ -89,12 +89,12 @@ class TestPlaceLabels:
         # GIVEN the three measures with labels as wide as they print
         register_fonts()
         names = {
-            "en": ("Arithmetic mean 28.10", "Median 38.00", "Best 33.05"),
-            "cs": ("Aritmetický průměr 28.10", "Medián 38.00", "Nejlepší 33.05 ± 4.95"),
+            "en": ("Arithmetic mean 28.10", "Median 38.00", "BeCoMe 33.05"),
+            "cs": ("Aritmetický průměr 28.10", "Medián 38.00", "BeCoMe 33.05 ± 4.95"),
             "long": (
                 "Aritmetický průměr 1250000.00",
                 "Medián 1250000.00",
-                "Nejlepší 1250000.00 ± 125000.00",
+                "BeCoMe 1250000.00 ± 125000.00",
             ),
         }[texts]
         xs = (mean_x, median_x, (mean_x + median_x) / 2)

@@ -470,9 +470,9 @@ class PdfResultRenderer(ResultRenderer):
         triple = Table(
             [
                 [
-                    Paragraph(_escape(labels.lower_desc), caption),
-                    Paragraph(_escape(labels.peak_desc), caption),
-                    Paragraph(_escape(labels.upper_desc), caption),
+                    Paragraph(_escape(labels.col_lower), caption),
+                    Paragraph(_escape(labels.col_peak), caption),
+                    Paragraph(_escape(labels.col_upper), caption),
                 ],
                 [
                     Paragraph(_n2(data.best_compromise.lower), _mono_centered(ink)),
@@ -634,9 +634,9 @@ class PdfResultRenderer(ResultRenderer):
         header: list[object] = [
             labels.col_expert,
             labels.col_position,
-            labels.col_lower,
-            labels.col_peak,
-            labels.col_upper,
+            labels.opinion_lower,
+            labels.opinion_peak,
+            labels.opinion_upper,
             labels.col_centroid,
         ]
         rows: list[list[object]] = [header]

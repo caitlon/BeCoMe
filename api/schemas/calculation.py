@@ -19,9 +19,9 @@ class ExpertInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     name: str = Field(..., min_length=1, max_length=200, description="Expert name or identifier")
-    lower: float = Field(..., description="Lower bound (pessimistic estimate)")
-    peak: float = Field(..., description="Peak value (most preferred)")
-    upper: float = Field(..., description="Upper bound (optimistic estimate)")
+    lower: float = Field(..., description="Lowest value the expert still finds plausible")
+    peak: float = Field(..., description="The expert's best guess")
+    upper: float = Field(..., description="Highest value the expert still finds plausible")
 
     @model_validator(mode="after")
     def validate_fuzzy(self) -> Self:
@@ -65,9 +65,9 @@ class FuzzyNumberOutput(BaseModel):
     def from_bounds(cls, lower: float, peak: float, upper: float) -> "FuzzyNumberOutput":
         """Create from raw triangular bounds, computing the centroid.
 
-        :param lower: Lower bound (pessimistic estimate).
-        :param peak: Peak value (most preferred).
-        :param upper: Upper bound (optimistic estimate).
+        :param lower: Lower bound.
+        :param peak: Peak value.
+        :param upper: Upper bound.
         :return: FuzzyNumberOutput with the centroid computed from the bounds.
         """
         return cls(

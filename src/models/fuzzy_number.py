@@ -15,9 +15,9 @@ def triangular_centroid(lower_bound: float, peak: float, upper_bound: float) -> 
     Formula (from article, equation 9):
         Gx = (A + C + B) / 3
 
-    :param lower_bound: Minimum value (pessimistic estimate)
-    :param peak: Most likely value
-    :param upper_bound: Maximum value (optimistic estimate)
+    :param lower_bound: Minimum value
+    :param peak: Peak value
+    :param upper_bound: Maximum value
     :return: The centroid value as a float
 
     >>> triangular_centroid(5.0, 10.0, 15.0)
@@ -33,13 +33,13 @@ class FuzzyTriangleNumber:
 
     A fuzzy triangular number is defined by:
     - lower_bound (A): the minimum possible value
-    - peak (C): the most likely value
+    - peak (C): the value at the peak of the triangle
     - upper_bound (B): the maximum possible value
 
     Constraint: lower_bound <= peak <= upper_bound
 
     :ivar lower_bound: Minimum value of the fuzzy number
-    :ivar peak: Most likely value of the fuzzy number
+    :ivar peak: Peak value of the fuzzy number
     :ivar upper_bound: Maximum value of the fuzzy number
     :ivar centroid: Center of gravity of the fuzzy number (computed property)
     :raises ValueError: If the constraint lower_bound <= peak <= upper_bound is violated

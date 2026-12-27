@@ -43,7 +43,7 @@ Which is why the chart is not decoration.
 ## What the chart shows
 
 The horizontal axis is your scale. The vertical axis is membership, running from 0 to 1: how
-strongly a value belongs to an opinion. A triangle peaks at 1 at the expert's most preferred value and
+strongly a value belongs to an opinion. A triangle peaks at 1 at the expert's best guess and
 falls to 0 at the bounds.
 
 Thin grey triangles are individual opinions. The three lines of the result carry their names and
@@ -87,8 +87,9 @@ measured from 0 to 100, give it a unit such as `%`, and the verdict does not app
 
 ## Words used on this page
 
-**Fuzzy triangular number.** Three values, lower and peak and upper, forming a triangle. It says
-both what you think and how sure you are.
+**Fuzzy triangular number.** Three values, lower and peak and upper, forming a triangle. In an
+opinion they are the lowest value, the best guess and the highest value, and they say both what you
+think and how sure you are.
 
 **Centroid.** The center of gravity of a triangle, `(lower + peak + upper) / 3`. It collapses a
 fuzzy number back to one figure when you need to sort or compare.
