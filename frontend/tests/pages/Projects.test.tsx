@@ -193,14 +193,14 @@ describe('Projects', () => {
       });
     });
 
-    it('shows admin badge for admin role', async () => {
+    it('shows the organizer badge for admin role', async () => {
       const projects = [createProjectWithRole({ role: 'admin' })];
       mockApi.getProjects.mockResolvedValue(projects);
 
       render(<Projects />);
 
       await waitFor(() => {
-        expect(screen.getByText(/admin/i)).toBeInTheDocument();
+        expect(screen.getByText('Organizer')).toBeInTheDocument();
       });
     });
 
@@ -281,7 +281,7 @@ describe('Projects', () => {
   });
 
   describe('Project Actions', () => {
-    it('admin project has role admin badge', async () => {
+    it('admin project has the organizer badge', async () => {
       const projects = [createProjectWithRole({ name: 'Admin Project', role: 'admin' })];
       mockApi.getProjects.mockResolvedValue(projects);
 
@@ -289,8 +289,8 @@ describe('Projects', () => {
 
       await waitFor(() => {
         expect(screen.getByText('Admin Project')).toBeInTheDocument();
-        // Admin badge should be visible
-        expect(screen.getByText('Admin')).toBeInTheDocument();
+        // Organizer badge should be visible
+        expect(screen.getByText('Organizer')).toBeInTheDocument();
       });
     });
 
@@ -770,7 +770,9 @@ describe('Projects', () => {
 
       const inviteItem = screen.getByRole('menuitem', { name: /invite expert/i });
       expect(inviteItem).toHaveAttribute('aria-disabled', 'true');
-      expect(inviteItem).toHaveTextContent(/example project already has its thirteen experts/i);
+      expect(inviteItem).toHaveTextContent(
+        'The example project takes no invitations, so create your own project to invite experts.'
+      );
 
       await user.click(inviteItem);
 

@@ -41,7 +41,7 @@ describe('MemberProfileDialog - Basic Rendering', () => {
     render(<MemberProfileDialog member={member} opinion={null} onOpenChange={vi.fn()} />);
 
     const dialog = screen.getByRole('dialog');
-    expect(within(dialog).getByText('Admin')).toBeInTheDocument();
+    expect(within(dialog).getByText('Organizer')).toBeInTheDocument();
   });
 
   it('handles member with null last_name', () => {

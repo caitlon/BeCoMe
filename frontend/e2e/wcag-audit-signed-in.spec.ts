@@ -207,8 +207,8 @@ for (const theme of ['light', 'dark'] as const) {
         await auditDialog(page, 'dialog', 'Grace Expert');
         await page.getByRole('button', { name: 'Remove Grace Expert from team' }).click();
         await auditDialog(page, 'alertdialog', 'Remove from the project?');
-        await page.getByRole('button', { name: 'Make Grace Expert the owner' }).click();
-        await auditDialog(page, 'alertdialog', 'Transfer ownership?');
+        await page.getByRole('button', { name: 'Make Grace Expert the organizer' }).click();
+        await auditDialog(page, 'alertdialog', 'Change the organizer?');
         await page.getByRole('button', { name: 'Revoke the invitation for Lucie Vesela' }).click();
         await auditDialog(page, 'alertdialog', 'Revoke the invitation?');
 

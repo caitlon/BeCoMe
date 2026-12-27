@@ -349,7 +349,7 @@ describe('TeamTable - Member Row Interaction', () => {
     await user.tab();
     expect(screen.getByRole('button', { name: 'Jane Smith' })).toHaveFocus();
     await user.tab();
-    expect(screen.getByRole('button', { name: /make jane smith the owner/i })).toHaveFocus();
+    expect(screen.getByRole('button', { name: /make jane smith the organizer/i })).toHaveFocus();
     await user.tab();
     expect(screen.getByRole('button', { name: /remove jane smith from team/i })).toHaveFocus();
   });

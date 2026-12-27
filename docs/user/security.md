@@ -28,11 +28,11 @@ retired. The whole session is then revoked rather than left running beside the t
 ## Who can see your opinions
 
 Inside BeCoMe, the members of the project and nobody else. What the assistant sends to its model is
-listed [below](#what-the-assistant-sends). A project is visible to its owner and the experts
+listed [below](#what-the-assistant-sends). A project is visible to its organizer and the experts
 invited into it. Your opinion carries your name, so a panel is not anonymous: everyone in the room
 can see who said what, which is the point of a panel and worth knowing before you answer.
 
-When an admin removes someone from a project, that person's opinion is deleted in the same
+When the organizer removes someone from a project, that person's opinion is deleted in the same
 operation and the result is recalculated without it. The opinion does not linger in the project
 after the person has gone.
 
@@ -67,14 +67,14 @@ the panel is set to a project, nothing of the turn is recorded in the trace stor
 ## Taking your data out
 
 **Export.** One request returns everything the system holds about you as a JSON file: your profile,
-the projects you own with their results, the projects you joined, every opinion you have given, and
-the invitations you received. It does not include invitations you sent, because those are about the
-person you sent them to.
+the projects you organize with their results, the projects you joined, every opinion you have given,
+and the invitations you received. It does not include invitations you sent, because those are about
+the person you sent them to.
 
 **Deletion.** Deleting your account removes it, along with your profile photo. You confirm it by
-entering your current password. Projects you administer need a decision first: for each one you
+entering your current password. Projects you organize need a decision first: for each one you
 either hand it to another member or delete it.
-The account goes only after every project you own has an answer.
+The account goes only after every project you organize has an answer.
 
 That extra step is deliberate. Without it, one person leaving would silently take a whole panel's
 work with them, including opinions that other people gave.

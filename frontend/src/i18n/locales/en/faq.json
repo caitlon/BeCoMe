@@ -65,7 +65,7 @@
     "intro": "Solutions to common issues you might encounter while using the application.",
     "cantSeeInvitation": {
       "question": "Why can't I see the invitation?",
-      "answer": "Make sure you're signed in with the email address the invitation was created for. The invitation is not sent by email: it appears in your 'Invitations' tab. Only someone who already has an account can be invited, so if you registered after the owner tried, ask them to invite you again."
+      "answer": "Make sure you're signed in with the email address the invitation was created for. The invitation is not sent by email: it appears in your 'Invitations' tab. Only someone who already has an account can be invited, so if you registered after the organizer tried, ask them to invite you again."
     },
     "noResults": {
       "question": "Why aren't results showing?",

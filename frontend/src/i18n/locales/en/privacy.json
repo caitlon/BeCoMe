@@ -2,7 +2,7 @@
   "meta": {
     "title": "Privacy",
     "subtitle": "What this service stores about you, why, and how to take it back.",
-    "updated": "Last updated 26 December 2026"
+    "updated": "Last updated 27 December 2026"
   },
   "controller": {
     "heading": "Who is responsible",
@@ -18,7 +18,7 @@
       "Your password, stored only as a hash. The original is never written down and cannot be recovered from what is stored.",
       "A profile photo, if you upload one.",
       "The dates your account was created and your email confirmed.",
-      "The projects you own or belong to, and the expert opinions you enter in them."
+      "The projects you organize or belong to, and the expert opinions you enter in them."
     ],
     "outro": "Separately from the account, the service keeps server logs. Every request to the API is recorded with its time, the path it asked for, and the IP address it came from, which amounts to a record of what an account did and when. Requests that sign you in, hit a rate limit or fail a form check also record the account involved. Email addresses in those logs are stored as a keyed hash rather than in the clear. There is no advertising and no profiling, and no data is sold or shared with anyone beyond the providers named below."
   },
@@ -81,7 +81,7 @@
     "intro": "The GDPR gives you rights over this data. Two of them are already buttons in your profile:",
     "items": [
       "Download everything the service holds about you, as a single file.",
-      "Delete your account and everything in it. Projects you own have to be dealt with first, and the dialog asks for each one: hand it to another member, or delete it with its opinions. A project you hand over stays, along with the opinions the other members gave it. Deletion cannot be undone.",
+      "Delete your account and everything in it. Projects you organize have to be dealt with first, and the dialog asks for each one: hand it to another member, or delete it with its opinions. A project you hand over stays, along with the opinions the other members gave it. Deletion cannot be undone.",
       "Correct your first and last name at any time. The email address cannot be changed in the app. Write to the address above to have it corrected.",
       "Object to the processing, or ask for it to be restricted, by writing to the address above."
     ],

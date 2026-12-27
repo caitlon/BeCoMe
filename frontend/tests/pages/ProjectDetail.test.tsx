@@ -388,7 +388,7 @@ describe('ProjectDetail - Team Section', () => {
     });
   });
 
-  it('transfers ownership to a member after confirmation', async () => {
+  it('makes a member the organizer after confirmation', async () => {
     const user = userEvent.setup();
     const members = [
       createMember({ user_id: 'user-1', first_name: 'John', last_name: 'Doe', role: 'admin' }),
@@ -399,16 +399,16 @@ describe('ProjectDetail - Team Section', () => {
 
     render(<ProjectDetail />);
 
-    // The "make owner" action is shown for non-admin members in the admin view
+    // The "make organizer" action is shown for non-admin members in the admin view
     const transferButtons = await screen.findAllByRole('button', {
-      name: /make jane smith the owner/i,
+      name: /make jane smith the organizer/i,
     });
     await user.click(transferButtons[0]);
 
     await waitFor(() => {
-      expect(screen.getByText('Transfer ownership?')).toBeInTheDocument();
+      expect(screen.getByText('Change the organizer?')).toBeInTheDocument();
     });
-    await user.click(screen.getByRole('button', { name: 'Transfer ownership' }));
+    await user.click(screen.getByRole('button', { name: 'Make organizer' }));
 
     await waitFor(() => {
       expect(mockApi.transferOwnership).toHaveBeenCalledWith('project-1', 'user-2');
@@ -427,12 +427,12 @@ describe('ProjectDetail - Team Section', () => {
     render(<ProjectDetail />);
 
     const transferButtons = await screen.findAllByRole('button', {
-      name: /make jane smith the owner/i,
+      name: /make jane smith the organizer/i,
     });
     await user.click(transferButtons[0]);
-    await user.click(await screen.findByRole('button', { name: 'Transfer ownership' }));
+    await user.click(await screen.findByRole('button', { name: 'Make organizer' }));
 
-    expect(await screen.findByText('Transferring...')).toBeInTheDocument();
+    expect(await screen.findByText('Handing over...')).toBeInTheDocument();
     expect(screen.queryByText('Deleting...')).not.toBeInTheDocument();
   });
 });
@@ -528,10 +528,10 @@ describe('ProjectDetail - Invitations after losing the admin role', () => {
       createProjectWithRole({ id: 'project-1', name: 'Test Project', role: 'expert' }),
     );
     const transferButtons = await screen.findAllByRole('button', {
-      name: /make jane smith the owner/i,
+      name: /make jane smith the organizer/i,
     });
     await user.click(transferButtons[0]);
-    await user.click(await screen.findByRole('button', { name: 'Transfer ownership' }));
+    await user.click(await screen.findByRole('button', { name: 'Make organizer' }));
 
     await waitFor(() => {
       expect(screen.queryByText('waiting@example.com')).not.toBeInTheDocument();
@@ -608,7 +608,7 @@ describe('ProjectDetail - focus after closing a dialog', () => {
   it.each([
     ['delete', 'admin', /^delete$/i, 'alertdialog'],
     ['invite', 'admin', /invite experts/i, 'dialog'],
-    ['transfer', 'admin', /make jane smith the owner/i, 'alertdialog'],
+    ['transfer', 'admin', /make jane smith the organizer/i, 'alertdialog'],
     ['leave', 'expert', /^leave project$/i, 'alertdialog'],
   ] as const)('returns to the %s button', async (_case, role, name, dialogRole) => {
     const user = userEvent.setup();
@@ -1319,7 +1319,7 @@ describe('ProjectDetail - Leave Project', () => {
     await expectDialogOpenAndProjectRefetched(callsBefore);
   });
 
-  it('explains that the owner cannot leave when the API refuses with admin_cannot_leave', async () => {
+  it('explains that the organizer cannot leave when the API refuses with admin_cannot_leave', async () => {
     const user = userEvent.setup();
     mockApi.leaveProject.mockRejectedValue(
       new HttpError('The project admin cannot leave the project.', 409, 'admin_cannot_leave')
@@ -1335,7 +1335,7 @@ describe('ProjectDetail - Leave Project', () => {
       expect(mockToast).toHaveBeenCalledWith(
         expect.objectContaining({
           description:
-            'The project owner cannot leave the project. Make another member the owner first.',
+            'The organizer cannot leave the project. Make another member the organizer first.',
           variant: 'destructive',
         }),
       );
@@ -2295,7 +2295,7 @@ describe('ProjectDetail - focus after saving an opinion', () => {
   });
 });
 
-describe('ProjectDetail - focus after transferring the ownership', () => {
+describe('ProjectDetail - focus after handing over the organizer role', () => {
   const john = createMember({ user_id: 'user-1', first_name: 'John', last_name: 'Doe', role: 'admin' });
   const jane = createMember({ user_id: 'user-2', first_name: 'Jane', last_name: 'Smith', role: 'expert' });
 
@@ -2306,18 +2306,18 @@ describe('ProjectDetail - focus after transferring the ownership', () => {
     mockApi.transferOwnership.mockResolvedValue(undefined);
   });
 
-  it('moves the focus to the name of the new owner, whose crown button leaves', async () => {
+  it('moves the focus to the name of the new organizer, whose crown button leaves', async () => {
     const user = userEvent.setup();
     const { project } = defaultSetup();
     mockApi.getMembers.mockResolvedValue([john, jane]);
     render(<ProjectDetail />);
-    await press(user, await screen.findByRole('button', { name: 'Make Jane Smith the owner' }));
+    await press(user, await screen.findByRole('button', { name: 'Make Jane Smith the organizer' }));
     const question = await screen.findByRole('alertdialog');
     const members = deferred<unknown[]>();
     mockApi.getMembers.mockReturnValue(members.promise);
     mockApi.getProject.mockResolvedValue({ ...project, role: 'expert' });
 
-    await press(user, within(question).getByRole('button', { name: /transfer/i }));
+    await press(user, within(question).getByRole('button', { name: 'Make organizer' }));
 
     await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
     const target = screen.getByRole('button', { name: 'Jane Smith' });
@@ -2330,7 +2330,7 @@ describe('ProjectDetail - focus after transferring the ownership', () => {
     );
     await waitFor(() =>
       expect(
-        screen.queryByRole('button', { name: 'Make Jane Smith the owner' }),
+        screen.queryByRole('button', { name: 'Make Jane Smith the organizer' }),
       ).not.toBeInTheDocument(),
     );
     expect(target).toHaveFocus();

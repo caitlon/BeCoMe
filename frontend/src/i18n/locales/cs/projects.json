@@ -37,7 +37,7 @@
     "exampleBadge": "Ukázka"
   },
   "roles": {
-    "admin": "Admin",
+    "admin": "Organizátor",
     "expert": "Expert",
     "invited": "Pozváno"
   },
@@ -50,7 +50,7 @@
     "pending_few": "Máte {{count}} čekající pozvánky",
     "pending_many": "Máte {{count}} čekající pozvánky",
     "pending_other": "Máte {{count}} čekajících pozvánek",
-    "invitedBy": "Pozval(a)",
+    "invitedBy": "Pozvání od",
     "invitedDate": "Pozváno"
   },
   "deleteModal": {
@@ -83,8 +83,8 @@
     "createFailed": "Nepodařilo se vytvořit projekt",
     "memberRemoved": "Člen odebrán",
     "removeMemberFailed": "Nepodařilo se odebrat člena",
-    "ownershipTransferred": "Vlastnictví předáno",
-    "transferOwnershipFailed": "Předání vlastnictví se nezdařilo",
+    "ownershipTransferred": "Organizátor změněn",
+    "transferOwnershipFailed": "Organizátora se nepodařilo změnit",
     "leftProject": "Projekt jste opustili",
     "leaveProjectFailed": "Projekt se nepodařilo opustit"
   },
@@ -162,10 +162,9 @@
     "measuresCoincide": "Průměr, medián a nejlepší kompromis se u tohoto projektu shodují.",
     "exampleBanner": {
       "title": "Toto je ukázkový projekt",
-      "body": "Třináct expertů níže pochází z publikované studie protipovodňové ochrany a nejsou to skuteční lidé. Přidejte svůj názor a uvidíte, jak se kompromis posune, nebo projekt smažte, pokud ho nepotřebujete.",
+      "body": "Experti níže pocházejí z publikované studie protipovodňové ochrany a nejsou to skuteční lidé. Přidejte svůj názor a uvidíte, jak se kompromis posune, nebo projekt smažte, pokud ho nepotřebujete.",
       "inviteReason": "Do ukázkového projektu nelze nikoho pozvat, experty můžete zvát do vlastního projektu."
-    },
-    "inviteDisabledOnExample": "Ukázkový projekt už má svých třináct expertů. Pro pozvání dalších lidí si vytvořte vlastní projekt."
+    }
   },
   "resultExport": {
     "button": "Export",
@@ -179,14 +178,14 @@
     "name": "Jméno",
     "email": "E-mail",
     "role": "Role",
-    "joined": "Přidal se",
+    "joined": "Členem od",
     "actions": "Akce",
-    "transferOwnershipLabel": "Učinit uživatele {{name}} vlastníkem"
+    "transferOwnershipLabel": "Předat roli organizátora uživateli {{name}}"
   },
   "leaveProject": {
     "button": "Opustit projekt",
     "title": "Opustit tento projekt?",
-    "description": "Pokud jste zadali svůj názor, bude odstraněn a výsledek se přepočítá bez něj. Zpět se dostanete, jen pokud vás správce projektu znovu pozve.",
+    "description": "Pokud jste zadali svůj názor, bude odstraněn a výsledek se přepočítá bez něj. Zpět se dostanete, jen pokud vás organizátor projektu znovu pozve.",
     "confirm": "Opustit projekt",
     "leaving": "Opouštění..."
   },
@@ -210,16 +209,16 @@
     "removing": "Odebírání..."
   },
   "transferOwnership": {
-    "title": "Předat vlastnictví?",
-    "description": "{{name}} se stane správcem projektu a vy se stanete expertem. Projekt už nebudete moci spravovat.",
-    "confirm": "Předat vlastnictví",
+    "title": "Předat roli organizátora?",
+    "description": "{{name}} se stane organizátorem projektu a vy se stanete expertem. Projekt už nebudete moci spravovat.",
+    "confirm": "Předat roli",
     "transferring": "Předávání..."
   },
   "memberProfile": {
     "position": "Pozice",
     "opinion": "Názor",
     "noOpinion": "Názor zatím neodevzdán",
-    "joined": "Přidal/a se",
+    "joined": "Členem od",
     "viewProfile": "Zobrazit profil",
     "dialogDescription": "Profil člena týmu a expertní názor"
   },

@@ -119,11 +119,11 @@ describe('Privacy', () => {
     expect(screen.queryByText(/Correct your name or email/)).not.toBeInTheDocument();
   });
 
-  /** Deletion is refused until every owned project has a disposition. */
+  /** Deletion is refused until every project the user organizes has a disposition. */
   it('states the precondition on erasure', () => {
     render(<Privacy />);
 
-    expect(screen.getByText(/Projects you own have to be dealt with first/)).toBeInTheDocument();
+    expect(screen.getByText(/Projects you organize have to be dealt with first/)).toBeInTheDocument();
     expect(screen.getByText(/A project you hand over stays/)).toBeInTheDocument();
   });
 

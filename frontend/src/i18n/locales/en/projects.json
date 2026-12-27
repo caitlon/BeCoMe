@@ -35,7 +35,7 @@
     "exampleBadge": "Example"
   },
   "roles": {
-    "admin": "Admin",
+    "admin": "Organizer",
     "expert": "Expert",
     "invited": "Invited"
   },
@@ -79,8 +79,8 @@
     "createFailed": "Failed to create project",
     "memberRemoved": "Member removed",
     "removeMemberFailed": "Failed to remove member",
-    "ownershipTransferred": "Ownership transferred",
-    "transferOwnershipFailed": "Failed to transfer ownership",
+    "ownershipTransferred": "Organizer changed",
+    "transferOwnershipFailed": "Failed to change the organizer",
     "leftProject": "You left the project",
     "leaveProjectFailed": "Failed to leave the project"
   },
@@ -156,10 +156,9 @@
     "measuresCoincide": "Mean, median, and best compromise coincide for this project.",
     "exampleBanner": {
       "title": "This is an example project",
-      "body": "The thirteen experts below come from a published flood-prevention study and are not real people. Add your own opinion to see how the compromise moves, or delete this project if you do not need it.",
+      "body": "The experts below come from a published flood-prevention study and are not real people. Add your own opinion to see how the compromise moves, or delete this project if you do not need it.",
       "inviteReason": "The example project takes no invitations, so create your own project to invite experts."
-    },
-    "inviteDisabledOnExample": "The example project already has its thirteen experts. Create your own project to invite people."
+    }
   },
   "resultExport": {
     "button": "Export",
@@ -175,12 +174,12 @@
     "role": "Role",
     "joined": "Joined",
     "actions": "Actions",
-    "transferOwnershipLabel": "Make {{name}} the owner"
+    "transferOwnershipLabel": "Make {{name}} the organizer"
   },
   "leaveProject": {
     "button": "Leave project",
     "title": "Leave this project?",
-    "description": "If you submitted an opinion, it will be removed and the result recalculated without it. You can only come back if the project admin invites you again.",
+    "description": "If you submitted an opinion, it will be removed and the result recalculated without it. You can only come back if the project organizer invites you again.",
     "confirm": "Leave project",
     "leaving": "Leaving..."
   },
@@ -204,10 +203,10 @@
     "removing": "Removing..."
   },
   "transferOwnership": {
-    "title": "Transfer ownership?",
-    "description": "{{name}} will become the project admin and you will become an expert. You will no longer be able to manage the project.",
-    "confirm": "Transfer ownership",
-    "transferring": "Transferring..."
+    "title": "Change the organizer?",
+    "description": "{{name}} will become the project organizer and you will become an expert. You will no longer be able to manage the project.",
+    "confirm": "Make organizer",
+    "transferring": "Handing over..."
   },
   "memberProfile": {
     "position": "Position",

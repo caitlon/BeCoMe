@@ -23,6 +23,9 @@ everyone's copy starts from the same thirteen opinions.
 
 A project is one question put to one panel. Click **New Project** and fill in four things.
 
+Whoever creates a project is its organizer (`admin` in the API). The organizer invites the
+experts, and can hand the project over to another member.
+
 The **name** and **description** are for the experts, not for you. They are the whole briefing.
 An expert opens the invitation, reads these two fields, and answers. If the description does not
 say what is being asked, you will get answers to different questions and no amount of aggregation

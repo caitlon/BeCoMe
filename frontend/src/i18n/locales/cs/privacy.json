@@ -2,7 +2,7 @@
   "meta": {
     "title": "Ochrana osobních údajů",
     "subtitle": "Co o vás tato služba uchovává, proč a jak si to vzít zpět.",
-    "updated": "Aktualizováno 26. prosince 2026"
+    "updated": "Aktualizováno 27. prosince 2026"
   },
   "controller": {
     "heading": "Kdo za to odpovídá",
@@ -18,7 +18,7 @@
       "Vaše heslo, uložené pouze jako otisk. Původní podoba se nikdy nezapisuje a z uloženého ji nelze získat zpět.",
       "Profilovou fotografii, pokud ji nahrajete.",
       "Datum vytvoření účtu a datum potvrzení e-mailu.",
-      "Projekty, které vlastníte nebo do nichž patříte, a expertní názory, které v nich zadáte."
+      "Projekty, které organizujete nebo do nichž patříte, a expertní názory, které v nich zadáte."
     ],
     "outro": "Odděleně od účtu služba vede serverové záznamy. Každý požadavek na API se zaznamenává s časem, s cestou, na kterou směřoval, a s IP adresou, ze které přišel, což dohromady tvoří přehled o tom, co účet dělal a kdy. U požadavků, které vás přihlašují, narazí na limit nebo neprojdou kontrolou formuláře, se zaznamenává i dotčený účet. E-mailové adresy se v těchto záznamech ukládají jako klíčovaný otisk, nikoli čitelně. Není zde žádná reklama ani profilování a žádné údaje se neprodávají ani nesdílejí s nikým mimo níže uvedené poskytovatele."
   },
@@ -81,7 +81,7 @@
     "intro": "GDPR vám k těmto údajům dává práva. Dvě z nich jsou už tlačítka ve vašem profilu:",
     "items": [
       "Stáhnout vše, co o vás služba uchovává, jedním souborem.",
-      "Smazat účet i vše, co obsahuje. Projekty, které vlastníte, je nutné vyřešit nejdříve a dialog se na každý z nich zeptá: předat jinému členovi, nebo smazat i s názory. Předaný projekt zůstává, stejně jako názory ostatních členů. Smazání nelze vzít zpět.",
+      "Smazat účet i vše, co obsahuje. Projekty, které organizujete, je nutné vyřešit nejdříve a dialog se na každý z nich zeptá: předat jinému členovi, nebo smazat i s názory. Předaný projekt zůstává, stejně jako názory ostatních členů. Smazání nelze vzít zpět.",
       "Kdykoli opravit své jméno a příjmení. E-mailovou adresu v aplikaci změnit nelze; o její opravu napište na výše uvedenou adresu.",
       "Vznést námitku proti zpracování nebo požádat o jeho omezení písemně na výše uvedené adrese."
     ],
