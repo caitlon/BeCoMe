@@ -31,9 +31,6 @@ const RANGE = { scaleMin: 0, scaleMax: 100 };
 /** What is wrong with a field: its text is no number, or its number breaks the rule under the fields. */
 type Faults = Partial<Record<EstimateField, NumberFault | "rule">>;
 
-/** What an empty field stands for. The three make a triangle with each other. */
-const IF_EMPTY = { lower: 0, peak: 50, upper: 100 };
-
 // The preview is drawn at its width in pixels, as the result charts are, so its letters keep
 // their size. The least height holds the triangle and the two lines of text under its axis.
 const MIN_HEIGHT = 120;
@@ -59,14 +56,13 @@ export function StepEnterOpinion() {
 
   const read = useNumberReader();
   const judge = (typed: typeof texts) => {
-    const numbers = { ...IF_EMPTY };
+    const numbers = { lower: Number.NaN, peak: Number.NaN, upper: Number.NaN };
     const faults: Faults = {};
     for (const name of ESTIMATE_FIELDS) {
       const { value, fault } = read(typed[name]);
-      if (fault === "empty") continue;
-      // NaN for a text that is no number, and no triangle is drawn then.
       numbers[name] = value;
-      faults[name] = fault;
+      // An emptied field is no fault here: it is not marked and says nothing.
+      if (fault !== "empty") faults[name] = fault;
     }
     const broken = judgeEstimate(numbers, RANGE.scaleMin, RANGE.scaleMax);
     for (const name of ESTIMATE_FIELDS) if (broken[name]) faults[name] = "rule";
@@ -75,7 +71,8 @@ export function StepEnterOpinion() {
 
   const { numbers, faults } = judge(texts);
   const { lower: lowerNum, peak: peakNum, upper: upperNum } = numbers;
-  const isValid = !ESTIMATE_FIELDS.some((name) => faults[name]);
+  const isWrong = ESTIMATE_FIELDS.some((name) => faults[name]);
+  const isDrawn = !isWrong && Object.values(numbers).every(Number.isFinite);
 
   // The same text may be a number in one language and not in the other.
   const [judgedBy, setJudgedBy] = useState(() => read);
@@ -242,7 +239,7 @@ export function StepEnterOpinion() {
                     {t("steps.enterOpinion.xAxisLabel")}
                   </text>
 
-                  {isValid && (
+                  {isDrawn && (
                     <>
                       {/* Triangle */}
                       <motion.polygon
@@ -326,8 +323,13 @@ export function StepEnterOpinion() {
                   )}
                 </svg>
                 {/* Not in the drawing: on a narrow screen the sentence needs more than one line. */}
-                {!isValid && (
-                  <p className="absolute inset-x-0 top-1/4 pl-6 text-center text-xs sm:text-base text-destructive">
+                {!isDrawn && (
+                  <p
+                    className={cn(
+                      "absolute inset-x-0 top-1/4 pl-6 text-center text-xs sm:text-base",
+                      isWrong ? "text-destructive" : "text-muted-foreground",
+                    )}
+                  >
                     {t("steps.enterOpinion.preview")}
                   </p>
                 )}
