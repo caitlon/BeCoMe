@@ -368,10 +368,9 @@ about a project does not show in the general window or in another project, and w
 comes back. Only "Ask without the project" takes it along, in place of what waited in the general window.
 It is in memory and nowhere else, so a reload or a sign-out ends it.
 
-`e2e/assistant-panel.spec.ts` and `e2e/assistant-outbound.spec.ts` need no backend: they answer every
-API request with a route, and the outbound spec aborts and records any request to another origin.
-They are skipped unless the flag is in the environment when Playwright starts its dev server; in CI
-the `chromium-assistant` shard of the E2E job sets it:
+The specs `e2e/assistant-*.spec.ts` need no backend, and `e2e/assistant-outbound.spec.ts` aborts and
+records any request to another origin. They are skipped unless the flag is in the environment when
+Playwright starts its dev server; in CI the `chromium-assistant` shard of the E2E job sets it:
 ```bash
 VITE_ASSISTANT_ENABLED=true npx playwright test e2e/assistant- --project=chromium
 ```
