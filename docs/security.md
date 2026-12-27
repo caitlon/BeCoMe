@@ -285,7 +285,9 @@ in to because seeding raised is not.
 
 The browser client keeps no token in JavaScript-readable storage. Login and refresh set the
 access and refresh tokens as cookies marked `HttpOnly`, `SameSite=Strict`, and `Secure`. An
-XSS payload therefore cannot read the session the way it could read `localStorage`.
+XSS payload therefore cannot read the session the way it could read `localStorage`. The answer's
+body does not hand it over either: `access_token` and `refresh_token` are `null` there for a
+browser (`_session_answer` in `api/routes/auth.py`).
 
 The names carry prefixes the **browser** enforces: `__Host-access_token`,
 `__Host-csrf_token`, `__Secure-refresh_token`. `__Host-` is the one that matters: the
@@ -409,6 +411,13 @@ answer two different attacks, and the product needs both.
 The `Authorization: Bearer` path stays alongside the cookie path for programmatic clients
 and the test suite. It authenticates the same tokens without the cookie or CSRF machinery.
 Such a client sends no session cookie, so it gets no header back either.
+
+A programmatic client finds the tokens in the body of the answer. Two rules decide who does. A request
+with a `Sec-Fetch-Site` or an `Origin` header comes from a browser and gets none: both are
+forbidden header names, which a page script can neither set nor remove. A renewal gets them only
+when the request's own body carried the refresh token in use, which a page script cannot read
+from the cookie. The headers only ever take something away, so a client that forges them gains
+nothing. Both answers carry `Cache-Control: no-store`.
 
 ## Authorization and tenant isolation
 
@@ -1604,15 +1613,6 @@ outage here is short and is already paging someone. Handing the fallback to
 `InMemoryEmailSendThrottle` instead came up and lost: it keeps a dict entry per address it
 has seen and never evicts one, which would open a memory-growth path during exactly the
 outage it was meant to cover.
-
-**Login and refresh also return the refresh token in the JSON body.** The browser client
-never reads it, since it uses the `HttpOnly` cookie, but programmatic clients can only
-obtain the token this way, and `POST /auth/refresh` accepts it in the request body for
-exactly that reason. Reading the body value requires script execution on the origin, which
-the CSP (`script-src` allows this origin, Cloudflare's Turnstile host and one inline script
-by its sha256 hash, the pre-paint script in `frontend/index.html`, nothing else), the
-explicit CORS allow-list, and `SameSite=Strict` between them prevent. Rotation with reuse
-detection then caps the value of a token that does leak.
 
 ## Database
 

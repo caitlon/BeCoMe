@@ -5,9 +5,9 @@ cookies so JavaScript cannot read them (blunts token theft via XSS). A separate,
 readable ``csrf_token`` cookie carries the CSRF token: the SPA echoes it in the
 ``X-CSRF-Token`` header on mutating requests. The same value goes out in an
 ``X-CSRF-Token`` *response* header, which is the only copy a cross-host SPA can reach
-(see :func:`set_csrf_header`). The token also stays in the login response body so
-programmatic clients and the test suite can keep using the ``Authorization: Bearer``
-header.
+(see :func:`set_csrf_header`). A client without a browser finds the tokens in the answer's
+body as well and uses the ``Authorization: Bearer`` header; a browser gets them in the
+cookies alone (see :func:`sent_by_browser`).
 
 The token is derived from the session rather than drawn at random. See
 :func:`csrf_token_for` for why the cookie is a delivery channel and not the thing the
@@ -48,6 +48,24 @@ CSRF_HEADER = "X-CSRF-Token"
 # The refresh cookie is scoped to the auth routes, so the browser only sends it to
 # login/refresh/logout instead of on every API call.
 REFRESH_COOKIE_PATH = "/api/v1/auth"
+
+
+# Both are forbidden header names: a page script can neither set nor remove them. Two, because
+# Safari before 16.4 sends no Sec-Fetch-Site, and WebKit drops it after a redirect to another
+# origin. A POST carries Origin in every browser, "null" included.
+_BROWSER_HEADERS = ("sec-fetch-site", "origin")
+
+
+def sent_by_browser(request: Request) -> bool:
+    """Tell a request that a browser sent from one of a client without a browser.
+
+    Only a reason to answer with less: anyone outside a browser can send these headers, so
+    their presence or absence proves nothing about who asks.
+
+    :param request: Incoming request, read for the headers only a browser adds.
+    :return: Whether one of them is there, whatever its value.
+    """
+    return any(name in request.headers for name in _BROWSER_HEADERS)
 
 
 def csrf_token_for(sid: str) -> str:

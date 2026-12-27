@@ -1020,7 +1020,7 @@ class TestCookieAuth:
         resp = cookie_client.post("/api/v1/auth/refresh", headers=self._csrf_header(cookie_client))
 
         assert resp.status_code == 200
-        assert resp.json()["access_token"]
+        assert resp.cookies[ACCESS_COOKIE]
 
     def test_refresh_without_cookie_or_body_is_unauthorized(self, client):
         """A refresh with neither the refresh cookie nor a body token is rejected with 401."""

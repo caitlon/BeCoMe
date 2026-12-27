@@ -147,7 +147,7 @@ session and answer 401 without one. Their behavior is in the
 | POST | `/api/v1/auth/register` | Register new user, email an activation link; a refused address is a 400 with code `disposable_email_domain` or `unresolvable_email_domain` |
 | POST | `/api/v1/auth/verify-email` | Confirm an address with an activation token and its password |
 | POST | `/api/v1/auth/resend-verification` | Request a fresh activation link for an address |
-| POST | `/api/v1/auth/login` | Login, get tokens and, in `user`, the same profile `/auth/me` returns; a wrong password and an unknown address both give a 401 with code `invalid_credentials` |
+| POST | `/api/v1/auth/login` | Login, get the session (tokens in cookies, and in the body for a client without a browser) and, in `user`, the same profile `/auth/me` returns; a wrong password and an unknown address both give a 401 with code `invalid_credentials` |
 | POST | `/api/v1/auth/logout` | Revoke refresh token |
 | POST | `/api/v1/auth/refresh` | Refresh access token |
 | POST | `/api/v1/auth/forgot-password` | Request a password reset email |
@@ -201,13 +201,26 @@ for why each branch behaves as it does.
 
 **Session transport.** Login and refresh set the access and refresh tokens as
 `Secure; HttpOnly; SameSite=Strict` cookies (the refresh cookie stays scoped to
-`/api/v1/auth`) plus a readable `csrf_token` cookie. The response body carries the same tokens,
-so programmatic clients can keep using the `Authorization: Bearer` header.
-A cookie-authenticated mutating request (POST/PUT/PATCH/DELETE) must send that value back
-in an `X-CSRF-Token` header; a missing or wrong value is a 403 with code `csrf_invalid`.
+`/api/v1/auth`) plus a readable `csrf_token` cookie. For a browser the session stands in the
+cookies alone: `access_token` and `refresh_token` in the response body are `null`. The API tells a
+browser by the `Sec-Fetch-Site` or `Origin` header, which a page script can neither set nor remove.
+A client without a browser gets both tokens in the body and uses the `Authorization: Bearer` header.
+To renew, it sends its refresh token in the body. A renewal by the cookie alone returns the new
+pair in the cookies and `null` in the body, whoever asks.
+A cookie-authenticated mutating request (POST/PUT/PATCH/DELETE) must send the value of
+`csrf_token` back in an `X-CSRF-Token` header; a missing or wrong value is a 403 with code `csrf_invalid`.
 Bearer-header requests are exempt. `/auth/refresh` reads the
 refresh token from the cookie or the body, and logout revokes the session and clears the
 cookies.
+
+To try the API by hand on a local run:
+
+```bash
+API=http://localhost:8000/api/v1
+TOKEN=$(curl -s "$API/auth/login" --data-urlencode "username=you@example.com" \
+  --data-urlencode "password=<your password>" | jq -r .access_token)
+curl -s "$API/projects" -H "Authorization: Bearer $TOKEN"
+```
 
 The token is **derived from the session**, not compared against the cookie: it is an HMAC
 of the session's `sid` under `SECRET_KEY`, and the middleware recomputes the expected value

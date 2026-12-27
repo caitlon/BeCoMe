@@ -17,9 +17,9 @@ has an account here.
 
 ## Your session
 
-Signing in gives your browser two tokens, held in cookies your own page scripts cannot read. The
-short-lived one authorizes requests. The longer-lived one renews it, and it rotates on every
-renewal: each use mints a new token and retires the old.
+Signing in gives your browser two tokens, held in cookies that no script of the page can read, and
+nowhere else in the answer. The short-lived one authorizes requests. The longer-lived one renews it,
+and it rotates on every renewal: each use mints a new token and retires the old.
 
 That rotation is the part worth knowing. If a refresh token is ever stolen and used, the theft
 shows up the next time your own browser renews, because the token it holds has already been

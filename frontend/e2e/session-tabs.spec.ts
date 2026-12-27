@@ -86,3 +86,25 @@ test.describe('One session in two tabs', () => {
     await expect(page).toHaveURL('/login');
   });
 });
+
+test('a page is given no token of its session to read', async ({ page }) => {
+  const signIn = page.waitForResponse((response) => response.url().endsWith('/api/v1/auth/login'));
+  await registerUser(page, `body-${uniqueId()}@example.com`);
+  const signedIn = await (await signIn).json();
+
+  // As a script of the page would do it.
+  const renewed = await page.evaluate(async () => {
+    const csrf = /__Host-csrf_token=([^;]+)/.exec(document.cookie)?.[1] ?? '';
+    const answer = await fetch('/api/v1/auth/refresh', {
+      method: 'POST',
+      credentials: 'include',
+      headers: { 'X-CSRF-Token': csrf },
+    });
+    return { status: answer.status, body: await answer.json() };
+  });
+
+  expect(signedIn).toMatchObject({ access_token: null, refresh_token: null, token_type: 'bearer' });
+  expect(renewed.status).toBe(200);
+  expect(renewed.body).toMatchObject({ access_token: null, refresh_token: null });
+  await expectSignedIn(page);
+});

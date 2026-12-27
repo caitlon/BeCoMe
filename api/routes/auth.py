@@ -7,6 +7,7 @@ by centralized middleware, routes focus on business logic only.
 import logging
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
+from hmac import compare_digest
 from typing import Annotated
 
 from fastapi import APIRouter, Cookie, Depends, Request, Response, status
@@ -19,6 +20,7 @@ from api.auth.cookies import (
     clear_auth_cookies,
     csrf_token_for,
     expected_csrf_token,
+    sent_by_browser,
     set_auth_cookies,
     set_csrf_header,
 )
@@ -137,10 +139,13 @@ _INVALID_REFRESH_DETAIL = "Invalid or expired refresh token"
 _REFRESH_REFUSED = Refusal(401, _INVALID_REFRESH_DETAIL)
 
 
-def _session_answer(response: Response, token_pair: TokenPair) -> TokenResponse:
+def _session_answer(
+    request: Request, response: Response, token_pair: TokenPair, *, by_cookie: bool = False
+) -> TokenResponse:
     """Attach the access, refresh, and CSRF cookies for a freshly issued token pair.
 
-    The same pair goes out in the body, which is what this returns.
+    The same pair goes out in the body for a client without a browser. A browser has the
+    cookies, which a page script cannot read, so its body carries no token.
 
     The CSRF token goes out in a response header as well; see
     :func:`~api.auth.cookies.set_csrf_header` for why the header exists. It is derived
@@ -148,9 +153,12 @@ def _session_answer(response: Response, token_pair: TokenPair) -> TokenResponse:
     back the same token and a cross-host SPA reading only the header cannot end up sending
     a superseded value. A fresh login starts a new family and therefore a new token.
 
+    :param request: The request being answered, read for the headers only a browser sends.
     :param response: The response to set cookies on.
     :param token_pair: The newly minted access/refresh pair.
-    :return: The answer's body, with the pair in it.
+    :param by_cookie: Whether the session was renewed by a token that only the cookie held.
+        The new pair then goes back the same way, whoever asks.
+    :return: The answer's body, with or without the pair.
     """
     csrf_token = csrf_token_for(token_pair.sid)
     set_auth_cookies(
@@ -162,9 +170,11 @@ def _session_answer(response: Response, token_pair: TokenPair) -> TokenResponse:
         refresh_ttl=refresh_token_ttl_seconds(),
     )
     set_csrf_header(response, csrf_token)
+    response.headers["Cache-Control"] = "no-store"
+    in_body = not by_cookie and not sent_by_browser(request)
     return TokenResponse(
-        access_token=token_pair.access_token,
-        refresh_token=token_pair.refresh_token,
+        access_token=token_pair.access_token if in_body else None,
+        refresh_token=token_pair.refresh_token if in_body else None,
         expires_in=token_pair.expires_in,
     )
 
@@ -394,7 +404,8 @@ def login(
     """Authenticate user and return JWT tokens.
 
     Uses OAuth2 password flow: username field contains email.
-    Returns both access token (short-lived) and refresh token (long-lived).
+    Sets both access token (short-lived) and refresh token (long-lived) as cookies, and
+    returns them in the body to a client without a browser. A browser gets null there.
     A fresh session (rotation family) is registered so later refreshes can be
     rotated atomically and a reused refresh token can be contained.
     Failed attempts are counted per account and the account is locked for a cooldown
@@ -405,12 +416,12 @@ def login(
     InvalidCredentialsError is handled by centralized exception middleware.
     Rate limited to prevent brute-force password attacks.
 
-    :param request: FastAPI request (for rate limiting)
+    :param request: FastAPI request (for rate limiting and the kind of client)
     :param form_data: OAuth2 form with username (email) and password
     :param service: User service
     :param store: Revocation store (records the new session's current token)
     :param throttle: Per-account login throttle (lockout after repeated failures)
-    :return: JWT access and refresh tokens, and the signed-in user's profile
+    :return: The tokens, null for a browser, and the signed-in user's profile
     :raises EmailNotVerifiedError: If the account has not confirmed its address
     """
     if not throttle.reserve(form_data.username):
@@ -437,7 +448,7 @@ def login(
     throttle.reset(form_data.username)
     token_pair = create_token_pair(user.id, issued_at=issued_at)
     store.start_session(token_pair.sid, token_pair.jti, refresh_token_ttl_seconds())
-    tokens = _session_answer(response, token_pair)
+    tokens = _session_answer(request, response, token_pair)
     answer = LoginResponse(**tokens.model_dump(), user=UserResponse.from_user(user))
 
     log_login_success(user.id, user.email, request)
@@ -666,10 +677,14 @@ def refresh_token(
     is treated as theft: the whole family is revoked so neither the stolen token nor
     the legitimate one keeps working, and the caller must log in again. Rate limited.
 
-    :param request: FastAPI request (for rate limiting)
+    The new pair stands in the body only for a client without a browser that sent its
+    refresh token in the body. A page script does not know the token in the cookie, so it
+    cannot get the pair that way.
+
+    :param request: FastAPI request (for rate limiting and the kind of client)
     :param data: Refresh token request
     :param store: Revocation store (rotates the session, contains reuse)
-    :return: New access and refresh tokens
+    :return: The new tokens, null when they went out in cookies alone
     :raises HTTPException: If the refresh token is invalid, expired, revoked, or reused
     """
     # The SPA sends the refresh token via the HttpOnly cookie (which it cannot read into
@@ -693,6 +708,8 @@ def refresh_token(
         )
         raise unauthorized(_INVALID_REFRESH_DETAIL) from None
 
+    # Compared with the token in use, because the cookie goes first when both are sent.
+    by_cookie = data is None or not compare_digest(data.refresh_token.encode(), refresh.encode())
     ttl = refresh_token_ttl_seconds()
     if payload.sid:
         # Atomically consume the family's current refresh token and issue the next
@@ -709,14 +726,14 @@ def refresh_token(
                 extra={"event": "refresh_reuse_detected"},
             )
             raise unauthorized(_INVALID_REFRESH_DETAIL)
-        return _session_answer(response, token_pair)
+        return _session_answer(request, response, token_pair, by_cookie=by_cookie)
 
     # Legacy refresh token minted before sessions existed: revoke it and migrate to
     # the session model by starting a fresh family.
     revoke_token(payload.jti, store)
     token_pair = create_token_pair(payload.user_id, issued_at=payload.issued_at)
     store.start_session(token_pair.sid, token_pair.jti, ttl)
-    return _session_answer(response, token_pair)
+    return _session_answer(request, response, token_pair, by_cookie=by_cookie)
 
 
 @router.post(
