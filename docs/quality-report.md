@@ -16,21 +16,21 @@
 
 ## Summary
 
-Measured on 2026-12-26 at `dev` commit `29e0beee`. Two machines give the figures, and each row names its own:
+Measured on 2026-12-27 at `dev` commit `f2ce72ab`. Two machines give the figures, and each row names its own:
 
-- **CI**: run [51896814607](https://github.com/caitlon/BeCoMe/actions/runs/51896814607) of the CI workflow on that commit (2026-12-26). It has everything the full backend run needs: `pg_ctl` from PostgreSQL 16, the pgvector extension next to it, and a Docker daemon.
-- **Local**: a macOS machine on 2026-12-26, with PostgreSQL 16, pgvector and Docker. The run without pgvector used a copy of that PostgreSQL without the extension.
+- **CI**: run [52048659998](https://github.com/caitlon/BeCoMe/actions/runs/52048659998) of the CI workflow on that commit (2026-12-27). It has everything the full backend run needs: `pg_ctl` from PostgreSQL 16, the pgvector extension next to it, and a Docker daemon.
+- **Local**: a macOS machine on 2026-12-27, with PostgreSQL 16, pgvector and Docker. The run without pgvector used a copy of that PostgreSQL without the extension.
 
 | Check | Status | Result | Machine |
 |-------|--------|--------|---------|
-| mypy (strict) | Pass | No errors in 166 files (`src/` and `api/`) | CI |
+| mypy (strict) | Pass | No errors in 167 files (`src/` and `api/`) | CI |
 | ruff check | Pass | No issues | CI |
 | ruff format | Pass | All files formatted | CI |
-| pytest, unit and integration | Pass | 15765 collected: 15764 passed, 1 skipped | CI |
+| pytest, unit and integration | Pass | 16007 collected: 16006 passed, 1 skipped | CI |
 | pytest, end-to-end | Pass | 61 collected, 61 passed | CI |
-| coverage | Pass | 100% on `src/` (132 statements), and 99.40% on `src/` and `api/` together (11235 statements, 67 uncovered). CI fails the run below 98% | CI |
-| Vitest | Pass | 3940 tests in 190 files: 3938 passed, 2 expected to fail | CI |
-| Playwright | Listed | 498 tests in six projects (see [Test breakdown](#test-breakdown)) | Local |
+| coverage | Pass | 100% on `src/` (132 statements), and 99.42% on `src/` and `api/` together (11325 statements, 66 uncovered). CI fails the run below 98% | CI |
+| Vitest | Pass | 4685 tests in 203 files: 4683 passed, 2 expected to fail | CI |
+| Playwright | Listed | 1289 tests in six projects (see [Test breakdown](#test-breakdown)) | Local |
 
 The one skip in CI is `test_refuses_an_excluded_page_spelled_in_another_case` in `tests/unit/api/assistant/rag/test_loaders.py`, which skips on a case-sensitive filesystem. On macOS it runs and passes. The two Vitest tests expected to fail are `it.fails` cases in `frontend/tests/network-guard.test.ts` and `frontend/tests/network-guard.node.test.ts`: each makes a request and swallows the refusal, so it passes only while the `afterEach` hook in `frontend/tests/setup.ts` fails it.
 
@@ -38,11 +38,11 @@ With fewer services, more of the backend run skips. Measured locally with the py
 
 | Missing | Skipped | Passed | Coverage |
 |---------|---------|--------|----------|
-| pgvector | 22: the three assistant files that need it (`test_assistant_store.py`, `test_assistant_pipeline.py` and `test_assistant_retrieval.py` in `tests/integration/api/`) | 15743 | 99.26% (83 uncovered) |
-| pgvector and `pg_ctl` | 147: all eleven PostgreSQL files | 15618 | 99.25% (84 uncovered) |
+| pgvector | 22: the three assistant files that need it (`test_assistant_store.py`, `test_assistant_pipeline.py` and `test_assistant_retrieval.py` in `tests/integration/api/`) | 15985 | 99.28% (82 uncovered) |
+| pgvector and `pg_ctl` | 147: all eleven PostgreSQL files | 15860 | 99.27% (83 uncovered) |
 | a Docker daemon | 7: the `TestOriginLockInNginx` items in `tests/integration/test_frontend_origin_lock.py`, counted with `--collect-only` | not run | not run |
 
-The local machine is macOS, where the loader test that CI skips runs and passes. On a case-sensitive filesystem, as on Linux, it skips too, so each of the first two rows there has one skip more and one pass fewer. To take `pg_ctl` off `PATH`, drop every directory that holds one (Homebrew puts one in `/opt/homebrew/bin` as well), and check that `command -v pg_ctl` prints nothing. Keep `node` on it, which Homebrew installs in the same directory: without it the 12 tests of `tests/unit/scripts/ci/test_check_prerender.py` skip as well.
+The local machine is macOS, where the loader test that CI skips runs and passes. On a case-sensitive filesystem, as on Linux, it skips too, so each of the first two rows there has one skip more and one pass fewer. To take `pg_ctl` off `PATH`, drop every directory that holds one (Homebrew puts one in `/opt/homebrew/bin` as well), and check that `command -v pg_ctl` prints nothing. Keep `node` on it, which Homebrew installs in the same directory: without it the 23 tests of `tests/unit/scripts/ci/test_check_prerender.py` skip as well.
 
 ## Running checks
 
@@ -53,11 +53,11 @@ uv run ruff format --check .
 (. scripts/ci/test-env.sh; SECRET_KEY=test-secret-key-for-ci uv run pytest tests/unit/ tests/integration/ --cov --cov-fail-under=98 --cov-report=term-missing)
 ```
 
-These are the commands of the `Quality / Lint Python` and `Tests / Python` jobs in `.github/workflows/ci.yml`, and they give the figures above on the machine each row names. `scripts/ci/test-env.sh` exports the variables of `tests/test.env`, the list CI pins, so they keep their pinned values whatever a local `.env` says. `addopts` in `pyproject.toml` adds `--cov` to every run, and `source_dirs` under `[tool.coverage.run]` names the two packages, so a plain `uv run pytest` measures both too. The mypy run of `Quality / Lint Python` leaves `examples/` out. `uv run mypy examples/` passes on its own (13 files, local).
+These are the commands of the `Quality / Lint Python` and `Tests / Python` jobs in `.github/workflows/ci.yml`, and they give the figures above on the machine each row names. `scripts/ci/test-env.sh` exports the variables of `tests/test.env`, the list CI pins, so they keep their pinned values whatever a local `.env` says. `addopts` in `pyproject.toml` adds `--cov` to every run, and `source_dirs` under `[tool.coverage.run]` names the two packages, so a plain `uv run pytest` measures both too. The mypy run of `Quality / Lint Python` leaves `examples/` out. `uv run mypy examples/` passes on its own (12 files, local).
 
 ## Coverage by module
 
-`src/`, from CI run 51896814607:
+`src/`, from CI run 52048659998:
 
 | Module | Statements | Coverage |
 |--------|------------|----------|
@@ -70,7 +70,7 @@ These are the commands of the `Quality / Lint Python` and `Tests / Python` jobs 
 | models/fuzzy_number.py | 25 | 100% |
 | **Total** | **132** | **100%** |
 
-The four `__init__.py` files of `src/` hold no statements. The 67 lines the same run leaves uncovered all sit in `api/`:
+The four `__init__.py` files of `src/` hold no statements. The 66 lines the same run leaves uncovered all sit in `api/`:
 
 | File | Uncovered lines |
 |------|-----------------|
@@ -86,18 +86,18 @@ The four `__init__.py` files of `src/` hold no statements. The 67 lines the same
 | `api/auth/login_throttle.py` | 2 |
 | `api/config.py` | 2 |
 | `api/observability/error_hooks.py` | 2 |
-| 10 other files, one line each | 10 |
-| **Total** | **67** |
+| 9 other files, one line each | 9 |
+| **Total** | **66** |
 
 The line numbers are in the `Missing` column of the run's coverage output, which `--cov-report=term-missing` prints. HTML report: `uv run pytest --cov-report=html` generates `htmlcov/index.html`.
 
 ## Test breakdown
 
-An item is one test function, or one case of a parametrized test. Collected locally at `29e0beee`, the unit tier holds 13780 items and the integration tier 1985, together the 15765 that CI collects.
+An item is one test function, or one case of a parametrized test. Collected locally at `f2ce72ab`, the unit tier holds 14021 items and the integration tier 1986, together the 16007 that CI collects.
 
-Unit tests cover models, calculators, interpreters, utilities, and API components (auth, schemas, services, middleware, logging). Integration tests validate core calculations against Excel reference data for all three case studies and test API routes with a real database. End-to-end tests (61 items) exercise full API workflows. They skip on a machine without a live PostgreSQL and API server, and CI runs them. The frontend adds the Vitest tests in the summary, which CI holds to coverage thresholds of 98% statements, 95% branches, 97% functions and 98% lines (`frontend/vitest.config.ts`), and 498 Playwright tests in six projects: `chromium`, `firefox` and `webkit` run 153 each, `wcag-audit` 27, `visual-regression` 9 and `docs-screenshots` 3. CI runs every project but `docs-screenshots`. The 16 tests of the two assistant specs (`e2e/assistant-*.spec.ts`) need a build with the assistant panel, so CI runs them in chromium in a shard of their own, and they skip in the other shards. Firefox skips one test more, the skip-link focus check in `e2e/accessibility.spec.ts`, because headless Firefox on CI does not focus the page. Edge cases include a single expert, identical opinions, empty lists, and boundary values.
+Unit tests cover models, calculators, interpreters, utilities, and API components (auth, schemas, services, middleware, logging). Integration tests validate core calculations against Excel reference data for all three case studies and test API routes with a real database. End-to-end tests (61 items) exercise full API workflows. They skip on a machine without a live PostgreSQL and API server, and CI runs them. The frontend adds the Vitest tests in the summary, which CI holds to coverage thresholds of 98% statements, 95% branches, 97% functions and 98% lines (`frontend/vitest.config.ts`), and 1289 Playwright tests in six projects: `chromium`, `firefox` and `webkit` run 367 each, `wcag-audit` 176, `visual-regression` 9 and `docs-screenshots` 3. CI runs every project but `docs-screenshots`. The 41 tests of the three assistant specs (`e2e/assistant-*.spec.ts`) need a build with the assistant panel, so CI runs them in chromium in a shard of their own, and they skip in the other shards. Two checks in `e2e/contents-focus.spec.ts` are about the assistant's section of the documentation page. They need that build as well, and the assistant's shard does not hold their file, so CI skips them. Firefox skips five tests more. For three of them headless Firefox on CI would have to focus the page, which it does not: the skip-link check in `e2e/accessibility.spec.ts` and the scrolling of a wide team table in both languages in `e2e/table-names.spec.ts`. The other two are the long page in a window 256 px high in `e2e/focus-in-view.spec.ts` and the close button of a toast on a phone in `e2e/toast.spec.ts`. Edge cases include a single expert, identical opinions, empty lists, and boundary values.
 
-The Tests badge in `README.md` counts passed tests: the backend unit and integration run (15764), the end-to-end tier (61) and Vitest (3938), 19763 in all, from CI run 51896814607. Playwright is not in it. The Coverage badge shows the `src/` and `api/` figure, 99%.
+The Tests badge in `README.md` counts passed tests: the backend unit and integration run (16006), the end-to-end tier (61) and Vitest (4683), 20750 in all, from CI run 52048659998. Playwright is not in it. The Coverage badge shows the `src/` and `api/` figure, 99%.
 
 Each count has its command, run from the repository root unless it says `frontend/`:
 
