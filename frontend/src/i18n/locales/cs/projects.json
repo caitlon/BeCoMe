@@ -118,21 +118,15 @@
       "moderate": "Střední spolehlivost",
       "low": "Nízká spolehlivost"
     },
-    "likertVerdict": {
-      "title": "Verdikt shody",
-      "decision": {
+    "agreementScale": {
+      "closest": "Na škále souhlasu je výsledek nejblíže stupni „{{step}}“ ({{value}}).",
+      "notAgreement": "Neříká to, zda se experti mezi sebou shodují: polovina na 0 a polovina na 100 dá „Neutrální“.",
+      "step": {
         "0": "Rozhodně nesouhlasím",
         "25": "Spíše nesouhlasím",
         "50": "Neutrální",
         "75": "Spíše souhlasím",
         "100": "Rozhodně souhlasím"
-      },
-      "recommendation": {
-        "0": "Politika se nedoporučuje a měla by být zamítnuta",
-        "25": "Politika vyžaduje před dalším posouzením zásadní přepracování",
-        "50": "Politika vyžaduje další analýzu a zapojení zainteresovaných stran",
-        "75": "Politika se doporučuje s drobnými úpravami",
-        "100": "Politika se důrazně doporučuje k realizaci"
       }
     },
     "yourOpinion": "Váš názor",

@@ -46,6 +46,8 @@ class ResultLabels:
     supporting_calcs: str
     confidence_levels: dict[str, str]
     likert_decisions: dict[int, str]
+    closest_step: str
+    not_agreement: str
 
 
 _EN = ResultLabels(
@@ -91,6 +93,11 @@ _EN = ResultLabels(
         75: "Rather agree",
         100: "Strongly agree",
     },
+    closest_step='On the agreement scale the result is closest to "{step}" ({value}).',
+    not_agreement=(
+        "This does not say whether the experts agree with each other: "
+        'half of them at 0 and half at 100 give "Neutral".'
+    ),
 )
 
 _CS = ResultLabels(
@@ -136,6 +143,11 @@ _CS = ResultLabels(
         75: "Spíše souhlasím",
         100: "Rozhodně souhlasím",
     },
+    closest_step="Na škále souhlasu je výsledek nejblíže stupni „{step}“ ({value}).",
+    not_agreement=(
+        "Neříká to, zda se experti mezi sebou shodují: "
+        "polovina na 0 a polovina na 100 dá „Neutrální“."
+    ),
 )
 
 

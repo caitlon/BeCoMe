@@ -74,16 +74,17 @@ scale runs 0 to 100 with no unit is read as an agreement scale. Experts enter tr
 scale as usual: 0 is strongly disagree, 25 rather disagree, 50 neutral, 75 rather agree and 100
 strongly agree.
 
-The compromise is rounded to the nearest of those five positions; when its centroid lies exactly
-between two of them, the lower one is taken. Under the best compromise, the
-result screen shows an **Agreement verdict** block with the position in words, such as "Rather
-agree", and one recommendation sentence for it. The four figures and the chart are the same as in
-any other project.
+Under the best compromise, the result screen names the closest of the five steps in one sentence: On
+the agreement scale the result is closest to "Rather disagree" (25). The exported PDF says the same.
+When the centroid lies exactly between two steps, the lower one is taken. That is our choice. The
+sentence draws no conclusion for you. It also does not say whether the experts agree with each
+other: half of them at 0 and half at 100 give "Neutral". The four figures and the chart are the same
+as in any other project.
 
-![The result card of an agreement project: a best compromise of 75.00 and, under it, the verdict "Rather agree" with its recommendation](img/project-likert-verdict.png)
+![The result card of an agreement project: a best compromise of 75.00 and, under it, the sentence that names the closest step, "Rather agree" (75)](img/project-likert-verdict.png)
 
 A blank unit on a 0 to 100 scale is what switches this on. If the quantity you ask about is
-measured from 0 to 100, give it a unit such as `%`, and the verdict does not appear.
+measured from 0 to 100, give it a unit such as `%`, and the sentence does not appear.
 
 ## Words used on this page
 

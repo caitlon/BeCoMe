@@ -112,21 +112,15 @@
       "moderate": "Moderate Confidence",
       "low": "Low Confidence"
     },
-    "likertVerdict": {
-      "title": "Agreement verdict",
-      "decision": {
+    "agreementScale": {
+      "closest": "On the agreement scale the result is closest to \"{{step}}\" ({{value}}).",
+      "notAgreement": "This does not say whether the experts agree with each other: half of them at 0 and half at 100 give \"Neutral\".",
+      "step": {
         "0": "Strongly disagree",
         "25": "Rather disagree",
         "50": "Neutral",
         "75": "Rather agree",
         "100": "Strongly agree"
-      },
-      "recommendation": {
-        "0": "Policy is not recommended and should be rejected",
-        "25": "Policy needs significant revision before consideration",
-        "50": "Policy requires further analysis and stakeholder input",
-        "75": "Policy is recommended with minor adjustments",
-        "100": "Policy is strongly recommended for implementation"
       }
     },
     "yourOpinion": "Your Opinion",

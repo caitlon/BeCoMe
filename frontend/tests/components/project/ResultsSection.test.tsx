@@ -103,7 +103,7 @@ describe('ResultsSection - Empty State', () => {
   });
 });
 
-describe('ResultsSection - Likert verdict', () => {
+describe('ResultsSection - agreement scale', () => {
   const renderResult = (overrides: Parameters<typeof createCalculationResult>[0]) => {
     const { project, opinions } = setup();
     render(
@@ -117,45 +117,45 @@ describe('ResultsSection - Likert verdict', () => {
     );
   };
 
-  it('shows the localized decision and recommendation for a Likert result', () => {
-    // The server strings are deliberately different from the localized ones: the
-    // page must key its text on the number, not echo the API's English.
+  const NOT_AGREEMENT =
+    'This does not say whether the experts agree with each other: half of them at 0 and half at 100 give "Neutral".';
+
+  it.each([
+    [0, 'Strongly disagree'],
+    [25, 'Rather disagree'],
+    [50, 'Neutral'],
+    [75, 'Rather agree'],
+    [100, 'Strongly agree'],
+  ])('names the closest step for the value %i and advises nothing', (value, step) => {
+    // The page keys its text on the number, and shows neither of the API's English texts.
     renderResult({
-      likert_value: 75,
+      likert_value: value,
       likert_decision: 'server decision text',
       likert_recommendation: 'server recommendation text',
     });
 
-    expect(screen.getByRole('heading', { name: 'Agreement verdict' })).toBeInTheDocument();
-    expect(screen.getByText('Rather agree')).toBeInTheDocument();
-    expect(
-      screen.getByText('Policy is recommended with minor adjustments')
-    ).toBeInTheDocument();
-    expect(screen.queryByText('server decision text')).not.toBeInTheDocument();
+    const sentence = screen.getByText(`On the agreement scale the result is closest to "${step}" (${value}).`);
+    expect(sentence.parentElement?.children).toHaveLength(2);
+    expect(sentence.nextElementSibling).toHaveTextContent(NOT_AGREEMENT);
+    expect(screen.queryByText(/server|policy|verdict/i)).not.toBeInTheDocument();
   });
 
-  it.each([
-    [0, 'Strongly disagree', 'Policy is not recommended and should be rejected'],
-    [25, 'Rather disagree', 'Policy needs significant revision before consideration'],
-    [50, 'Neutral', 'Policy requires further analysis and stakeholder input'],
-    [100, 'Strongly agree', 'Policy is strongly recommended for implementation'],
-  ])('maps value %i to its own decision and recommendation', (value, decision, recommendation) => {
-    renderResult({ likert_value: value, likert_decision: 'x', likert_recommendation: 'y' });
-
-    expect(screen.getByText(decision)).toBeInTheDocument();
-    expect(screen.getByText(recommendation)).toBeInTheDocument();
-  });
-
-  it('shows the verdict in Czech when the interface language is Czech', async () => {
+  it('says it in Czech when the interface language is Czech', async () => {
     await act(async () => {
       await i18n.changeLanguage('cs');
     });
 
     try {
-      renderResult({ likert_value: 75, likert_decision: 'x', likert_recommendation: 'y' });
+      renderResult({ likert_value: 25, likert_decision: 'x', likert_recommendation: 'y' });
 
-      expect(screen.getByText('Spíše souhlasím')).toBeInTheDocument();
-      expect(screen.getByText('Politika se doporučuje s drobnými úpravami')).toBeInTheDocument();
+      expect(
+        screen.getByText('Na škále souhlasu je výsledek nejblíže stupni „Spíše nesouhlasím“ (25).')
+      ).toBeInTheDocument();
+      expect(
+        screen.getByText(
+          'Neříká to, zda se experti mezi sebou shodují: polovina na 0 a polovina na 100 dá „Neutrální“.'
+        )
+      ).toBeInTheDocument();
     } finally {
       await act(async () => {
         await i18n.changeLanguage('en');
@@ -163,10 +163,11 @@ describe('ResultsSection - Likert verdict', () => {
     }
   });
 
-  it('renders no verdict block when the result is not a Likert one', () => {
+  it('says nothing about a step when the project is not on the agreement scale', () => {
     renderResult({ likert_value: null, likert_decision: null, likert_recommendation: null });
 
-    expect(screen.queryByRole('heading', { name: 'Agreement verdict' })).not.toBeInTheDocument();
+    expect(screen.queryByText(/agreement scale/)).not.toBeInTheDocument();
+    expect(screen.queryByText(NOT_AGREEMENT)).not.toBeInTheDocument();
   });
 });
 

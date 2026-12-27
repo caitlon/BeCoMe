@@ -59,8 +59,8 @@ earned.
 **An agreement answer** is what the method offers for "should we" questions instead of "how much"
 ones, on a scale of 0 to 100 with no unit. Enter triangles on that scale as above: 0 is strongly
 disagree and 100 is strongly agree, and `(60, 75, 90)`, with 60 as the lowest value, 75 as the best
-guess and 90 as the highest, is "rather agree, with some doubt". The result screen turns the
-compromise into a position in words and a recommendation, described under [reading an agreement
+guess and 90 as the highest, is "rather agree, with some doubt". The result screen names the
+step closest to the compromise, described under [reading an agreement
 result](reading-the-result.md#reading-an-agreement-result).
 
 ## When the result appears

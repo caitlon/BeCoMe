@@ -69,7 +69,6 @@ export const ResultsSection = ({
   const { t } = useTranslation("projects");
   const { t: tFuzzy } = useTranslation();
   const showIndividualId = useId();
-  const likertHeadingId = useId();
 
   if (!result && loadFailed) {
     return (
@@ -174,19 +173,19 @@ export const ResultsSection = ({
             </div>
           </div>
           {result.likert_value !== null && (
-            <section aria-labelledby={likertHeadingId} className="border-t mt-4 pt-4 text-center">
-              <h3 id={likertHeadingId} className="text-xs text-muted-foreground uppercase">
-                {t("detail.likertVerdict.title")}
-              </h3>
-              {/* The interpreter returns only 0, 25, 50, 75 or 100, so the position is translated
+            <div className="border-t mt-4 pt-4 text-center">
+              {/* The interpreter returns only 0, 25, 50, 75 or 100, so the step is translated
                   by its number and the page follows the interface language. */}
-              <p className="mt-1 text-lg font-medium">
-                {t(`detail.likertVerdict.decision.${result.likert_value}`)}
+              <p>
+                {t("detail.agreementScale.closest", {
+                  step: t(`detail.agreementScale.step.${result.likert_value}`),
+                  value: result.likert_value,
+                })}
               </p>
               <p className="mt-1 text-sm text-muted-foreground">
-                {t(`detail.likertVerdict.recommendation.${result.likert_value}`)}
+                {t("detail.agreementScale.notAgreement")}
               </p>
-            </section>
+            </div>
           )}
         </CardContent>
       </Card>

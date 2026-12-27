@@ -356,11 +356,9 @@ class PdfResultRenderer(ResultRenderer):
         )
         decision = _decision(data, labels)
         if decision is not None:
-            story.append(
-                Paragraph(
-                    f"<b>{_escape(labels.likert_decision)}:</b> {_escape(decision)}", body_style
-                )
-            )
+            closest = labels.closest_step.format(step=decision, value=data.likert_value)
+            story.append(Paragraph(_escape(closest), body_style))
+            story.append(Paragraph(_escape(labels.not_agreement), body_style))
         story.extend(
             [
                 Spacer(1, 14),

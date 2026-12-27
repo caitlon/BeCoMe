@@ -20,7 +20,8 @@ class InterfaceWord:
     """One label of the interface in both languages.
 
     :param key: Where the label stands: ``"<locale file>:<path of keys>"``. A path to a group of
-        labels means the word that each of them ends with.
+        labels means the word that each of them ends with, a path to a sentence the label that
+        stands in it.
     :param czech: The Czech label.
     :param english: The English label.
     :param stem: What a question must hold for the label to be meant, as a pattern on
@@ -50,10 +51,10 @@ INTERFACE_WORDS: tuple[InterfaceWord, ...] = (
         r"stredni\w* (?:urov|spolehlivost|shod)|(?:urov|spolehlivost)\w* stredni",
     ),
     InterfaceWord(
-        "projects:detail.likertVerdict.title",
-        "Verdikt shody",
-        "Agreement verdict",
-        r"shod(?:a|y|u|e|ou)\b(?! okolnost)",
+        "projects:detail.agreementScale.closest",
+        "Škála souhlasu",
+        "Agreement scale",
+        r"skal\w* souhlasu",
     ),
     InterfaceWord(
         "projects:detail.vizTab.landscape",
