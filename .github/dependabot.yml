@@ -11,6 +11,11 @@ updates:
     labels:
       - "dependencies"
       - "area:core"
+    ignore:
+      # From SQLAlchemy 2.1 a postgresql:// address opens psycopg instead of psycopg2. Drop the
+      # entry when the application names its driver in the address.
+      - dependency-name: "sqlalchemy"
+        update-types: ["version-update:semver-minor", "version-update:semver-major"]
     # A group is one pull request, but Dependabot still raises its packages one at a time, in the
     # order of pyproject.toml.
     groups:

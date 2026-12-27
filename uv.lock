@@ -327,6 +327,7 @@ dev = [
     { name = "pytest-cov" },
     { name = "pytest-postgresql" },
     { name = "pytest-xdist" },
+    { name = "pyyaml" },
     { name = "ruff" },
 ]
 docs = [
@@ -385,6 +386,7 @@ requires-dist = [
     { name = "pytest-postgresql", marker = "extra == 'dev'", specifier = "==11.0.0" },
     { name = "pytest-xdist", marker = "extra == 'dev'", specifier = "==3.9.0" },
     { name = "python-multipart", marker = "extra == 'api'", specifier = "==0.0.36" },
+    { name = "pyyaml", marker = "extra == 'dev'", specifier = "==6.0.3" },
     { name = "rank-bm25", marker = "extra == 'assistant'", specifier = "==0.2.2" },
     { name = "redis", marker = "extra == 'api'", specifier = "==8.2.1" },
     { name = "reportlab", marker = "extra == 'api'", specifier = "==5.1.3" },

@@ -32,6 +32,8 @@ dev = [
     # fakeredis runs Lua scripts with it, the one in api/assistant/rate_limit.py among them.
     "lupa==2.9",
     "import-linter==2.18",
+    # Tests read the workflow files with it.
+    "pyyaml==6.0.3",
 ]
 docs = [
     "mkdocs==1.6.1",
@@ -46,15 +48,18 @@ docs = [
     "markdown==3.11.4",
 ]
 api = [
-    # Imported by our code and absent on purpose. botocore has to move together with boto3, and
-    # Dependabot moves one package at a time. anyio is the one that starlette runs its threads on.
-    # The tests also import annotated-types of pydantic, and requests and httpx2 of langsmith.
+    # botocore and anyio are intentionally absent, although our code imports them. boto3 allows
+    # one minor version of botocore, and Dependabot moves one package at a time. starlette runs
+    # its threads on anyio, so our code takes the version that starlette gets. annotated-types,
+    # requests and httpx2, which only tests import, come with pydantic and langsmith.
     "starlette==1.10.0",
     "fastapi==0.168.2",
-    # The server that runs the API; nothing imports it.
+    # The server that runs the API; no application code imports it.
     "uvicorn[standard]==0.58.0",
     "pydantic-settings==2.16.4",
     "httpx==0.29.0",
+    # From 2.1 a postgresql:// address opens psycopg instead of psycopg2, so dependabot.yml
+    # holds this pin at 2.0.
     "sqlalchemy==2.0.45",
     "sqlmodel==0.0.51",
     "alembic==1.20.1",
