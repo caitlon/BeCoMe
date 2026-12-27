@@ -807,7 +807,6 @@ class TestGetResult:
         data = response.json()
         assert data["likert_value"] == 75
         assert data["likert_decision"] == "Rather agree"
-        assert "likert_recommendation" in data
         assert data["likert_recommendation"] is None
 
     def test_skips_the_likert_reading_when_a_unit_is_set(self, client):
@@ -832,6 +831,7 @@ class TestGetResult:
         data = response.json()
         assert data["likert_value"] is None
         assert data["likert_decision"] is None
+        assert data["likert_recommendation"] is None
 
     def test_includes_the_agreement_level(self, client):
         """The result carries its agreement reading, so every reader shows the same one.
