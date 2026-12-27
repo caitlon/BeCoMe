@@ -72,11 +72,7 @@ frontend/.certs/
 # SQLite database
 *.db
 
-# Written here, kept out of the repository. `thesis/` holds the write-up this
-# implementation was submitted with; the project is not presented as coursework,
-# so the PDF is not part of what the repository ships. The rest are private
-# working files.
-thesis/
+# Written here, kept out of the repository: private working files.
 supplementary
 scripts/diagrams/
 scripts/photos/
@@ -92,13 +88,6 @@ skills-lock.json
 # Mutation testing
 /mutants/
 
-# Performance test results
-results_*.csv
-
-# Generated visualizations
-examples/visualizations/*/output/
-examples/visualizations/output/
-
 # Czech localization kept local only (English is the published default)
 docs/uml-diagrams/cs/
 examples/cs/
@@ -107,7 +96,6 @@ examples/visualizations/cs/
 
 # Deployment logs
 logs/
-logs.zip
 
 # Database backups (they contain user data, never commit them)
 /backups/
