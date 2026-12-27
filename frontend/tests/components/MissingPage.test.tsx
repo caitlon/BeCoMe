@@ -159,6 +159,10 @@ describe('MissingPage', () => {
 
     expect(reload).not.toHaveBeenCalled();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+
+    await pass(14_000);
+    expect(screen.getByRole('alert')).toBeInTheDocument();
+    expect(reload).not.toHaveBeenCalled();
   });
 
   it('shows no error screen when a navigation fails the request to the server', async () => {
@@ -172,13 +176,38 @@ describe('MissingPage', () => {
     expect(reload).not.toHaveBeenCalled();
   });
 
-  it('asks the server nothing while the person is leaving, and reloads as usual once the document stayed', async () => {
+  it('shows the error screen and reloads nothing when the time given to a navigation runs out', async () => {
     leave();
     render(missingPage());
-    await pass(14_900);
-    expect(fetchMock).not.toHaveBeenCalled();
 
+    await pass(24_900);
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     await pass(150);
+
+    expect(screen.getByRole('alert')).toBeInTheDocument();
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(reload).not.toHaveBeenCalled();
+  });
+
+  it('does not reload over a navigation that began during a long check', async () => {
+    const holder = renderHook(() => useReloadHold(true));
+    render(missingPage());
+    leave();
+    await pass(9_900);
+    await serverAnswers(200);
+    await pass(9_800);
+
+    holder.unmount();
+    await pass(200);
+
+    expect(reload).not.toHaveBeenCalled();
+  });
+
+  it('reloads as usual for a chunk that fails later, when nobody is leaving', async () => {
+    leave();
+    await pass(25_000);
+    render(missingPage());
+
     await serverAnswers(200);
 
     expect(reload).toHaveBeenCalledTimes(1);

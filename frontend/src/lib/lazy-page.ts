@@ -22,7 +22,8 @@ let anyPageLoaded = false;
  * file. That is also what ends it after one load, with nothing to remember across the load.
  *
  * A chunk that fails while the person is leaving the document becomes `MissingPage` even then,
- * because their navigation is what aborted it: its placeholder stays until the next document.
+ * because their navigation is what aborted it. It waits for that navigation and never reloads by
+ * itself over it: a document that stays gets the error screen.
  *
  * Only pages use this. A chunk that belongs to no navigation must not reload the page, because
  * the person is still on it.

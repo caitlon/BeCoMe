@@ -316,16 +316,16 @@ the one the person asked for, and its HTML names the new chunks. The person sees
 full load.
 
 A navigation that the person starts while a chunk is still on its way aborts its import. That chunk is
-not gone, so from `beforeunload` on `MissingPage` asks the server nothing, shows no error screen and
-does not reload, for the first page of a document too. A document that stays, after a download for
-one, counts as staying again 15 seconds later, or at once when it comes back from the back/forward
-cache, and `MissingPage` then goes on as above.
+not gone, so while they are leaving (`beforeunload`, or `navigate` of the Navigation API) `MissingPage`
+shows no error screen and does not reload, for the first page of a document too. If the document is
+still there 25 seconds later, after a download or with a slow navigation, the error screen appears and
+nothing reloads by itself. A document back from the back/forward cache is reloaded as above.
 
 The error screen with its reload button appears instead in these cases:
 
-- The page fails again after that load. The first page of a document is not reloaded, unless the
-  person was leaving when it failed, because the document is fresh and would ask for the same file.
-  This is what rules out a loop, and it needs no record in the browser's storage.
+- The page fails again after that load. The first page of a document that fails on its own is not
+  reloaded, because the document is fresh and would ask for the same file. This is what rules out a
+  loop, and it needs no record in the browser's storage.
 - The server does not answer within ten seconds, or answers with a 5xx status. A reload would replace
   the app with the browser's own offline page or a proxy's error page.
 - Something that a reload would lose holds it for more than ten seconds. `MissingPage` waits that long
