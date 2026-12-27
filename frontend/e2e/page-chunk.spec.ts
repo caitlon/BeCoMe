@@ -82,6 +82,86 @@ test.describe('A page whose chunk is gone', () => {
   });
 });
 
+test.describe('A navigation while a page is still on its way', () => {
+  /** Never answers for a page's chunk, so that leaving aborts its import, and says once it is asked for. */
+  async function holdChunk(page: Page, name: string) {
+    let onRequest = () => {};
+    const asked = new Promise<void>((resolve) => {
+      onRequest = resolve;
+    });
+    await page.route(new RegExp(`/assets/${name}-[^/]+\\.js$`), () => onRequest());
+    return { asked };
+  }
+
+  /** Goes to the About page by its address, as a person does, from a server that takes its time. */
+  async function goElsewhere(page: Page, answerAfter = 1_000) {
+    await page.route(`${app.origin}/about`, async (route) => {
+      await new Promise((resolve) => setTimeout(resolve, answerAfter));
+      await route.continue();
+    });
+    await page.evaluate(() => globalThis.location.assign('/about'));
+  }
+
+  /** What the app says when it takes an import for a chunk that is gone. */
+  function complaints(page: Page) {
+    const said: string[] = [];
+    page.on('console', (message) => {
+      if (/React rendering error|chunk is missing/.test(message.text())) said.push(message.text());
+    });
+    return said;
+  }
+
+  const about = (page: Page) => page.getByRole('heading', { level: 1, name: 'About BeCoMe' });
+
+  test('ends on the page the person went to', async ({ page }) => {
+    const loads = await openApp(page, '/');
+    const faq = await holdChunk(page, 'FAQ');
+    const said = complaints(page);
+    await page.getByRole('navigation').getByRole('link', { name: 'FAQ' }).click();
+    await faq.asked;
+
+    await goElsewhere(page);
+
+    await expect(about(page)).toBeVisible();
+    expect(loads).toEqual(['/about']);
+    expect(said).toEqual([]);
+  });
+
+  test('that the browser gives the page no sign of arrives when it is answered soon', async ({ page }) => {
+    await page.addInitScript(() => {
+      const listen = globalThis.addEventListener.bind(globalThis);
+      globalThis.addEventListener = (...[type, ...rest]: Parameters<typeof listen>) => {
+        if (type !== 'beforeunload') listen(type, ...rest);
+      };
+      Object.defineProperty(globalThis, 'navigation', { value: undefined });
+    });
+    const loads = await openApp(page, '/');
+    const faq = await holdChunk(page, 'FAQ');
+    const said = complaints(page);
+    await page.getByRole('navigation').getByRole('link', { name: 'FAQ' }).click();
+    await faq.asked;
+
+    await goElsewhere(page, 500);
+
+    await expect(about(page)).toBeVisible();
+    expect(loads).toEqual(['/about']);
+    expect(said).toEqual([]);
+  });
+
+  test('that aborts the first page of the document shows no error screen', async ({ page }) => {
+    await page.route('**/api/v1/**', (route) => route.fulfill({ status: 401, json: { detail: 'Not signed in' } }));
+    const faq = await holdChunk(page, 'FAQ');
+    const said = complaints(page);
+    await page.goto(`${app.origin}/faq`, { waitUntil: 'domcontentloaded' });
+    await faq.asked;
+
+    await goElsewhere(page);
+
+    await expect(about(page)).toBeVisible();
+    expect(said).toEqual([]);
+  });
+});
+
 test.describe("The projects page's chunk", () => {
   const pages = [
     'Landing', 'Login', 'Register', 'ForgotPassword', 'ResetPassword', 'VerifyEmail', 'Projects', 'ProjectDetail',

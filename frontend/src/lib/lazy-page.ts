@@ -1,5 +1,6 @@
 import { createElement, lazy, useState, type ComponentType, type FunctionComponent } from "react";
 import { MissingPage } from "@/components/MissingPage";
+import { isLeaving } from "@/lib/reload-hold";
 
 type PageModule = { readonly default: ComponentType };
 
@@ -20,6 +21,10 @@ let anyPageLoaded = false;
  * thrown to the error boundary: the document is fresh, so another load would ask for the same
  * file. That is also what ends it after one load, with nothing to remember across the load.
  *
+ * A chunk that fails while the person is leaving the document becomes `MissingPage` even then,
+ * because their navigation is what aborted it. It waits for that navigation and never reloads by
+ * itself over it: a document that stays gets the error screen.
+ *
  * Only pages use this. A chunk that belongs to no navigation must not reload the page, because
  * the person is still on it.
  */
@@ -34,7 +39,7 @@ export function lazyPage(load: () => Promise<PageModule>): LazyPage {
     } catch (error) {
       // The prerender has no document. It renders one route after another in one process, and a
       // page that fails there has to fail the build.
-      if (!anyPageLoaded || typeof document === "undefined") throw error;
+      if ((!anyPageLoaded && !isLeaving()) || typeof document === "undefined") throw error;
       return { default: () => createElement(MissingPage, { error }) };
     }
   });
