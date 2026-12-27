@@ -1,5 +1,6 @@
 """E2E test fixtures: a real server and a real database."""
 
+import os
 import time
 from pathlib import Path
 from uuid import uuid4
@@ -12,7 +13,8 @@ from api.db.engine import get_engine
 from api.db.models import User
 from api.db.utils import utc_now
 
-E2E_BASE_URL = "http://localhost:8000/api/v1"
+# scripts/ci/e2e-local.sh gives each run a port of its own; the CI jobs serve on 8000.
+E2E_BASE_URL = f"http://localhost:{os.environ.get('E2E_API_PORT', '8000')}/api/v1"
 DEFAULT_PASSWORD = "SecurePass123!"
 
 _E2E_DIR = Path(__file__).parent
@@ -87,7 +89,7 @@ def api_url():
             pass
         if attempt < 9:
             time.sleep(1)
-    pytest.skip("API server not running at localhost:8000")
+    pytest.skip(f"API server not running at {E2E_BASE_URL}")
 
 
 class _HeaderOnlyClient(httpx.Client):

@@ -69,10 +69,11 @@ test.describe('One session in two tabs', () => {
   test('a refresh token presented a second time still ends the session', async ({
     page,
     context,
+    baseURL,
   }) => {
     await registerUser(page, `reuse-${uniqueId()}@example.com`);
     const isRefresh = ({ name }: { name: string }) => name === '__Secure-refresh_token';
-    const used = (await context.cookies('https://localhost:8080/api/v1/auth')).filter(isRefresh);
+    const used = (await context.cookies(`${baseURL}/api/v1/auth`)).filter(isRefresh);
     expect(used).toHaveLength(1);
     await expireAccessToken(context);
     await page.reload();

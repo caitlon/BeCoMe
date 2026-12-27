@@ -1,6 +1,6 @@
-import { test as base, expect, Page } from '@playwright/test';
+import { test as base, expect, type Locator, type Page } from '@playwright/test';
 
-import { registerUser, uniqueId } from './helpers';
+import { expectDialogOpened, registerUser, uniqueId } from './helpers';
 
 /**
  * Screenshots for the documentation site, written to `docs/user/img/`.
@@ -42,16 +42,18 @@ const test = base.extend<{ page: Page }>({
 });
 
 const EXAMPLE = 'Flood Prevention Planning';
+// The panel of the example project.
+const EXPERTS = 13;
 
-// Sign-in raises a "Welcome back!" toast, and shadcn's remove delay is about sixteen
-// minutes, so it does not go away on its own. Left up, it sits over the chart in every
-// picture taken afterwards.
-async function dismissToasts(page: Page) {
-  const close = page.locator('[toast-close]');
-  for (let i = 0; i < 3 && (await close.count()) > 0; i += 1) {
-    await close.first().click().catch(() => undefined);
-    await page.waitForTimeout(200);
-  }
+// A toast lies over whatever is photographed while it is up. It is asked for by its title, so
+// that this cannot pass before the toast of the step just taken has arrived.
+async function dismissToast(page: Page, title: RegExp) {
+  const toast = page
+    .getByRole('region', { name: /Notifications/ })
+    .getByRole('listitem')
+    .filter({ hasText: title });
+  await toast.getByRole('button', { name: 'Close' }).click();
+  await expect(toast).toHaveCount(0);
 }
 
 // Wait for every fade to finish before the shutter opens.
@@ -66,6 +68,18 @@ async function dismissToasts(page: Page) {
 // The browser runs these fades, so the inline value stays where it started (0.001 in
 // framer-motion 15) until the fade ends and 1 is written. Only a clean 0 or 1 means done.
 async function settled(page: Page) {
+  await page.evaluate(async () => {
+    await document.fonts.ready;
+    // A spinner never finishes, so only the animations that have an end are waited for.
+    const ending = document
+      .getAnimations()
+      .filter(
+        (animation) =>
+          animation.playState === 'running' &&
+          animation.effect?.getComputedTiming().endTime !== Infinity,
+      );
+    await Promise.allSettled(ending.map((animation) => animation.finished));
+  });
   await page.waitForFunction(
     () => {
       const moving = [...document.querySelectorAll<HTMLElement>('[style*="opacity"]')];
@@ -78,23 +92,26 @@ async function settled(page: Page) {
     { timeout: 10000 },
   );
   // Chromium can present a frame after the style settles, so give it one.
-  await page.waitForTimeout(150);
+  await page.evaluate(
+    () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
+  );
 }
 
 async function openExampleProject(page: Page) {
   await page.getByRole('link', { name: EXAMPLE }).click();
   await expect(page).toHaveURL(/\/projects\//, { timeout: 10000 });
-  await expect(page.getByRole('heading', { name: EXAMPLE })).toBeVisible();
+  // Level 1: the list this page is reached from has the same name on its card.
+  await expect(page.getByRole('heading', { name: EXAMPLE, level: 1 })).toBeVisible();
 }
 
 test.describe('documentation screenshots', () => {
   test('projects list, example project, and results', async ({ page }) => {
     await registerUser(page, `docs-${uniqueId()}@test.com`, 'Alex', 'Novak');
+    await dismissToast(page, /welcome back/i);
 
     await expect(page.getByRole('link', { name: EXAMPLE })).toBeVisible({
       timeout: 10000,
     });
-    await dismissToasts(page);
     await settled(page);
     // The card is the element that actually went out washed out, so it gets its own
     // check rather than trusting the general one. `settled` only sees inline opacity;
@@ -105,16 +122,18 @@ test.describe('documentation screenshots', () => {
     await page.getByRole('main').screenshot({ path: `${IMG}/projects-list.png` });
 
     await openExampleProject(page);
-    await dismissToasts(page);
+    // There is no "Results" tab. The result sits in the column beside the opinions, and the
+    // only tablist on the page is the visualization's Landscape / Triangle / Centroid.
+    const result = page.getByRole('heading', { name: /Best Compromise/ });
+    // The card, two levels up: the title sits in a header inside the card. Three went past
+    // the card and swallowed the chart as well, which showed up as `14.31` matching in
+    // three places at once, one of them a label inside the SVG.
+    const resultCard = result.locator('../..');
+    await expect(page.getByRole('button', { name: /save opinion/i })).toBeVisible();
+    await expect(resultCard.getByText('14.31', { exact: true })).toBeVisible({ timeout: 15000 });
     await settled(page);
     await page.screenshot({ path: `${IMG}/project-opinions.png` });
 
-    // There is no "Results" tab. The result sits in the same column below the
-    // opinions, and the only tablist on the page is the visualization's
-    // Landscape / Triangle / Centroid. Reading the rendered page said otherwise,
-    // because those three words are section headings in the text.
-    const result = page.getByRole('heading', { name: /Best Compromise/ });
-    await expect(result).toBeVisible({ timeout: 15000 });
     await result.scrollIntoViewIfNeeded();
     await settled(page);
 
@@ -122,10 +141,6 @@ test.describe('documentation screenshots', () => {
     // panel already sits beside the opinion form, so a viewport shot here produced a
     // file identical to the one above under a different name. Two names for one picture
     // is worse than one picture, because the page around it claims they differ.
-    // Two levels: the title sits in a header inside the card. Three went past the card
-    // and swallowed the chart as well, which showed up as `14.31` matching in three
-    // places at once, one of them a label inside the SVG.
-    const resultCard = result.locator('../..');
     // Bounded from both sides. The first says the card holds the number the caption
     // promises; the second says the frame stopped at the card, because an ancestor that
     // is too high still screenshots happily and just quietly includes the neighbours.
@@ -136,8 +151,6 @@ test.describe('documentation screenshots', () => {
     const triangleTab = page.getByRole('tab', { name: 'Triangle' });
     await triangleTab.click();
     await expect(triangleTab).toHaveAttribute('aria-selected', 'true');
-    await dismissToasts(page);
-    await page.waitForTimeout(600);
 
     // The card rather than the window: a viewport shot cuts the chart off at the fold,
     // and the part that gets cut is the foot of it, with the checkbox. Two levels
@@ -147,6 +160,9 @@ test.describe('documentation screenshots', () => {
     // Assert the frame actually holds the chart. A wrong ancestor still screenshots
     // happily, and a picture of the wrong element is the kind of mistake that ships.
     await expect(viz.getByRole('tab', { name: 'Triangle' })).toBeVisible();
+    const triangle = viz.getByRole('tabpanel', { name: 'Triangle' });
+    await expect(triangle.getByTestId('best-triangle')).toBeVisible();
+    await expect(triangle.getByTestId('best-label')).toBeVisible();
     await viz.scrollIntoViewIfNeeded();
     await settled(page);
     await viz.screenshot({ path: `${IMG}/project-triangle.png` });
@@ -158,16 +174,23 @@ test.describe('documentation screenshots', () => {
     const individual = viz.getByRole('checkbox', { name: /individual opinions/i });
     await individual.click();
     await expect(individual).toBeChecked();
+    await expect(triangle.getByTestId('opinion-triangle')).toHaveCount(EXPERTS);
     await settled(page);
     await viz.screenshot({ path: `${IMG}/project-triangle-individual.png` });
 
     // The guide says "the chart" and there are three of them. Landscape is the default
     // view and Centroid collapses each opinion to one point, which is the view that
     // shows the gap between the camps as a gap rather than as overlapping triangles.
-    for (const view of ['Landscape', 'Centroid'] as const) {
+    for (const [view, opinionsDrawn] of [
+      ['Landscape', (panel: Locator) => panel.getByTestId('opinion-dot')],
+      ['Centroid', (panel: Locator) => panel.getByRole('listitem')],
+    ] as const) {
       const tab = page.getByRole('tab', { name: view });
       await tab.click();
       await expect(tab).toHaveAttribute('aria-selected', 'true');
+      const panel = viz.getByRole('tabpanel', { name: view });
+      await expect(panel.getByTestId('best-label')).toBeVisible();
+      await expect(opinionsDrawn(panel)).toHaveCount(EXPERTS);
       await settled(page);
       await viz.screenshot({ path: `${IMG}/project-${view.toLowerCase()}.png` });
     }
@@ -190,7 +213,7 @@ test.describe('documentation screenshots', () => {
 
   test('a Likert project reports a verdict', async ({ page }) => {
     await registerUser(page, `docs-lk-${uniqueId()}@test.com`, 'Alex', 'Novak');
-    await dismissToasts(page);
+    await dismissToast(page, /welcome back/i);
 
     // 0 to 100 with the unit left blank is what makes a scale Likert. The dialog
     // already defaults to that range, so the empty unit is the whole trick, and it is
@@ -213,7 +236,7 @@ test.describe('documentation screenshots', () => {
 
     const verdict = page.getByRole('heading', { name: /Best Compromise/ });
     await expect(verdict).toBeVisible({ timeout: 15000 });
-    await dismissToasts(page);
+    await dismissToast(page, /opinion saved/i);
     const verdictCard = verdict.locator('../..');
     // The point of the picture: words, not a decimal. Assert one of the five positions
     // is on screen, so a project that silently came out numeric fails here rather than
@@ -227,11 +250,11 @@ test.describe('documentation screenshots', () => {
 
   test('the new project dialog', async ({ page }) => {
     await registerUser(page, `docs-np-${uniqueId()}@test.com`, 'Alex', 'Novak');
-    await dismissToasts(page);
+    await dismissToast(page, /welcome back/i);
 
     await page.getByRole('button', { name: /new project/i }).first().click();
     const dialog = page.getByRole('dialog');
-    await expect(dialog).toBeVisible();
+    await expectDialogOpened(dialog);
     await dialog.getByPlaceholder('Enter project name').fill('Budget allocation 2027');
     // The scale getting-started.md gives for this unit, so the picture matches its text.
     await dialog.getByLabel('Maximum').fill('200');

@@ -34,10 +34,12 @@ export default defineConfig({
     // signing in there fails, because the session cookies are Secure and a LAN address
     // over plain HTTP is not a secure context.
     // "localhost" rather than a fixed address: Vite binds the first loopback address it
-    // resolves to (::1 on macOS), and the browsers and Playwright's readiness probe of
-    // https://localhost:8080 fall back across both families until one answers.
+    // resolves to (::1 on macOS), and the browsers and Playwright's readiness probe try
+    // the address over both families until one answers.
     host: "localhost",
-    port: 8080,
+    port: Number(process.env.E2E_PORT ?? 8080),
+    // An e2e run waits at this very port, and Vite would otherwise move to the next free one.
+    strictPort: !!process.env.E2E_HTTPS,
     https,
     proxy: {
       "/api/v1": {
@@ -46,7 +48,7 @@ export default defineConfig({
         // certificate for a connection no browser ever sees. What the browser sees is
         // the connection above, and that is what decides whether a Secure cookie is
         // stored.
-        target: "http://localhost:8000",
+        target: `http://localhost:${process.env.E2E_API_PORT ?? 8000}`,
         changeOrigin: true,
       },
     },
