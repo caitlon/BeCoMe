@@ -106,7 +106,6 @@ markdown_extensions:
 exclude_docs: |
   /security.md
   /secrets.md
-  uml-diagrams/generate_diagrams.py
 
 validation:
   links:
@@ -129,7 +128,6 @@ nav:
       - Where the data is processed: data-location.md
   - The method:
       - How it works: method-description.md
-      - Diagrams: uml-diagrams/README.md
   - For developers:
       - Setup: development.md
       - Core library: dev/core.md

@@ -1,0 +1,4 @@
+# The old addresses of the documentation site. Cloudflare Pages reads this file from the built
+# folder. One rule covers one spelling, so each address has two: without and with the last slash.
+/uml-diagrams   /method-description/  301
+/uml-diagrams/  /method-description/  301

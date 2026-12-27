@@ -95,6 +95,10 @@ uv run --extra docs mkdocs build --strict   # what CI will run: fails on a broke
 in a README that lives next to the code, so a moved file or a link that only resolves inside
 the repository turns into a build failure rather than a broken page.
 
+A page that moves or goes keeps its old address in `docs/_redirects`, which Cloudflare Pages reads
+from the published site. `mkdocs serve` ignores that file. `tests/unit/docs/test_redirects.py`
+checks every rule against the built pages.
+
 The long documents carry a generated table of contents, and CI checks it in the same job:
 
 ```bash

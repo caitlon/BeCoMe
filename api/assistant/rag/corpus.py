@@ -24,7 +24,7 @@ Kind = Literal["markdown", "i18n_json", "text", "pdf", "latex"]
 EXCLUDED_PUBLIC = ("docs/security.md", "docs/environments.md", "docs/secrets.md")
 
 #: Suffix -> Kind. A file whose suffix is not here is not part of the corpus at all
-#: (images, stylesheets, .puml diagrams under docs/uml-diagrams/ and similar).
+#: (images, stylesheets, docs/_redirects and similar).
 _KIND_BY_SUFFIX: dict[str, Kind] = {
     ".md": "markdown",
     ".json": "i18n_json",
