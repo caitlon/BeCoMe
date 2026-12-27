@@ -103,13 +103,15 @@ class RegisterRequest(BaseModel):
 
 
 class TokenResponse(BaseModel):
-    """JWT token response with optional refresh token.
+    """The answer to a sign-in and to a renewal of the session.
+
+    Both tokens are null when the session went out in cookies alone, as it does to a browser.
 
     The token values carry ``repr=False`` so a frame local holding this response
     cannot leak a session into a log record or an error-tracker event.
     """
 
-    access_token: str = Field(..., repr=False)
+    access_token: str | None = Field(..., repr=False)
     refresh_token: str | None = Field(None, repr=False)
     # An OAuth2 scheme name, not a credential.
     token_type: str = "bearer"  # noqa: S105

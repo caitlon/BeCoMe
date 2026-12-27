@@ -10,7 +10,8 @@ export interface User {
 }
 
 export interface AuthResponse {
-  access_token: string;
+  // Null in a browser: the session comes in cookies that scripts cannot read.
+  access_token: string | null;
   token_type: string;
   // Optional: an API deployed before the field does not send it.
   user?: User;
