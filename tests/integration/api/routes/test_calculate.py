@@ -150,7 +150,7 @@ class TestBudgetCase:
         data = response.json()
 
         assert data["num_experts"] == expected["num_experts"]
-        assert data["max_error"] == pytest.approx(expected["max_error"], rel=1e-2)
+        assert data["max_error"] == pytest.approx(expected["max_error"], rel=1e-6)
 
 
 class TestFloodsCase:
@@ -201,7 +201,7 @@ class TestFloodsCase:
         data = response.json()
 
         assert data["num_experts"] == expected["num_experts"]
-        assert data["max_error"] == pytest.approx(expected["max_error"], rel=1e-2)
+        assert data["max_error"] == pytest.approx(expected["max_error"], rel=1e-6)
 
 
 class TestPendlersCase:

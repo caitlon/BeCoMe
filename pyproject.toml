@@ -134,7 +134,7 @@ ignore = [
     "E501",     # line too long (handled by formatter)
     "RUF022",   # `__all__` is not sorted
     "N999",     # invalid module name (BeCoMe has capitals)
-    "E402",     # module level import not at top of cell
+    "E402",     # module level import not at top of file
     "B008",     # function call in default argument (FastAPI Depends pattern)
 ]
 

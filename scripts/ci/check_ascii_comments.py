@@ -2,9 +2,9 @@
 """Fail when Python code or a comment holds a non-ASCII character.
 
 The project rule is that code and comments stay ASCII. Unicode is allowed in string
-literals (including docstrings and the text parts of f-strings, where the Czech case-study
-text lives). The source is tokenized, and only comments and names are checked, so a string
-never raises a false hit. A stray character outside a string is tokenized as a name.
+literals (including docstrings and the text parts of f-strings), where Czech text lives. The
+source is tokenized, and only comments and names are checked, so a string never raises a false
+hit. A stray character outside a string is tokenized as a name.
 
 With no arguments the script scans every tracked ``.py`` file. A file that cannot be
 tokenized is reported and fails the run, never skipped.
@@ -41,7 +41,7 @@ def scan_source(source: str) -> tuple[list[tuple[int, str]], str | None]:
             bad = [char for char in token.string if ord(char) > MAX_ASCII]
             if bad:
                 hits.append((token.start[0], "".join(dict.fromkeys(bad))))
-    except (tokenize.TokenError, SyntaxError, UnicodeError) as exc:
+    except (tokenize.TokenError, SyntaxError) as exc:
         return hits, str(exc)
     return hits, None
 

@@ -117,8 +117,8 @@ choices were measured on 35 and 37 questions. The right document is among the th
 of the first set instead of 83%, and for 92% of the second instead of 89%. The answers to 45
 questions, judged without knowing the setting, showed no difference beyond the noise. More
 candidates alone, another weight alone, or a limit on passages from one document did not help both
-sets. On the present documents the right one is among the three for 94% of the first set and 95% of
-the second.
+sets. On the present documents the right one is among the three for 97% of the first set, which now
+has 34 questions, and 95% of the second.
 
 Most documents are in English, so a word search for a Czech question finds nothing. A Czech question
 is therefore translated into English before the search, by a model at temperature 0. The request

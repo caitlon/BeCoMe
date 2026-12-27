@@ -67,7 +67,7 @@ class TestExamplesDataLoading:
             f"{case_name} best compromise peak mismatch: got {result.best_compromise.peak}, "
             f"expected {expected['best_compromise_peak']}"
         )
-        assert abs(result.max_error - expected["max_error"]) < 0.01, (
+        assert abs(result.max_error - expected["max_error"]) < 0.001, (
             f"{case_name} max error mismatch: got {result.max_error}, "
             f"expected {expected['max_error']}"
         )
