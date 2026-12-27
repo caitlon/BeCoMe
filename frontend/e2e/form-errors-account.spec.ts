@@ -257,6 +257,10 @@ test.describe('An invitation', () => {
   test('shows the missing address, keeps a refusal until the address changes, then goes out', async ({ page }) => {
     await openSignedIn(page, '/projects', { withProject: true });
     await refuse(page, 'projects/p1/invite', 409, 'already_member');
+    // Held in its closing animation, the menu leaves only after the dialog has the focus.
+    const held = await page.addStyleTag({
+      content: '[role="menu"][data-state="closed"] { animation-play-state: paused !important; }',
+    });
     await page.getByRole('button', { name: 'Project options' }).focus();
     await page.keyboard.press('Enter');
     await page.getByRole('menuitem', { name: 'Invite Expert' }).focus();
@@ -269,6 +273,8 @@ test.describe('An invitation', () => {
     await page.keyboard.press('Enter');
 
     await expect(email(page)).toBeFocused();
+    await held.evaluate((style: HTMLStyleElement) => style.remove());
+    await expect(page.getByRole('menu', { includeHidden: true })).toHaveCount(0);
     expect(await heard()).toEqual(['Email is required']);
     await expect(dialog.getByText(stopped('field'))).toBeVisible();
     await expect(page.getByRole('alert')).toHaveCount(0);
