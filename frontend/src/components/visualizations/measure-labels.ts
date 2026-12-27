@@ -37,11 +37,12 @@ export const LABEL_SIZE = 12;
 export const LABEL_ROW = 20;
 const GAP = 6;
 /**
- * Widths of the characters of the names in Inter, in em and rounded up, at the heavier weight of the best compromise.
+ * Widths of the characters of the names and of % in Inter, in em and rounded up, at the heavier weight of the best
+ * compromise. Chromium on Linux draws each character in whole pixels, so there a name can be up to 3 px wider.
  * `e2e/chart-names.spec.ts` compares them with what the browsers draw.
  */
 const WIDTHS: Readonly<Record<string, number>> = {
-  " ": 0.29, ".": 0.31, "±": 0.67, "-": 0.47,
+  " ": 0.29, ".": 0.31, "±": 0.67, "-": 0.47, "%": 1,
   "0": 0.65, "1": 0.42, "2": 0.62, "3": 0.63, "4": 0.66, "5": 0.61, "6": 0.63, "7": 0.58, "8": 0.63, "9": 0.63,
   B: 0.66, M: 0.92, N: 0.76, P: 0.65,
   a: 0.57, á: 0.57, d: 0.62, e: 0.59, ě: 0.59, i: 0.26, í: 0.26, j: 0.26, l: 0.26, m: 0.89, n: 0.61, p: 0.62, r: 0.39,
