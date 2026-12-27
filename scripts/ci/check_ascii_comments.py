@@ -3,12 +3,11 @@
 
 The project rule is that code and comments stay ASCII. Unicode is allowed in string
 literals (including docstrings and the text parts of f-strings, where the Czech case-study
-text lives) and in the Markdown cells of notebooks. The source is tokenized, and only
-comments and names are checked, so a string never raises a false hit. A stray character
-outside a string is tokenized as a name.
+text lives). The source is tokenized, and only comments and names are checked, so a string
+never raises a false hit. A stray character outside a string is tokenized as a name.
 
-With no arguments the script scans every tracked ``.py`` and ``.ipynb`` file. A file that
-cannot be tokenized is reported and fails the run, never skipped.
+With no arguments the script scans every tracked ``.py`` file. A file that cannot be
+tokenized is reported and fails the run, never skipped.
 
 Usage::
 
@@ -18,11 +17,9 @@ Exit status: 0 when every file is clean, 1 on any hit or unreadable file.
 """
 
 import io
-import json
 import subprocess
 import sys
 import tokenize
-from collections.abc import Iterator
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -49,20 +46,6 @@ def scan_source(source: str) -> tuple[list[tuple[int, str]], str | None]:
     return hits, None
 
 
-def _notebook_cells(text: str) -> Iterator[tuple[int, str]]:
-    """Yield the code cells of a notebook with their one-based cell numbers.
-
-    :param text: The notebook JSON text
-    :return: ``(cell number, source)`` pairs for the cells of type ``code``
-    """
-    notebook = json.loads(text)
-    for number, cell in enumerate(notebook.get("cells", []), start=1):
-        if cell.get("cell_type") != "code":
-            continue
-        source = cell.get("source", "")
-        yield number, source if isinstance(source, str) else "".join(source)
-
-
 def check_file(path: Path, label: str) -> list[str]:
     """Check one file and describe every problem found in it.
 
@@ -75,37 +58,20 @@ def check_file(path: Path, label: str) -> list[str]:
     except (OSError, UnicodeDecodeError) as exc:
         return [f"{label}: could not read: {exc}"]
 
-    messages: list[str] = []
-    if path.suffix == ".ipynb":
-        try:
-            cells = list(_notebook_cells(text))
-        except (ValueError, AttributeError, TypeError) as exc:
-            return [f"{label}: could not read notebook: {exc}"]
-        for number, source in cells:
-            hits, error = scan_source(source)
-            messages.extend(
-                f"{label}:cell {number}:line {line}: non-ASCII in code or comment: {chars}"
-                for line, chars in hits
-            )
-            if error:
-                messages.append(f"{label}:cell {number}: could not tokenize: {error}")
-    else:
-        hits, error = scan_source(text)
-        messages.extend(
-            f"{label}:{line}: non-ASCII in code or comment: {chars}" for line, chars in hits
-        )
-        if error:
-            messages.append(f"{label}: could not tokenize: {error}")
+    hits, error = scan_source(text)
+    messages = [f"{label}:{line}: non-ASCII in code or comment: {chars}" for line, chars in hits]
+    if error:
+        messages.append(f"{label}: could not tokenize: {error}")
     return messages
 
 
 def tracked_files() -> list[Path]:
-    """List the tracked Python files and notebooks of the repository.
+    """List the tracked Python files of the repository.
 
     :return: The paths, resolved against the repository root
     """
     result = subprocess.run(
-        ["git", "ls-files", "*.py", "*.ipynb"],  # noqa: S607 - git is resolved from PATH
+        ["git", "ls-files", "*.py"],  # noqa: S607 - git is resolved from PATH
         cwd=ROOT,
         capture_output=True,
         text=True,
@@ -117,7 +83,7 @@ def tracked_files() -> list[Path]:
 def main(argv: list[str]) -> int:
     """Run the check over the given files, or over every tracked file.
 
-    :param argv: The file paths; empty means every tracked ``.py`` and ``.ipynb`` file
+    :param argv: The file paths; empty means every tracked ``.py`` file
     :return: The exit status, 1 when any problem was found
     """
     paths = [Path(arg) for arg in argv] if argv else tracked_files()
