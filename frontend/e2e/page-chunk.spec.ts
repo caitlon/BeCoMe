@@ -130,8 +130,8 @@ test.describe('A navigation while a page is still on its way', () => {
   test('that the browser gives the page no sign of arrives when it is answered soon', async ({ page }) => {
     await page.addInitScript(() => {
       const listen = globalThis.addEventListener.bind(globalThis);
-      globalThis.addEventListener = (type: string, listener: EventListenerOrEventListenerObject) => {
-        if (type !== 'beforeunload') listen(type, listener);
+      globalThis.addEventListener = (...[type, ...rest]: Parameters<typeof listen>) => {
+        if (type !== 'beforeunload') listen(type, ...rest);
       };
       Object.defineProperty(globalThis, 'navigation', { value: undefined });
     });
