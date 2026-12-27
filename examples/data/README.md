@@ -33,7 +33,7 @@ Expert1 | 10 | 15 | 20
 Expert2 | 12 | 18 | 25
 ```
 
-**Lower**, **Peak**, **Upper** form a fuzzy triangular number: the lowest value, the best guess and the highest value of the expert. Constraint: Lower ≤ Peak ≤ Upper. For Likert scale data, all three values are equal.
+**Lower**, **Peak** and **Upper** are the three values of the fuzzy triangular number. The authors' workbook calls them Lower limit, Best proposal and Upper limit. In the app an expert gives them as the lowest value, the best guess and the highest value. Constraint: Lower ≤ Peak ≤ Upper. For Likert scale data, all three values are equal.
 
 ## Datasets
 

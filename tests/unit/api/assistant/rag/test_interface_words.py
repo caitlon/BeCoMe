@@ -51,10 +51,14 @@ class TestInterfaceWords:
         """
         GIVEN a listed word
         WHEN its key is read in both locales
-        THEN the interface shows exactly these two labels
+        THEN the interface shows exactly these two labels, or every label of a group ends with them
         """
-        assert _text("cs", word.key) == word.czech
-        assert _text("en", word.key) == word.english
+        for language, listed in (("cs", word.czech), ("en", word.english)):
+            shown = _text(language, word.key)
+            if isinstance(shown, dict):
+                assert {label.split()[-1].capitalize() for label in shown.values()} == {listed}
+            else:
+                assert shown == listed
 
     @pytest.mark.parametrize(
         ("question", "english"),
@@ -62,6 +66,7 @@ class TestInterfaceWords:
             ("Co znamená úroveň spolehlivosti?", ["Confidence"]),
             ("co znamena uroven spolehlivosti", ["Confidence"]),
             ("Co znamená vysoká spolehlivost u výsledku?", ["Confidence"]),
+            ("Proč je nízká spolehlivost?", ["Confidence"]),
             ("Je střední spolehlivost dobrá?", ["Confidence", "Moderate Confidence"]),
             ("Proč je spolehlivost Střední?", ["Confidence", "Moderate Confidence"]),
             ("Co znamená verdikt shody?", ["Agreement verdict"]),
@@ -117,7 +122,8 @@ class TestTranslationWithInterfaceWords:
         THEN the prompt names the badge in English and ends with the question itself
         """
         # GIVEN
-        label = _text("cs", "projects:detail.confidence")[:-1].lower()
+        badge = _text("cs", "projects:detail.confidenceLevel.high")
+        label = badge.split()[-1][:-1].lower()
         [question] = [
             text for text in _text("cs", "assistant:empty.suggestionsProject") if label in text
         ]

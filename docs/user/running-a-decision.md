@@ -18,9 +18,12 @@ are. The form asks for them in this order: the **lowest** and the **highest** va
 find plausible, and your **best guess**. The best guess has to lie between the other two or be equal
 to one of them, and the form refuses anything else.
 
-The names and the order of the fields are these since `v1.12.0-beta`. Before that version the form
-asked for a lower, a peak and an upper value, so an estimate from that time answers a question in
-other words.
+> Enter the lowest and the highest value that you still find plausible, and your best guess.
+
+The form has asked with this sentence, these names and this order since `v1.12.0-beta`. Before that
+no sentence stood over the fields, and they were called "Lower (pessimistic)", "Peak (most
+preferred)" and "Upper (optimistic)". Before `v1.7.0-beta` the second was "Peak (most likely)". An
+estimate from an older version answers those words.
 
 ![The opinion form: position, and the three estimate fields](img/project-opinions.png)
 

@@ -72,7 +72,7 @@
       "metrics": {
         "bestCompromise": "Nejlepší kompromis",
         "bestCompromiseDesc": "Optimální agregace všech expertních názorů",
-        "maxError": "Max. chyba",
+        "maxError": "Maximální chyba",
         "maxErrorDesc": "Jak daleko leží kompromis od průměru a mediánu",
         "experts": "Experti",
         "expertsDesc": "Počet shromážděných názorů"

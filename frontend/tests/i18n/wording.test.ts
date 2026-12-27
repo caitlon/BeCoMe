@@ -80,7 +80,7 @@ describe('the words the texts keep away from', () => {
   });
 });
 
-describe('the names of the three values', () => {
+describe('the settled names and sentences', () => {
   const text = (language: string, file: string, key: string) =>
     Object.fromEntries(strings(JSON.parse(readFileSync(path.join(locales, language, file), 'utf-8'))))[key];
 
@@ -100,6 +100,13 @@ describe('the names of the three values', () => {
       'Values must satisfy: 0 ≤ Lowest ≤ Best guess ≤ Highest ≤ 100',
       'Hodnoty musí splňovat: 0 ≤ Nejnižší ≤ Nejlepší odhad ≤ Nejvyšší ≤ 100',
     ],
+    ['projects.json', 'detail.confidence', 'Maximum error', 'Maximální chyba'],
+    [
+      'projects.json', 'detail.confidenceHint',
+      'Half the distance between the mean and the median. It does not say whether the experts agree with each other.',
+      'Polovina vzdálenosti mezi průměrem a mediánem. Neříká, zda se experti mezi sebou shodují.',
+    ],
+    ['onboarding.json', 'steps.viewResults.metrics.maxError', 'Maximum error', 'Maximální chyba'],
   ])('%s %s says the same in both languages', (file, key, english, czech) => {
     expect([text('en', file, key), text('cs', file, key)]).toEqual([english, czech]);
   });

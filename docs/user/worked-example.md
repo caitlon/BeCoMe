@@ -20,7 +20,13 @@ here are genuinely awkward.
 
 The scale runs from 0 to 100 with the unit `%`. Thirteen experts answered.
 
-| Expert | Lowest | Best guess | Highest |
+The experts were given a range from 0 to 50. The example project has a scale from 0 to 100.
+
+The experts were asked for a proposal and for the lower and the upper limit that they recommend, and
+the columns keep these names. In the table of the app the same values stand under Low, Guess and
+High.
+
+| Expert | Lower limit | Best proposal | Upper limit |
 |---|---|---|---|
 | Hydrologist 1 | 37 | 42 | 47 |
 | Hydrologist 2 | 42 | 50 | 50 |
@@ -36,7 +42,7 @@ The scale runs from 0 to 100 with the unit `%`. Thirteen experts answered.
 | Land owner 2 | 0 | 0 | 2 |
 | Land owner 3 | 0 | 2 | 3 |
 
-Read the column of best guesses and the panel splits in two. Five of them, the two hydrologists,
+Read the column of proposals and the panel splits in two. Five of them, the two hydrologists,
 risk management, the rescue coordinator and one municipality, want 38 to 50 percent. The land
 owners, whose fields those would be, say 0 to 3. Nobody is being unreasonable and nobody is near the
 middle. There is no opinion at 25.
@@ -113,7 +119,7 @@ triangle reaches, and the mean just past it, at the start of the gap.
 ## What to say when you quote it
 
 Quote 14.31 percent on its own and you imply a panel that broadly settled around fourteen. It did
-not. Exactly one of the thirteen is anywhere near that figure: the economist, whose best guess is 14
+not. Exactly one of the thirteen is anywhere near that figure: the economist, whose proposal is 14
 and whose range is the only one on the list containing 14.31. Every other opinion sits in one camp
 or the other, and 14.31 falls in the gap between them.
 

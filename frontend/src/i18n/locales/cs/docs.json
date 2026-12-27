@@ -35,7 +35,7 @@
       "lowerLabel": "Nejnižší:",
       "lower": "nejnižší hodnota, kterou ještě považujete za rozumnou",
       "peakLabel": "Nejlepší odhad:",
-      "peak": "hodnota, ve které má trojúhelník vrchol",
+      "peak": "hodnota, kterou byste uvedli, kdybyste mohli uvést jen jednu. Trojúhelník v ní má vrchol.",
       "upperLabel": "Nejvyšší:",
       "upper": "nejvyšší hodnota, kterou ještě považujete za rozumnou",
       "example": "Příklad: Pokud je váš nejlepší odhad rozpočtu 60 miliard, ale za rozumné ještě považujete cokoli mezi 40 a 80, zadejte 40 jako nejnižší hodnotu, 80 jako nejvyšší a 60 jako nejlepší odhad.",

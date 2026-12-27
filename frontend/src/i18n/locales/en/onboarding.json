@@ -72,7 +72,7 @@
       "metrics": {
         "bestCompromise": "Best Compromise",
         "bestCompromiseDesc": "The optimal aggregation of all expert opinions",
-        "maxError": "Max Error",
+        "maxError": "Maximum error",
         "maxErrorDesc": "How far the compromise sits from the mean and the median",
         "experts": "Experts",
         "expertsDesc": "Number of opinions collected"

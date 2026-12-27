@@ -451,15 +451,15 @@ describe('ResultsSection - Confidence Card', () => {
     vi.clearAllMocks();
   });
 
-  it('relabels the heading from Max Error to Confidence, keeping the Delta_max suffix', () => {
+  it('names the heading Maximum error, keeping the Delta_max suffix', () => {
     const { project, opinions } = setup();
     const result = createCalculationResult();
 
     render(<ResultsSection result={result} project={project} showIndividual={false} setShowIndividual={vi.fn()} opinions={opinions} />);
 
-    expect(screen.getByText('Confidence')).toBeInTheDocument();
+    expect(screen.getByText('Maximum error')).toBeInTheDocument();
     expect(screen.getByText('(Δmax)')).toBeInTheDocument();
-    expect(screen.queryByText(/Max Error/)).not.toBeInTheDocument();
+    expect(screen.queryByText('Confidence')).not.toBeInTheDocument();
   });
 
   it('explains what the confidence score means', () => {
@@ -469,7 +469,7 @@ describe('ResultsSection - Confidence Card', () => {
     render(<ResultsSection result={result} project={project} showIndividual={false} setShowIndividual={vi.fn()} opinions={opinions} />);
 
     expect(
-      screen.getByText(/how close the mean and the median are\. it does not say whether the experts agree with each other/i)
+      screen.getByText(/half the distance between the mean and the median\. it does not say whether the experts agree with each other/i)
     ).toBeInTheDocument();
   });
 

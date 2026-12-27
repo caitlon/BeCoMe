@@ -19,7 +19,8 @@ from api.utils.diacritics import strip_diacritics
 class InterfaceWord:
     """One label of the interface in both languages.
 
-    :param key: Where the label stands: ``"<locale file>:<path of keys>"``.
+    :param key: Where the label stands: ``"<locale file>:<path of keys>"``. A path to a group of
+        labels means the word that each of them ends with.
     :param czech: The Czech label.
     :param english: The English label.
     :param stem: What a question must hold for the label to be meant, as a pattern on
@@ -35,7 +36,7 @@ class InterfaceWord:
 INTERFACE_WORDS: tuple[InterfaceWord, ...] = (
     # The reliability of an application or a server keeps its plain translation.
     InterfaceWord(
-        "projects:detail.confidence",
+        "projects:detail.confidenceLevel",
         "Spolehlivost",
         "Confidence",
         r"spolehlivost\w*\b(?! (?:aplikac|server|softwar|system|databaz|sluz|zaloh))",

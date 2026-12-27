@@ -83,6 +83,20 @@ class TestCsvResultRenderer:
         text = CsvResultRenderer().render(export_data, get_labels(lang)).decode("utf-8-sig")
         assert text.count(heads) == 2
 
+    @pytest.mark.parametrize(
+        ("lang", "row"),
+        [
+            (ReportLang.EN, "Max Error (\u0394max),3.5000"),
+            (ReportLang.CS, "Max. chyba (\u0394max),3.5000"),
+        ],
+    )
+    def test_the_maximum_error_row_keeps_its_text(
+        self, export_data: ResultExportData, lang: ReportLang, row: str
+    ):
+        """The PDF spells the name out; people's spreadsheets keep reading the CSV's short one."""
+        text = CsvResultRenderer().render(export_data, get_labels(lang)).decode("utf-8-sig")
+        assert row in text.splitlines()
+
     def test_render_uses_czech_labels(self, export_data: ResultExportData):
         """Requesting Czech localizes both the headers and the Likert decision."""
         text = (

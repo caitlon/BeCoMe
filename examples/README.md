@@ -100,8 +100,9 @@ Expert2 | 12 | 18 | 25
 ...
 ```
 
-Lower, Peak, and Upper represent the fuzzy triangular number: the lowest value, the best guess and
-the highest value of the expert.
+Lower, Peak and Upper are the three values of the fuzzy triangular number. The authors' workbook
+calls them Lower limit, Best proposal and Upper limit. In the app an expert gives them as the lowest
+value, the best guess and the highest value.
 
 ## Custom data
 
