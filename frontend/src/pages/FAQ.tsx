@@ -92,7 +92,7 @@ const FAQ = () => {
                   </p>
                   <Card>
                     <CardContent className="pt-6">
-                      <Accordion type="single" collapsible className="w-full border-t">
+                      <Accordion className="w-full border-t">
                         {faqItems[cat.id].map((itemKey) => (
                           <AccordionItem key={itemKey} value={itemKey}>
                             <AccordionTrigger className="text-left">

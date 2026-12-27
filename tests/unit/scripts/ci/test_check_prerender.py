@@ -1,4 +1,4 @@
-"""Unit tests for `scripts/ci/check-prerender.sh`: the app routes it takes from nginx.conf.
+"""Unit tests for `scripts/ci/check-prerender.sh`: nginx.conf's app routes and the FAQ's answers.
 
 The real script runs inside a throwaway project with a tiny build, and with a stub `docker` and a
 stub `curl` first on PATH, so no test builds an image or sends a request. Every answer of the
@@ -6,6 +6,8 @@ stub `curl` is the app shell, so the script prints a PASS line for each app rout
 The other checks fail against the tiny build, which these tests ignore.
 """
 
+import html
+import json
 import os
 import re
 import shutil
@@ -43,6 +45,11 @@ SAMPLE_ROUTES = [
     "/profile/",
     "/onboarding",
 ]
+# Answers with each character that React escapes in a text.
+ANSWERS = {
+    "en": ["Press 'Update' & wait.", 'A "best" value, <= 5 -> done.'],
+    "cs": ["Klikněte na 'Uložit' & počkejte.", 'Hodnota "nejlepší", <= 5 -> hotovo.'],
+}
 APP_SHELL_PASS = re.compile(r"^  PASS  GET (\S+): 200, the app shell with noindex$", re.MULTILINE)
 
 pytestmark = pytest.mark.skipif(
@@ -106,8 +113,28 @@ def _lines(log: Path) -> list[str]:
     return log.read_text(encoding="utf-8").splitlines() if log.exists() else []
 
 
-def _check(tmp_path: Path, nginx_conf: str, *args: str) -> Check:
-    """Run a copy of the script in a throwaway project that holds `nginx_conf`."""
+def _faq(answers: list[str]) -> str:
+    """Return a locale file of the FAQ that holds `answers` in one category."""
+    entries = {f"q{number}": {"question": "?", "answer": a} for number, a in enumerate(answers)}
+    return json.dumps({"title": "FAQ", "results": {"intro": "About", **entries}})
+
+
+def _faq_page(answers: list[str], head: str = "") -> str:
+    """Return a built FAQ page as React writes it, with `answers` inside the root."""
+    divs = "".join(f"<div>{html.escape(answer)}</div>" for answer in answers)
+    return f'<head>{head}</head><body><div id="root" data-route="/faq">{divs}</div></body>\n'
+
+
+def _check(
+    tmp_path: Path,
+    nginx_conf: str,
+    *args: str,
+    faq_files: dict[str, str] | None = None,
+) -> Check:
+    """Run a copy of the script in a throwaway project that holds `nginx_conf`.
+
+    :param faq_files: contents that replace the FAQ's locale files and pages, by path in frontend/
+    """
     project = tmp_path / "project"
     frontend = project / "frontend"
     for folder in (project / "scripts" / "ci", frontend / "dist", frontend / "dist-ssr"):
@@ -119,6 +146,13 @@ def _check(tmp_path: Path, nginx_conf: str, *args: str) -> Check:
     (frontend / "package.json").write_text('{"type": "module"}\n', encoding="utf-8")
     (frontend / "dist" / "index.html").write_text('<div id="root"></div>\n', encoding="utf-8")
     (frontend / "dist-ssr" / "entry-server.js").write_text(ENTRY_SERVER, encoding="utf-8")
+    files = {}
+    for language, page in (("en", "index.html"), ("cs", "index.cs.html")):
+        files[f"src/i18n/locales/{language}/faq.json"] = _faq(ANSWERS[language])
+        files[f"dist/faq/{page}"] = _faq_page(ANSWERS[language])
+    for name, content in (files | (faq_files or {})).items():
+        (frontend / name).parent.mkdir(parents=True, exist_ok=True)
+        (frontend / name).write_text(content, encoding="utf-8")
 
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
@@ -223,3 +257,34 @@ def test_broken_allowlist_fails_the_local_run_too(tmp_path: Path) -> None:
     assert result.process.returncode == 2, result.process.stderr
     assert "has no allowlist location line" in result.process.stderr
     assert result.docker_calls == []
+
+
+def test_answers_of_the_faq_in_its_pages_pass(tmp_path: Path) -> None:
+    """GIVEN escaped answers in both FAQ pages, WHEN checking, THEN both languages pass."""
+    result = _check(tmp_path, NGINX_CONF)
+
+    for language in ("en", "cs"):
+        passed = f"  PASS  /faq ({language}): every answer is in the page"
+        assert passed in result.process.stdout.splitlines(), result.process.stderr
+
+
+def test_answer_missing_from_the_root_fails_with_its_key(tmp_path: Path) -> None:
+    """GIVEN a Czech answer only in the page's head, WHEN checking, THEN its key fails."""
+    kept, dropped = ANSWERS["cs"]
+    page = _faq_page([kept], head=f"<title>{html.escape(dropped)}</title>")
+
+    result = _check(tmp_path, NGINX_CONF, faq_files={"dist/faq/index.cs.html": page})
+
+    failed = [line for line in result.process.stderr.splitlines() if "/faq" in line]
+    assert failed == ["  FAIL  /faq (cs): the answer of results.q1 is not in the page"]
+    assert result.process.returncode == 1
+
+
+def test_locale_file_without_answers_stops_the_run(tmp_path: Path) -> None:
+    """GIVEN a locale file with no answer, WHEN checking, THEN it exits 2 and names the file."""
+    empty = {"src/i18n/locales/en/faq.json": _faq([])}
+
+    result = _check(tmp_path, NGINX_CONF, faq_files=empty)
+
+    assert result.process.returncode == 2, result.process.stderr
+    assert "locales/en/faq.json holds no answer" in result.process.stderr

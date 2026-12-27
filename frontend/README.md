@@ -408,6 +408,13 @@ the two change in one frame. The pages a person goes to afterwards play their en
 fails the build on an element whose `style` has an opacity below one half, and `e2e/prerendered-page.spec.ts` looks
 at the pages in a browser.
 
+The FAQ's answers are in the prerendered HTML while they are closed (`src/components/ui/accordion.tsx`), so a
+search engine reads them and a reader without JavaScript sees them all. Before the app is there a closed answer
+is invisible. Once it is, the answer carries `hidden="until-found"`, and the browser's find in page searches it
+and opens it. Do not hide a closed answer with `content-visibility: hidden` in CSS: Chromium then never searches
+the text, also after the attribute is added. `e2e/prerendered-page.spec.ts` holds this with a text fragment,
+which searches the page as find in page does.
+
 `npm run build` renders the public pages to HTML at build time, and the browser hydrates them.
 It runs three steps: `vite build` (the client), `vite build --ssr src/entry-server.tsx --outDir dist-ssr`
 (the renderer, never shipped: the Dockerfile copies `dist/` only) and `node scripts/prerender.mjs`.
@@ -495,7 +502,8 @@ It runs three steps: `vite build` (the client), `vite build --ssr src/entry-serv
 `scripts/ci/check-prerender.sh` checks a build: every public route has its file in both languages
 with a non-empty root that names its route, its language, title, description, skip link and
 canonical link, `spa.html` has the noindex tag and an empty root, `404.html` has its title, the
-noindex tag, no canonical link and no `data-route`, and every inline script of every built page has
+noindex tag, no canonical link and no `data-route`, every answer of the FAQ is in the text of `/faq` in
+both languages, and every inline script of every built page has
 its hash in the Content-Security-Policy. With `--docker` it also builds the image, runs it and
 fetches `/`, `/about`, `/about/`, a case study and every app route of the nginx allowlist
 (`/projects/123` for the project page, `/profile/` for the trailing slash), expecting status 200

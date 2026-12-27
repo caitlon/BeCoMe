@@ -1,8 +1,18 @@
 import { globSync } from 'node:fs';
 import path from 'node:path';
 import { test, expect, type Page } from '@playwright/test';
+import faqCs from '../src/i18n/locales/cs/faq.json' with { type: 'json' };
+import faqEn from '../src/i18n/locales/en/faq.json' with { type: 'json' };
 import { startBuiltApp, type BuiltApp } from './built-app';
 import { fadedIn, hydrated, lookOn, openPage as openWatched, standsStill } from './heading-watch';
+import { tabKey } from './tab-key';
+
+declare global {
+  interface Window {
+    /** The heights of the answers' rows, one entry per change from the first styled frame on. */
+    rowHeights: string[];
+  }
+}
 
 // One worker for the file, so that each browser builds the app once.
 test.describe.configure({ mode: 'default' });
@@ -24,6 +34,20 @@ const NAV = { name: 'Main navigation' };
 const openPage = (page: Page, address: string, language: 'en' | 'cs' = 'en') =>
   openWatched(page, `${app.origin}${address}`, language);
 
+const faqEntries = (faq: typeof faqEn) =>
+  [faq.method, faq.fuzzyNumbers, faq.results, faq.application, faq.troubleshooting]
+    .flatMap((category) => Object.values(category))
+    .filter((entry): entry is { question: string; answer: string } => typeof entry !== 'string');
+
+const ENTRIES = faqEntries(faqEn);
+
+const answerOf = (page: Page, { answer }: { answer: string }) => page.getByText(answer, { exact: true });
+const questionOf = (page: Page, { question }: { question: string }) =>
+  page.getByRole('button', { name: question, exact: true });
+
+/** A part of an answer that the accessibility snapshot writes as it stands, without quotes or escapes. */
+const inSnapshot = ({ answer }: { answer: string }) => answer.split(/['":]/)[0].slice(0, 40);
+
 test.describe('Without JavaScript', () => {
   test.use({ javaScriptEnabled: false });
 
@@ -44,6 +68,188 @@ test.describe('Without JavaScript', () => {
       await expect(page.locator('main h1'), address).toBeVisible();
       await expect(page.locator('main').locator('h1, h2, h3').last(), address).toBeVisible();
     }
+  });
+
+  for (const [address, faq] of [
+    ['/faq', faqEn],
+    ['/faq/index.cs.html', faqCs],
+  ] as const) {
+    test(`every answer of ${address} can be read`, async ({ page }) => {
+      await page.goto(`${app.origin}${address}`);
+
+      expect(faqEntries(faq).length).toBeGreaterThan(0);
+      for (const entry of faqEntries(faq)) {
+        await expect(answerOf(page, entry)).toBeVisible();
+        // A closed row is clipped to no height, which the check above does not see.
+        expect(await answerOf(page, entry).evaluate((text) => {
+          const row = text.parentElement!.parentElement!;
+          return row.getBoundingClientRect().height >= text.getBoundingClientRect().height;
+        }), entry.question).toBe(true);
+      }
+    });
+  }
+});
+
+test('The answers of the FAQ are closed before the app is there', async ({ page }) => {
+  await page.route(/\/assets\/index-[^/]+\.js$/, () => new Promise(() => {}));
+  await openPage(page, '/faq');
+  await standsStill(page, 'Frequently Asked Questions');
+
+  for (const entry of ENTRIES) {
+    await expect(answerOf(page, entry)).toBeAttached();
+    await expect(answerOf(page, entry), entry.question).toBeHidden();
+  }
+  const closed = await page.locator('main').ariaSnapshot();
+  for (const entry of ENTRIES) expect(closed).not.toContain(inSnapshot(entry));
+});
+
+test.describe('The answers of the FAQ', () => {
+  const errors: string[] = [];
+
+  test.beforeEach(async ({ page }) => {
+    errors.length = 0;
+    page.on('console', (message) => {
+      if (message.type() === 'error' && !message.text().includes('401')) errors.push(message.text());
+    });
+    page.on('pageerror', (error) => errors.push(error.message));
+    await page.addInitScript(() => {
+      window.rowHeights = [];
+      const look = () => {
+        const rows = [...document.querySelectorAll('#root main h3 + div')];
+        // As in heading-watch.ts: a frame without the stylesheet has the browser's margin on the body.
+        if (rows.length > 0 && getComputedStyle(document.body).marginTop === '0px') {
+          const now = rows.map((row) => row.getBoundingClientRect().height).join();
+          if (window.rowHeights[window.rowHeights.length - 1] !== now) window.rowHeights.push(now);
+        }
+        requestAnimationFrame(look);
+      };
+      requestAnimationFrame(look);
+    });
+    await openPage(page, '/faq');
+    await hydrated(page);
+    await lookOn(page);
+  });
+
+  test.afterEach(() => {
+    expect(errors).toEqual([]);
+  });
+
+  test('are out of sight and out of the accessibility tree while closed', async ({ page }) => {
+    for (const entry of ENTRIES) {
+      await expect(answerOf(page, entry)).toBeAttached();
+      await expect(answerOf(page, entry), entry.question).toBeHidden();
+    }
+    const closed = await page.locator('main').ariaSnapshot();
+    for (const entry of ENTRIES) expect(closed).not.toContain(inSnapshot(entry));
+    expect(closed).not.toContain('- region');
+    // Nothing has moved since the page appeared.
+    expect(await page.evaluate(() => window.rowHeights)).toEqual([ENTRIES.map(() => 0).join()]);
+
+    // The same look finds an answer once it is open, and the region that names it.
+    const [first] = ENTRIES;
+    await questionOf(page, first).click();
+    await expect(page.getByRole('region', { name: first.question })).toBeVisible();
+    const open = await page.locator('main').ariaSnapshot();
+    expect(open).toContain(inSnapshot(first));
+    expect(open).toContain('- region');
+  });
+
+  test('open and close on a click, and Tab goes from one question to the next', async ({ page }, testInfo) => {
+    const [first, second] = ENTRIES;
+    await questionOf(page, first).focus();
+    await page.keyboard.press(tabKey(testInfo));
+    await expect(questionOf(page, second)).toBeFocused();
+
+    await questionOf(page, first).click();
+    await expect(questionOf(page, first)).toHaveAttribute('aria-expanded', 'true');
+    await expect(answerOf(page, first)).toBeVisible();
+
+    await questionOf(page, first).click();
+    await expect(questionOf(page, first)).toHaveAttribute('aria-expanded', 'false');
+    await expect(answerOf(page, first)).toBeHidden();
+  });
+
+  // The browser reveals a fragment's target as it reveals a match of its find in page.
+  test('open when the browser goes to a text in a closed one', async ({ page }) => {
+    const entry = ENTRIES[ENTRIES.length - 1];
+    // Another answer of the same category is open above it and closes, which would move the text.
+    const above = ENTRIES[ENTRIES.length - 3];
+    await questionOf(page, above).click();
+    await expect.poll(() => page.evaluate(() => document.getAnimations().length)).toBe(0);
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await expect(answerOf(page, entry)).not.toBeInViewport();
+
+    const reached = await answerOf(page, entry).evaluate((text) => {
+      text.id = 'found';
+      window.location.hash = 'found';
+      return text.getBoundingClientRect().top;
+    });
+
+    await expect(questionOf(page, entry)).toHaveAttribute('aria-expanded', 'true');
+    await expect(questionOf(page, above)).toHaveAttribute('aria-expanded', 'false');
+    await expect(answerOf(page, entry)).toBeVisible();
+    await expect(answerOf(page, entry)).toBeInViewport({ ratio: 1 });
+    await expect.poll(() => page.evaluate(() => document.getAnimations().length)).toBe(0);
+    expect(await answerOf(page, entry).evaluate((text) => text.getBoundingClientRect().top)).toBe(reached);
+  });
+
+  // A text fragment searches the page as it is laid out, as find in page does; going to an id does not.
+  for (const openedBefore of [false, true]) {
+    test(`open when the browser searches for a text in a closed one (opened before: ${openedBefore})`, async ({ page }) => {
+      const entry = ENTRIES[ENTRIES.length - 1];
+      const phrase = 'recalculated right away';
+      expect(entry.answer).toContain(phrase);
+      if (openedBefore) {
+        await questionOf(page, entry).click();
+        await questionOf(page, entry).click();
+        await expect.poll(() => page.evaluate(() => document.getAnimations().length)).toBe(0);
+        await page.evaluate(() => window.scrollTo(0, 0));
+      }
+
+      await page.goto(`${app.origin}/faq#:~:text=${encodeURIComponent(phrase)}`);
+
+      await expect(questionOf(page, entry)).toHaveAttribute('aria-expanded', 'true');
+      await expect(answerOf(page, entry)).toBeInViewport({ ratio: 1 });
+    });
+  }
+
+  test('slide open and closed, with the text there while the row closes', async ({ page }) => {
+    const [first] = ENTRIES;
+    /** Clicks the question, holds what moves in the middle of its way and returns what is there then. */
+    const halfway = () =>
+      questionOf(page, first).evaluate(async (button: HTMLElement, answer) => {
+        const item = button.closest('h3')!.parentElement!;
+        button.click();
+        // React renders a click made by a script once the script lets go.
+        await new Promise<void>((rendered) => queueMicrotask(rendered));
+        const moving = item.getAnimations({ subtree: true });
+        for (const animation of moving) {
+          animation.pause();
+          animation.currentTime = 100;
+        }
+        const text = [...item.querySelectorAll('div')].find((div) => div.textContent === answer && !div.children.length)!;
+        const seen = { height: item.getBoundingClientRect().height, text: text.checkVisibility() };
+        for (const animation of moving) animation.play();
+        return seen;
+      }, first.answer);
+    const height = () =>
+      questionOf(page, first).evaluate((button) => button.closest('h3')!.parentElement!.getBoundingClientRect().height);
+    const moved = () => expect.poll(() => page.evaluate(() => document.getAnimations().length)).toBe(0);
+
+    const shut = await height();
+    const opening = await halfway();
+    await moved();
+    const open = await height();
+    const closing = await halfway();
+    await moved();
+
+    expect(open).toBeGreaterThan(shut + 20);
+    for (const seen of [opening, closing]) {
+      expect(seen.text).toBe(true);
+      expect(seen.height).toBeGreaterThan(shut + 1);
+      expect(seen.height).toBeLessThan(open - 1);
+    }
+    expect(await height()).toBe(shut);
   });
 });
 
