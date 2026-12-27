@@ -65,7 +65,7 @@
     "intro": "Řešení běžných problémů, na které můžete při používání aplikace narazit.",
     "cantSeeInvitation": {
       "question": "Proč nevidím pozvánku?",
-      "answer": "Ujistěte se, že jste přihlášeni pod e-mailovou adresou, pro kterou byla pozvánka vytvořena. Pozvánka se neposílá e-mailem: objeví se v záložce 'Pozvánky'. Pozvat lze jen toho, kdo už má účet. Pokud jste se zaregistrovali až poté, co se vás vlastník projektu pokusil pozvat, požádejte ho, aby vás pozval znovu."
+      "answer": "Ujistěte se, že jste přihlášeni pod e-mailovou adresou, pro kterou byla pozvánka vytvořena. Pozvánka se neposílá e-mailem: objeví se v záložce 'Pozvánky'. Pozvat lze jen toho, kdo už má účet. Pokud jste se zaregistrovali až poté, co se vás organizátor projektu pokusil pozvat, požádejte ho, aby vás pozval znovu."
     },
     "noResults": {
       "question": "Proč se nezobrazují výsledky?",

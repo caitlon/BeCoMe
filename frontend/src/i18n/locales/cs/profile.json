@@ -38,7 +38,7 @@
     "deleting": "Mazání..."
   },
   "deleteAccount": {
-    "ownedIntro": "Stále vlastníte níže uvedené projekty. Před smazáním účtu zvolte, co se s každým z nich stane.",
+    "ownedIntro": "Stále jste organizátorem níže uvedených projektů. Před smazáním účtu zvolte, co se s každým z nich stane.",
     "deleteProject": "Smazat tento projekt",
     "transferTo": "Převést na {{name}}",
     "password": "Současné heslo",

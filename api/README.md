@@ -239,7 +239,7 @@ widened with a `Domain` instead, and for what this does not cover.
 | POST | `/api/v1/users/me/photo` | Upload photo (JPEG/PNG/GIF/WebP, max 5 MB, 8192 px per side and about 16.8 megapixels in total); the file is stored in a private storage bucket, without its embedded metadata; a refused file is a 400 with code `photo_type_not_allowed`, `photo_too_large`, `photo_content_mismatch`, `photo_unreadable` or `photo_dimensions_too_large` |
 | DELETE | `/api/v1/users/me/photo` | Delete photo |
 | GET | `/api/v1/users/{id}/photo` | Serve a profile photo; the address needs no sign-in, and the bucket behind it is private |
-| DELETE | `/api/v1/users/me` | Delete account, handling each owned project (GDPR Art. 17); the body carries `current_password`, and a wrong one is a 400 with code `current_password_incorrect`. Limited to `3/minute`, like the password change, and wrong passwords count with the change's toward the same per-account lock |
+| DELETE | `/api/v1/users/me` | Delete account, handling each project the user is the admin of (GDPR Art. 17); the body carries `current_password`, and a wrong one is a 400 with code `current_password_incorrect`. Limited to `3/minute`, like the password change, and wrong passwords count with the change's toward the same per-account lock |
 
 The photo proxy is public, because an `<img>` tag cannot send an auth header. It passes
 the bucket's response straight through to the client instead of downloading the object
@@ -272,7 +272,7 @@ A missing body or `current_password` returns `422`, and a wrong password returns
 `current_password_incorrect`, leaving the account and its projects untouched. The route is limited
 to `3/minute`, the same value as the password change.
 
-An owned project left without a disposition returns `409` with code `account_has_owned_projects`,
+Such a project left without a disposition returns `409` with code `account_has_owned_projects`,
 and a transfer to a non-member (a demo account counts as one) returns `422` with code
 `invalid_project_disposition`. The database work of a deletion is one transaction, so a refusal
 leaves the projects and the account as they were. The user's opinions in other projects go with the
@@ -288,6 +288,8 @@ what stayed.
 
 ### Projects
 
+The member who leads a project is its organizer (`admin` in the API).
+
 | Method | Endpoint | Description |
 |--------|----------|-------------|
 | GET | `/api/v1/projects` | List user's projects |
@@ -296,16 +298,16 @@ what stayed.
 | PATCH | `/api/v1/projects/{id}` | Update project (partial; every field except `description` is non-nullable, so an explicit null is a 422; a scale minimum not below the maximum is a 422 with code `scale_range_invalid`; a scale change that would leave an existing opinion outside the new range is a 409 with code `scale_excludes_opinions`) |
 | DELETE | `/api/v1/projects/{id}` | Delete project |
 | GET | `/api/v1/projects/{id}/members` | List members |
-| DELETE | `/api/v1/projects/{id}/members/me` | Leave the project as the caller (`204`; discards their opinion and recalculates). The admin is refused with `409` and code `admin_cannot_leave` and must transfer ownership first; a non-member gets `404` |
+| DELETE | `/api/v1/projects/{id}/members/me` | Leave the project as the caller (`204`; discards their opinion and recalculates). The admin is refused with `409` and code `admin_cannot_leave` and must hand the project over first; a non-member gets `404` |
 | DELETE | `/api/v1/projects/{id}/members/{user_id}` | Remove member (discards their opinion and recalculates) |
-| POST | `/api/v1/projects/{id}/transfer-ownership` | Transfer ownership to another member; a 409 when another transfer changed the owner while this one was on its way (reload and retry) |
+| POST | `/api/v1/projects/{id}/transfer-ownership` | Make another member the admin; a 409 when another transfer changed the admin while this one was on its way (reload and retry) |
 | POST | `/api/v1/projects/{id}/invite` | Invite user; refusals carry a code: 404 `invitee_not_found`, 409 `already_invited`, `already_member` or `example_project_not_invitable` |
 | GET | `/api/v1/projects/{id}/invitations` | List the project's pending invitations (project admin only) |
 | DELETE | `/api/v1/projects/{id}/invitations/{invitation_id}` | Revoke a pending invitation (project admin only); 404 `invitation_not_found` (missing and another project's look the same) |
 
 The members list (`email`) and the opinions list (`user_email`) return an address only to the project admin and on the caller's own row; every other row has `null` in that field.
 
-An admin's write (update, delete, member removal, transfer, invite, revoke) checks the caller again before it writes. It is a `409` when ownership moved while the request was on its way, and a `404` when the project or the caller's membership is gone. A submitted opinion is checked again in the same way, against the caller's membership and the project's scale: a `404` when the project or the membership is gone, and the `422` below against the scale of that moment.
+An admin's write (update, delete, member removal, transfer, invite, revoke) checks the caller again before it writes. It is a `409` when the role moved while the request was on its way, and a `404` when the project or the caller's membership is gone. A submitted opinion is checked again in the same way, against the caller's membership and the project's scale: a `404` when the project or the membership is gone, and the `422` below against the scale of that moment.
 
 ### Opinions
 

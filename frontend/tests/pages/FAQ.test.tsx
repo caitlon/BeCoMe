@@ -142,12 +142,12 @@ describe('FAQ', () => {
     [
       'en',
       'Why can\'t I see the invitation?',
-      'Make sure you\'re signed in with the email address the invitation was created for. The invitation is not sent by email: it appears in your \'Invitations\' tab. Only someone who already has an account can be invited, so if you registered after the owner tried, ask them to invite you again.',
+      'Make sure you\'re signed in with the email address the invitation was created for. The invitation is not sent by email: it appears in your \'Invitations\' tab. Only someone who already has an account can be invited, so if you registered after the organizer tried, ask them to invite you again.',
     ],
     [
       'cs',
       'Proč nevidím pozvánku?',
-      'Ujistěte se, že jste přihlášeni pod e-mailovou adresou, pro kterou byla pozvánka vytvořena. Pozvánka se neposílá e-mailem: objeví se v záložce \'Pozvánky\'. Pozvat lze jen toho, kdo už má účet. Pokud jste se zaregistrovali až poté, co se vás vlastník projektu pokusil pozvat, požádejte ho, aby vás pozval znovu.',
+      'Ujistěte se, že jste přihlášeni pod e-mailovou adresou, pro kterou byla pozvánka vytvořena. Pozvánka se neposílá e-mailem: objeví se v záložce \'Pozvánky\'. Pozvat lze jen toho, kdo už má účet. Pokud jste se zaregistrovali až poté, co se vás organizátor projektu pokusil pozvat, požádejte ho, aby vás pozval znovu.',
     ],
     [
       'en',

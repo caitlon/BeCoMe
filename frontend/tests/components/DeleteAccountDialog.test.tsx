@@ -154,7 +154,7 @@ describe('DeleteAccountDialog', () => {
     expect(alert.querySelector('svg')).toBeInTheDocument();
   });
 
-  it('offers the members of a regular project as new admins', async () => {
+  it('offers the members of a regular project as new organizers', async () => {
     mockApi.getProjects.mockResolvedValue([ownedProject()]);
     mockApi.getMembers.mockResolvedValue([member()]);
     const user = userEvent.setup();
@@ -220,7 +220,7 @@ describe('DeleteAccountDialog', () => {
   it.each([
     [
       new HttpError('English server detail', 422, 'invalid_project_disposition'),
-      'One of the chosen new admins cannot take over the project. Choose another member or delete the project.',
+      'One of the chosen new organizers cannot take over the project. Choose another member or delete the project.',
     ],
     [
       new HttpError('English server detail', 409, 'account_has_owned_projects'),

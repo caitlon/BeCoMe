@@ -285,7 +285,7 @@ const Projects = () => {
                                         {/* Only the label fades: faded, the reason below would be unreadable. */}
                                         <span className="opacity-50">{t("dropdown.inviteExpert")}</span>
                                         <span className="max-w-56 text-xs text-muted-foreground">
-                                          {t("detail.inviteDisabledOnExample")}
+                                          {t("detail.exampleBanner.inviteReason")}
                                         </span>
                                       </>
                                     ) : (

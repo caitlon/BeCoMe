@@ -38,7 +38,7 @@
     "deleting": "Deleting..."
   },
   "deleteAccount": {
-    "ownedIntro": "You still own the projects below. Choose what happens to each one before your account is deleted.",
+    "ownedIntro": "You are still the organizer of the projects below. Choose what happens to each one before your account is deleted.",
     "deleteProject": "Delete this project",
     "transferTo": "Transfer to {{name}}",
     "password": "Current Password",
