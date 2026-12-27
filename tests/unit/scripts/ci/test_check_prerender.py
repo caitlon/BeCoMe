@@ -1,4 +1,4 @@
-"""Unit tests for `scripts/ci/check-prerender.sh`: nginx.conf's app routes and the FAQ's answers.
+"""Unit tests for `scripts/ci/check-prerender.sh`: app routes, FAQ answers and the preview text.
 
 The real script runs inside a throwaway project with a tiny build, and with a stub `docker` and a
 stub `curl` first on PATH, so no test builds an image or sends a request. Every answer of the
@@ -59,6 +59,7 @@ pytestmark = pytest.mark.skipif(
 ENTRY_SERVER = """export const publicRoutes = ['/', '/about', '/case-study/sample'];
 export const pageMeta = async (route, language) => ({
   title: `Title ${route} ${language}`, description: `About ${route}`, skipLink: 'Skip',
+  imageAlt: language === 'en' ? 'Picture' : 'Obrazek',
 });
 export const notFoundMeta = async () => ({ title: 'Not found' });
 """
@@ -128,15 +129,29 @@ def _faq_page(answers: list[str], head: str = "", box: str = 'hidden="until-foun
     return f'<head>{head}</head><body><div id="root" data-route="/faq">{divs}</div></body>\n'
 
 
+def _about_page(image_alt: str) -> str:
+    """Return the built Czech page of /about with the texts of the stub renderer."""
+    return (
+        '<html lang="cs" data-page-language="cs"><head><title>Title /about cs</title>\n'
+        '<meta name="description" content="About /about" />\n'
+        f'<meta property="og:image:alt" content="{image_alt}" />\n'
+        '<link rel="canonical" href="https://www.becomify.app/about" /></head>\n'
+        '<body><a class="skip-to-content">Skip</a>'
+        '<div id="root" data-route="/about"><h1>About</h1></div></body></html>\n'
+    )
+
+
 def _check(
     tmp_path: Path,
     nginx_conf: str,
     *args: str,
     faq_files: dict[str, str] | None = None,
+    other_files: dict[str, str] | None = None,
 ) -> Check:
     """Run a copy of the script in a throwaway project that holds `nginx_conf`.
 
     :param faq_files: contents that replace the FAQ's locale files and pages, by path in frontend/
+    :param other_files: contents of files beside the FAQ's, by path in frontend/
     """
     project = tmp_path / "project"
     frontend = project / "frontend"
@@ -153,7 +168,7 @@ def _check(
     for language, page in (("en", "index.html"), ("cs", "index.cs.html")):
         files[f"src/i18n/locales/{language}/faq.json"] = _faq(ANSWERS[language])
         files[f"dist/faq/{page}"] = _faq_page(ANSWERS[language])
-    for name, content in (files | (faq_files or {})).items():
+    for name, content in (files | (faq_files or {}) | (other_files or {})).items():
         (frontend / name).parent.mkdir(parents=True, exist_ok=True)
         (frontend / name).write_text(content, encoding="utf-8")
 
@@ -305,3 +320,56 @@ def test_locale_file_without_answers_stops_the_run(tmp_path: Path) -> None:
 
     assert result.process.returncode == 2, result.process.stderr
     assert "locales/en/faq.json holds no answer" in result.process.stderr
+
+
+@pytest.mark.parametrize(
+    ("czech_text", "page_text", "line"),
+    [
+        pytest.param("Obrazek", "Obrazek", "  PASS  /about (cs)", id="czech"),
+        pytest.param("Obrazek", "Picture", "  FAIL  /about (cs): image-alt", id="english"),
+        pytest.param("Picture", "Picture", "  FAIL  /about (cs): image-alt", id="english-twice"),
+    ],
+)
+def test_preview_picture_of_a_czech_page_is_described_in_czech(
+    tmp_path: Path, czech_text: str, page_text: str, line: str
+) -> None:
+    """GIVEN a Czech page, WHEN checking, THEN the preview text passes only when it is Czech."""
+    files = {
+        "dist-ssr/entry-server.js": ENTRY_SERVER.replace("'Obrazek'", f"'{czech_text}'"),
+        "dist/about/index.cs.html": _about_page(page_text),
+    }
+
+    result = _check(tmp_path, NGINX_CONF, other_files=files)
+
+    output = result.process.stdout.splitlines() + result.process.stderr.splitlines()
+    assert [printed for printed in output if "/about (cs)" in printed] == [line]
+
+
+@pytest.mark.parametrize(
+    ("page_text", "line"),
+    [
+        pytest.param(
+            "Picture",
+            "  PASS  404.html: not-found title, noindex, no canonical, no data-route",
+            id="english",
+        ),
+        pytest.param("Obrazek", "  FAIL  404.html: image-alt", id="other"),
+    ],
+)
+def test_preview_picture_of_the_404_page_is_described_in_english(
+    tmp_path: Path, page_text: str, line: str
+) -> None:
+    """GIVEN a 404 page, WHEN checking, THEN its preview text passes only when it is English."""
+    page = (
+        "<head><title>Not found</title>\n"
+        f'<meta property="og:image:alt" content="{page_text}" />\n'
+        '<meta name="robots" content="noindex" /></head>\n'
+        '<body><div id="root"><h1>404</h1></div></body>\n'
+    )
+
+    result = _check(tmp_path, NGINX_CONF, other_files={"dist/404.html": page})
+
+    output = result.process.stdout.splitlines() + result.process.stderr.splitlines()
+    assert [
+        printed for printed in output if "404.html:" in printed and "inline" not in printed
+    ] == [line]

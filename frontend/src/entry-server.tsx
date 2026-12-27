@@ -66,11 +66,13 @@ interface PageMeta {
   readonly description: string;
   /** The text of the skip link, which stands in index.html beside the app. */
   readonly skipLink: string;
+  /** What the preview picture of a shared link says, its og:image:alt. */
+  readonly imageAlt: string;
 }
 
 /**
- * The title and description of one public route: what the page sets
- * as its document title at runtime and what its hero says.
+ * The texts of one public route: what the page sets as its document title at runtime, what its
+ * hero says, and the two texts of index.html that stand outside the app.
  *
  * @param path - One of the paths in `publicRoutes`.
  * @param language - The language of the page.
@@ -86,6 +88,7 @@ export async function pageMeta(path: string, language: SupportedLanguage = "en")
     title: documentTitle(t(route.titleKey, name), route.titleSuffix),
     description: t(route.descriptionKey),
     skipLink: t("a11y.skipToContent"),
+    imageAlt: t("a11y.previewPicture"),
   };
 }
 
@@ -96,8 +99,8 @@ export async function pageMeta(path: string, language: SupportedLanguage = "en")
 export const notFoundPath = "/404";
 
 /**
- * The title and description of the 404 page, in English: what NotFound sets as its
- * document title at runtime and what it says under the code.
+ * The texts of the 404 page, in English: what NotFound sets as its document title at runtime,
+ * what it says under the code, and the two texts of index.html that stand outside the app.
  */
 export async function notFoundMeta(): Promise<PageMeta> {
   await speak("en");
@@ -105,5 +108,6 @@ export async function notFoundMeta(): Promise<PageMeta> {
     title: documentTitle(i18n.t("pageTitle.notFound")),
     description: i18n.t("notFound.description"),
     skipLink: i18n.t("a11y.skipToContent"),
+    imageAlt: i18n.t("a11y.previewPicture"),
   };
 }
