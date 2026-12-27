@@ -18,19 +18,19 @@ function strings(value: unknown, key = ''): [string, string][] {
 const rules: Record<string, { allowed: RegExp; banned: (file: string) => RegExp[] }> = {
   en: {
     allowed: /land owners?/gi,
-    banned: () => [/\badmins?\b/i, /\bowners?\b/i, /\bownership\b/i, /\byou (still )?own\b/i],
+    banned: () => [/\badmin/i, /\bown(?:s|ed|ers?|ership)\b/i, /\byou (?:still )?own\b/i],
   },
   cs: {
     // `\b` knows ASCII letters only, so the Czech patterns look around with `\p{L}`.
-    allowed: /vlastní(?:ky|ci) půdy/gi,
+    allowed: /vlastní(?:ky|ků|ci) půdy/gi,
     banned: (file) => [
       /(?<!\p{L})admin/iu,
-      /vlastník/i,
+      /vlastní[kc]/i,
       /vlastnictví/i,
-      /(?<!\p{L})vlastníte(?!\p{L})/iu,
-      ...(file === 'privacy.json' ? [] : [/správc/i]),
+      /(?<!\p{L})vlastní?(?:te|t)(?!\p{L})/iu,
+      file === 'privacy.json' ? /správ[ck]\p{L}* projekt/iu : /správ[ck]/i,
       /\p{L}\/a(?!\p{L})/u,
-      /\p{L}\(a\)/u,
+      /\p{L}\(-?a\)/u,
     ],
   },
 };

@@ -257,7 +257,7 @@ year would leave a shared cache handing out a replaced avatar to everyone who as
 
 Deleting the account (`DELETE /api/v1/users/me`) requires a body. It carries the account's
 `current_password`, which is checked first, before any project is read, and it says what to do
-with every project the user still admins: `transfer` it to another member, or `delete` it.
+with every project the user is still the admin of: `transfer` it to another member, or `delete` it.
 Erasure then never silently drops other experts' contributions:
 
 ```json
@@ -272,7 +272,7 @@ A missing body or `current_password` returns `422`, and a wrong password returns
 `current_password_incorrect`, leaving the account and its projects untouched. The route is limited
 to `3/minute`, the same value as the password change.
 
-Such a project left without a disposition returns `409` with code `account_has_owned_projects`,
+A project that the body leaves out returns `409` with code `account_has_owned_projects`,
 and a transfer to a non-member (a demo account counts as one) returns `422` with code
 `invalid_project_disposition`. The database work of a deletion is one transaction, so a refusal
 leaves the projects and the account as they were. The user's opinions in other projects go with the
