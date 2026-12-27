@@ -160,7 +160,7 @@ tests/
 │   ├── calculators/     # arithmetic mean, median, centroid sort, compromise
 │   ├── interpreters/    # Likert scale interpreter
 │   ├── utilities/       # the loader of the case data
-│   ├── docs/            # the table-of-contents generator, the snippets of src/README.md
+│   ├── docs/            # the table-of-contents generator, the site's redirects, the snippets of src/README.md
 │   └── api/             # API unit tests
 │       ├── assistant/       # assistant client, rate limit, ingest, views
 │       │   ├── agent/           # prompt, tools, answer checks, tracing

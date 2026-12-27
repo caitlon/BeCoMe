@@ -276,7 +276,6 @@ pendlers: result 30.6818, mean 36.3636, median 25.0000
 
 - [Main README](https://docs.becomify.app/): project overview
 - [Method description](https://docs.becomify.app/method-description/): mathematical foundation
-- [UML diagrams](https://docs.becomify.app/uml-diagrams/): visual architecture
 - [Tests](https://docs.becomify.app/dev/testing/): test organization
 - [Examples](https://docs.becomify.app/dev/examples/): case studies
 
