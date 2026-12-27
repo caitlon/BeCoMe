@@ -136,6 +136,10 @@ def _measure_labels(drawing: Drawing, labels) -> list[String]:
     ]
 
 
+# A mean's name too wide to stand beside its line, so that the compromise line runs through it.
+_WIDE_MEAN = "Arithmetic mean of every opinion that the experts of this project have given"
+
+
 def _measure_colors(palette) -> tuple:
     """Return the colours of the mean, the median and the compromise, in that order."""
     return palette.chart_mean, palette.chart_median, palette.foreground
@@ -254,7 +258,7 @@ class TestTheMeasuresReadWithoutColour:
     @pytest.mark.parametrize("case", list(_CASES))
     @pytest.mark.parametrize("build", _BUILDERS)
     def test_each_line_reaches_the_row_of_its_own_label(self, build, case: str):
-        """The mean and median stand beside their labels, the compromise under its own."""
+        """Each line ends beside its label, or under it where the compromise has the top row."""
         # GIVEN a result
         labels = get_labels(ReportLang.EN)
         palette = get_palette(ReportTheme.LIGHT)
@@ -271,15 +275,37 @@ class TestTheMeasuresReadWithoutColour:
         mean, median, best = _measure_labels(drawing, labels)
         assert mean.y < tops[0] <= mean.y + mean.fontSize
         assert median.y < tops[1] <= median.y + median.fontSize
-        assert tops[2] < best.y
+        start, _, end, _ = _extent(best)
+        if start <= lines[2].x1 <= end:
+            assert tops[2] < best.y
+        else:
+            assert best.y < tops[2] <= best.y + best.fontSize
+            assert min(abs(lines[2].x1 - start), abs(lines[2].x1 - end)) <= 5.01
 
         # AND it stands right beside its own label, in ink that shows on the page
         for line, label in zip(lines[:2], (mean, median), strict=True):
             left, _, right, _ = _extent(label)
             assert min(abs(line.x1 - left), abs(line.x1 - right)) <= 5.01
-        assert _extent(best)[0] <= lines[2].x1 <= _extent(best)[2]
         inks = [label.fillColor for label in (mean, median, best)]
         assert inks == [palette.subtitle, palette.subtitle, palette.foreground]
+
+    @pytest.mark.parametrize("case", ["low-spread", "high-spread"])
+    @pytest.mark.parametrize("build", _BUILDERS[:2])
+    def test_the_compromise_line_ends_beside_its_name_near_an_end(self, build, case: str):
+        """Where the outer name would cover its line, the compromise's name steps down beside it."""
+        # GIVEN measures near an end of the scale
+        labels = get_labels(ReportLang.EN)
+        palette = get_palette(ReportTheme.LIGHT)
+
+        # WHEN a view is built
+        drawing = build(_case(case), labels, palette)
+
+        # THEN the compromise line ends level with its name, right beside it
+        line = next(s for s in _shapes(drawing, Line) if s.strokeColor == palette.foreground)
+        best = _measure_labels(drawing, labels)[2]
+        left, _, right, _ = _extent(best)
+        assert best.y < line.y2 <= best.y + best.fontSize
+        assert min(abs(line.x1 - left), abs(line.x1 - right)) == pytest.approx(5)
 
     @pytest.mark.parametrize(
         ("build", "field"),
@@ -305,12 +331,12 @@ class TestTheMeasuresReadWithoutColour:
     @pytest.mark.parametrize("build", _BUILDERS[:2])
     def test_a_label_crossed_by_a_line_stands_on_the_background(self, build):
         """A patch of the page colour goes under the text and over the line."""
-        # GIVEN a compromise line that runs through the mean's label
-        labels = get_labels(ReportLang.CS)
+        # GIVEN a compromise line that runs through a mean's label with no room beside its line
+        labels = replace(get_labels(ReportLang.CS), legend_mean=_WIDE_MEAN)
         palette = get_palette(ReportTheme.LIGHT)
 
         # WHEN a view is built
-        drawing = build(_case("low-spread"), labels, palette)
+        drawing = build(_case("median-smaller"), labels, palette)
 
         # THEN the label has a patch behind it, drawn after the line
         mean = _measure_labels(drawing, labels)[0]
@@ -333,13 +359,14 @@ class TestTheMeasuresReadWithoutColour:
     @pytest.mark.parametrize("build", _BUILDERS[:2])
     def test_a_covered_line_shows_again_above_its_patch(self, build):
         """Enough of the line shows under the label above for the eye to follow it."""
-        # GIVEN every case, some of which stack a patched label under another
+        # GIVEN every case, with the usual names and with one that stacks a patched label
         palette = get_palette(ReportTheme.LIGHT)
+        english = get_labels(ReportLang.EN)
         covered = 0
 
-        for case in _CASES:
+        for case, labels in product(_CASES, (english, replace(english, legend_mean=_WIDE_MEAN))):
             # WHEN a view is built
-            drawing = build(_case(case), get_labels(ReportLang.EN), palette)
+            drawing = build(_case(case), labels, palette)
 
             # THEN a line that goes on above a patch is seen there
             patches = [s for s in _shapes(drawing, Rect) if s.fillColor == palette.background]

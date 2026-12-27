@@ -107,8 +107,10 @@ def _add_measures(
     drawing.height = floor + layout.rows * _ROW_HEIGHT
     places = (layout.mean, layout.median, layout.best)
     baselines = [floor + (layout.rows - 1 - p.row) * _ROW_HEIGHT + _BASELINE for p in places]
-    # The mean and median labels stand beside their lines, the compromise's on top of its own.
-    tops = [baselines[0] + _TEXT_RISE, baselines[1] + _TEXT_RISE, baselines[2] - _BASELINE]
+    # A label stands beside its line, the compromise's in the top row on top of its own.
+    tops = [baseline + _TEXT_RISE for baseline in baselines]
+    if layout.best.row == 0:
+        tops[2] = baselines[2] - _BASELINE
     for mark, x, foot, top in zip(marks, xs, feet, tops, strict=True):
         stroke = line_width or mark.width
         drawing.add(

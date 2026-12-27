@@ -17,7 +17,7 @@ export function MeasureLines({ marks, labels, bottom }: MeasureLinesProps) {
           data-testid={`${measure}-line`}
           x1={marks[measure].x}
           x2={marks[measure].x}
-          y1={labels[measure].row * LABEL_ROW + (measure === "best" ? LABEL_SIZE + 4 : 2)}
+          y1={labels[measure].row * LABEL_ROW + (measure === "best" && labels.best.row === 0 ? LABEL_SIZE + 4 : 2)}
           y2={bottom[measure]}
           {...MEASURE_STROKES[measure]}
         />

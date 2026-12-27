@@ -123,3 +123,20 @@ describe('OpinionLandscape - Measures', () => {
     expect(screen.queryByText('Mean')).not.toBeInTheDocument();
   });
 });
+
+describe('OpinionLandscape - Names near an end of the scale', () => {
+  it('begins the line of the best compromise beside its name where the name stands beside it', () => {
+    const measure = (value: number) => ({ lower: value, peak: value, upper: value, centroid: value });
+    const result = createCalculationResult({
+      arithmetic_mean: measure(25),
+      median: measure(5),
+      best_compromise: measure(15),
+    });
+
+    render(<OpinionLandscape result={result} project={createProjectWithRole()} opinions={[]} />);
+
+    const name = screen.getByTestId('best-label');
+    expect(name).toHaveAttribute('text-anchor', 'start');
+    expect(Number(screen.getByTestId('best-line').getAttribute('y1'))).toBeLessThan(Number(name.getAttribute('y')));
+  });
+});

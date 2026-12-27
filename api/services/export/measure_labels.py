@@ -3,11 +3,14 @@
 The charts name each measure beside its own line, so the labels must stay apart however
 close the lines are. The best compromise takes the top row, centred on its line. The mean
 and the median share the row below, each on its own side of the pair, and take separate
-rows only when an edge of the canvas pushes them into each other.
+rows only when an edge of the canvas pushes them into each other. When a name that an edge sent
+to the other side would cover the line of the best compromise, the three stand as stairs on that
+side, each beside its own line and the compromise in the middle row.
 
 ``frontend/src/components/visualizations/measure-labels.ts`` holds the same rule for the page.
 """
 
+from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from typing import Literal
 
@@ -74,19 +77,56 @@ def place_labels(mean: Measure, median: Measure, best: Measure, width: float) ->
     left, right = (mean, median) if mean_first else (median, mean)
     left_x, left_anchor, left_switched = _beside(left, True, width)
     right_x, right_anchor, right_switched = _beside(right, False, width)
-    rows = [1, 1]
     left_place = LabelPlacement(left_x, left_anchor, 1)
     right_place = LabelPlacement(right_x, right_anchor, 1)
     left_start = left_place.left_edge(left.width)
     right_start = right_place.left_edge(right.width)
-    if (
+    best_place = centred(best, width)
+    left_covers = left_switched and left_start <= best.x <= left_start + left.width
+    right_covers = right_switched and right_start <= best.x <= right_start + right.width
+    if left_covers and (steps := _stairs((left, best, right), False, width)):
+        left_place, best_place, right_place = steps
+    elif right_covers and (steps := _stairs((right, best, left), True, width)):
+        right_place, best_place, left_place = steps
+    elif (
         left_start < right_start + right.width + LABEL_GAP
         and right_start < left_start + left.width + LABEL_GAP
     ):
-        rows = [2, 1] if right_switched and not left_switched else [1, 2]
-    placed = (replace(left_place, row=rows[0]), replace(right_place, row=rows[1]))
+        if right_switched and not left_switched:
+            left_place = replace(left_place, row=2)
+        else:
+            right_place = replace(right_place, row=2)
+    placed = (left_place, right_place)
     mean_place, median_place = placed if mean_first else placed[::-1]
-    return MeasureLayout(mean_place, median_place, centred(best, width), max(rows) + 1)
+    rows = max(left_place.row, right_place.row) + 1
+    return MeasureLayout(mean_place, median_place, best_place, rows)
+
+
+def _stairs(lines: Sequence[Measure], on_left: bool, width: float) -> list[LabelPlacement] | None:
+    """Stand the labels one under another, each on the same side of its line.
+
+    The labels below the first move back into the canvas as far as they need to.
+
+    :param lines: The measures from the top row down.
+    :param on_left: Whether the labels stand left of their lines.
+    :param width: Width of the canvas.
+    :return: The placements from the top down, or ``None`` if a label would cover a higher line.
+    """
+    places: list[LabelPlacement] = []
+    for row, line in enumerate(lines):
+        start = line.x - LABEL_GAP - line.width if on_left else line.x + LABEL_GAP
+        if row:
+            start = max(0.0, min(start, width - line.width))
+            fits = line.width <= width
+        else:
+            fits = start >= 0 and start + line.width <= width
+        if not fits or any(start <= higher.x <= start + line.width for higher in lines[:row]):
+            return None
+        if on_left:
+            places.append(LabelPlacement(start + line.width, "end", row))
+        else:
+            places.append(LabelPlacement(start, "start", row))
+    return places
 
 
 def _beside(line: Measure, on_left: bool, width: float) -> tuple[float, Anchor, bool]:
