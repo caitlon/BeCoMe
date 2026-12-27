@@ -19,7 +19,7 @@ function SelectTrigger({ className, children, ...props }: React.ComponentProps<t
     >
       {children}
       <SelectPrimitive.Icon asChild>
-        <ChevronDown className="icon-sm shrink-0 opacity-50" />
+        <ChevronDown className="icon-sm shrink-0 text-foreground opacity-50" />
       </SelectPrimitive.Icon>
     </SelectPrimitive.Trigger>
   );
