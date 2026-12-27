@@ -51,19 +51,24 @@ class TestInterfaceWords:
         """
         GIVEN a listed word
         WHEN its key is read in both locales
-        THEN the interface shows exactly these two labels
+        THEN the interface shows exactly these two labels, or every label of a group ends with them
         """
-        assert _text("cs", word.key) == word.czech
-        assert _text("en", word.key) == word.english
+        for language, listed in (("cs", word.czech), ("en", word.english)):
+            shown = _text(language, word.key)
+            if isinstance(shown, dict):
+                assert {label.split()[-1].capitalize() for label in shown.values()} == {listed}
+            else:
+                assert shown == listed
 
     @pytest.mark.parametrize(
         ("question", "english"),
         [
-            ("Co znamená úroveň spolehlivosti?", ["High Confidence"]),
-            ("co znamena uroven spolehlivosti", ["High Confidence"]),
-            ("Co znamená vysoká spolehlivost u výsledku?", ["High Confidence"]),
-            ("Je střední spolehlivost dobrá?", ["High Confidence", "Moderate Confidence"]),
-            ("Proč je spolehlivost Střední?", ["High Confidence", "Moderate Confidence"]),
+            ("Co znamená úroveň spolehlivosti?", ["Confidence"]),
+            ("co znamena uroven spolehlivosti", ["Confidence"]),
+            ("Co znamená vysoká spolehlivost u výsledku?", ["Confidence"]),
+            ("Proč je nízká spolehlivost?", ["Confidence"]),
+            ("Je střední spolehlivost dobrá?", ["Confidence", "Moderate Confidence"]),
+            ("Proč je spolehlivost Střední?", ["Confidence", "Moderate Confidence"]),
             ("Co znamená verdikt shody?", ["Agreement verdict"]),
             ("Je panel ve shodě?", ["Agreement verdict"]),
             ("Co ukazuje graf Rozložení?", ["Landscape"]),
@@ -128,7 +133,7 @@ class TestTranslationWithInterfaceWords:
 
         # THEN
         assert prompt.startswith("Translate the following Czech text to English. ")
-        assert '"Vysoká spolehlivost" is "High Confidence"' in prompt
+        assert '"Spolehlivost" is "Confidence"' in prompt
         assert prompt.endswith(f"\n\n{question}")
 
     @pytest.mark.asyncio

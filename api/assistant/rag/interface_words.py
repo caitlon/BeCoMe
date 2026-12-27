@@ -1,9 +1,9 @@
 """Czech words of the interface that a plain translation turns into another English word.
 
-The Czech interface shows "Vysoká spolehlivost" where the English one shows "High Confidence",
-and a translator that does not know the interface writes "reliability". The documents use the
-English interface's names, so a search with the plain translation finds other pages. The words
-listed here go to the translator together with their English names.
+The Czech interface shows "Spolehlivost" where the English one shows "Confidence", and a
+translator that does not know the interface writes "reliability". The documents use the English
+interface's names, so a search with the plain translation finds other pages. The words listed here
+go to the translator together with their English names.
 
 The labels are copies of the locale files, which the deployed API does not have. A unit test
 compares each one with its key in both languages, so a renamed label fails the test.
@@ -19,7 +19,8 @@ from api.utils.diacritics import strip_diacritics
 class InterfaceWord:
     """One label of the interface in both languages.
 
-    :param key: Where the label stands: ``"<locale file>:<path of keys>"``.
+    :param key: Where the label stands: ``"<locale file>:<path of keys>"``. A path to a group of
+        labels means the word that each of them ends with.
     :param czech: The Czech label.
     :param english: The English label.
     :param stem: What a question must hold for the label to be meant, as a pattern on
@@ -35,9 +36,9 @@ class InterfaceWord:
 INTERFACE_WORDS: tuple[InterfaceWord, ...] = (
     # The reliability of an application or a server keeps its plain translation.
     InterfaceWord(
-        "projects:detail.confidenceLevel.high",
-        "Vysoká spolehlivost",
-        "High Confidence",
+        "projects:detail.confidenceLevel",
+        "Spolehlivost",
+        "Confidence",
         r"spolehlivost\w*\b(?! (?:aplikac|server|softwar|system|databaz|sluz|zaloh))",
     ),
     # "Stredni hodnota" is a mean and "rozlozeni nazoru" a distribution, so these two words count
