@@ -229,9 +229,9 @@ test.describe('documentation screenshots', () => {
     await expect(page).toHaveURL(/\/projects\//, { timeout: 10000 });
 
     await page.getByLabel('Position').first().fill('Head of Department');
-    await page.getByLabel('Lower (pessimistic)').first().fill('60');
-    await page.getByLabel('Peak (most preferred)').first().fill('75');
-    await page.getByLabel('Upper (optimistic)').first().fill('90');
+    await page.getByRole('textbox', { name: 'Lowest' }).first().fill('60');
+    await page.getByRole('textbox', { name: 'Best guess' }).first().fill('75');
+    await page.getByRole('textbox', { name: 'Highest' }).first().fill('90');
     await page.getByRole('button', { name: 'Save Opinion' }).click();
 
     const verdict = page.getByRole('heading', { name: /Best Compromise/ });
