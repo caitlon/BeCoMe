@@ -390,6 +390,19 @@ describe('StepEnterOpinion', () => {
       expect(field('Upper')).toHaveAccessibleDescription(RULE);
     });
 
+    it('opens the full keyboard for the field that is asked about its comma', async () => {
+      const user = userEvent.setup();
+      render(<StepEnterOpinion />);
+      const lower = field('Lower');
+      await retype(user, 'Lower', '1,234');
+      expect(lower).toHaveAttribute('inputmode', 'decimal');
+
+      await user.tab();
+
+      expect(lower).not.toHaveAttribute('inputmode');
+      expect(field('Peak')).toHaveAttribute('inputmode', 'decimal');
+    });
+
     it('waits for the field to be left when one fault becomes another', async () => {
       const user = userEvent.setup();
       render(<StepEnterOpinion />);

@@ -591,6 +591,78 @@ describe('OpinionForm - A decimal comma', () => {
     expect(onSubmit).not.toHaveBeenCalled();
   });
 
+  it('gets the full keyboard, which has a point, before the focus comes back', async () => {
+    const user = userEvent.setup();
+    render(<Harness />);
+    const lower = field('lower');
+    const keypads: (string | null)[] = [];
+    lower.addEventListener('focus', () => keypads.push(lower.getAttribute('inputmode')));
+    await user.type(screen.getByLabelText('Position'), 'Director');
+    await user.type(lower, '1,234');
+    expect(lower).toHaveAttribute('inputmode', 'decimal');
+
+    await user.click(screen.getByRole('button', { name: 'Save Opinion' }));
+
+    await waitFor(() => expect(lower).toHaveFocus());
+    expect(keypads).toEqual(['decimal', null]);
+  });
+
+  it('keeps the full keyboard while the number is put right, until the field is left', async () => {
+    const user = userEvent.setup();
+    render(<Harness />);
+    const lower = field('lower');
+    await user.type(lower, '1,234');
+    await user.tab();
+    await screen.findByText(COMMA_UNCLEAR);
+
+    await user.type(lower, '{Backspace}');
+
+    await waitFor(() => expect(lower).toHaveAttribute('aria-invalid', 'false'));
+    expect(lower).not.toHaveAttribute('inputmode');
+    await user.tab();
+    expect(lower).toHaveAttribute('inputmode', 'decimal');
+  });
+
+  it('keeps the decimal keypad when the question comes while the number is typed', async () => {
+    const user = userEvent.setup();
+    render(<Harness />);
+    const lower = field('lower');
+    await user.type(lower, '5');
+    await user.tab();
+    await user.clear(lower);
+
+    await user.type(lower, '1,234');
+
+    await screen.findByText(COMMA_UNCLEAR);
+    expect(lower).toHaveFocus();
+    expect(lower).toHaveAttribute('inputmode', 'decimal');
+    await user.tab();
+    expect(lower).not.toHaveAttribute('inputmode');
+  });
+
+  it('goes back to the decimal keypad when the opinion is deleted', async () => {
+    const user = userEvent.setup();
+    const { rerender } = render(<Harness myOpinion={existingOpinion()} />);
+    await user.clear(field('lower'));
+    await user.type(field('lower'), '1,234');
+    await user.tab();
+    await screen.findByText(COMMA_UNCLEAR);
+
+    rerender(<Harness />);
+
+    await waitFor(() => expect(field('lower')).toHaveAttribute('inputmode', 'decimal'));
+  });
+
+  it.each(['-', '150', '{Backspace}'])('keeps the decimal keypad for any other fault: "%s"', async (typed) => {
+    const user = userEvent.setup();
+    render(<Harness />);
+    await user.type(field('lower'), typed);
+    await user.tab();
+
+    await waitFor(() => expect(field('lower')).toHaveAttribute('aria-invalid', 'true'));
+    expect(field('lower')).toHaveAttribute('inputmode', 'decimal');
+  });
+
   it('before three digits is a decimal comma on a Czech page', async () => {
     await i18n.changeLanguage('cs');
     try {
