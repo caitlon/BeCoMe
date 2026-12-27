@@ -81,6 +81,7 @@ class ResultExportData:
     median: FuzzyTriple
     likert_value: int | None
     opinions: tuple[OpinionRow, ...]
+    likert_upper_value: int | None = None
 
 
 @dataclass(frozen=True, slots=True)

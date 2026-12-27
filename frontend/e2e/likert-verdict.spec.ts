@@ -4,12 +4,14 @@ import { registerUser, uniqueId, createProjectAndNavigate, submitOpinion } from 
 
 /**
  * A project on the 0-100 scale with no unit is a Likert agreement project: its result
- * reads as a position in words, with a recommendation, next to the number. The path
- * crosses three layers that each broke on their own once: the form refused an empty
- * unit, the API dropped the recommendation, and no component rendered the verdict.
+ * names the closest step of the scale under the number. The path crosses three layers
+ * that each broke on their own once: the form refused an empty unit, the API dropped
+ * the reading, and no component rendered it.
  */
-test.describe('Likert agreement verdict', () => {
-  test('a project with the unit left empty shows the verdict on its result', async ({ page }) => {
+const CLOSEST = /^On the agreement scale the result is closest to/;
+
+test.describe('Closest step of the agreement scale', () => {
+  test('a project with the unit left empty names the step under its result', async ({ page }) => {
     await registerUser(page, `likert-${uniqueId()}@test.com`, 'Alex', 'Novak');
 
     const projectName = `Likert ${uniqueId()}`;
@@ -38,15 +40,13 @@ test.describe('Likert agreement verdict', () => {
     await expect(page.getByRole('heading', { name: /Best Compromise/ })).toBeVisible({
       timeout: 15000,
     });
-    const verdict = page.getByRole('region', { name: 'Agreement verdict' });
-    await expect(verdict).toBeVisible();
-    await expect(verdict.getByText('Rather agree', { exact: true })).toBeVisible();
-    await expect(
-      verdict.getByText('Policy is recommended with minor adjustments', { exact: true }),
-    ).toBeVisible();
+    await expect(page.getByText(CLOSEST)).toHaveText(
+      'On the agreement scale the result is closest to "Rather agree" (75).',
+    );
+    await expect(page.getByText(/^This does not say whether the experts agree/)).toBeVisible();
   });
 
-  test('a project with a unit shows no verdict', async ({ page }) => {
+  test('a project with a unit names no step', async ({ page }) => {
     await registerUser(page, `likert-unit-${uniqueId()}@test.com`, 'Alex', 'Novak');
 
     await createProjectAndNavigate(page, `Unit ${uniqueId()}`);
@@ -56,6 +56,6 @@ test.describe('Likert agreement verdict', () => {
     await expect(page.getByRole('heading', { name: /Best Compromise/ })).toBeVisible({
       timeout: 15000,
     });
-    await expect(page.getByRole('region', { name: 'Agreement verdict' })).toHaveCount(0);
+    await expect(page.getByText(CLOSEST)).toHaveCount(0);
   });
 });

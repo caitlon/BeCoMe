@@ -170,7 +170,7 @@ for (const theme of ['light', 'dark'] as const) {
         }
         await page.getByRole('button', { name: 'Supporting calculations' }).click();
         await expectHeadings(page, 2, [/Best Compromise/, 'Visualization']);
-        await expectHeadings(page, 3, ['Agreement verdict', /Arithmetic Mean/, /Median/]);
+        await expectHeadings(page, 3, [/Arithmetic Mean/, /Median/]);
 
         for (const chart of ['Landscape', 'Triangle', 'Centroid'] as const) {
           const panel = await openChart(page, chart);

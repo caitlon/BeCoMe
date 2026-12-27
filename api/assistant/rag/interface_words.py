@@ -50,12 +50,6 @@ INTERFACE_WORDS: tuple[InterfaceWord, ...] = (
         r"stredni\w* (?:urov|spolehlivost|shod)|(?:urov|spolehlivost)\w* stredni",
     ),
     InterfaceWord(
-        "projects:detail.likertVerdict.title",
-        "Verdikt shody",
-        "Agreement verdict",
-        r"shod(?:a|y|u|e|ou)\b(?! okolnost)",
-    ),
-    InterfaceWord(
         "projects:detail.vizTab.landscape",
         "Rozložení",
         "Landscape",

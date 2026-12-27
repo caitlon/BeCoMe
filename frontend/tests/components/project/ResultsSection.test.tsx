@@ -103,7 +103,7 @@ describe('ResultsSection - Empty State', () => {
   });
 });
 
-describe('ResultsSection - Likert verdict', () => {
+describe('ResultsSection - agreement scale', () => {
   const renderResult = (overrides: Parameters<typeof createCalculationResult>[0]) => {
     const { project, opinions } = setup();
     render(
@@ -117,45 +117,63 @@ describe('ResultsSection - Likert verdict', () => {
     );
   };
 
-  it('shows the localized decision and recommendation for a Likert result', () => {
-    // The server strings are deliberately different from the localized ones: the
-    // page must key its text on the number, not echo the API's English.
+  const NOT_AGREEMENT =
+    'This does not say whether the experts agree with each other: a group in which half answer 0 and half 100 gets "Neutral" (50).';
+
+  it.each([
+    [0, 'Strongly disagree'],
+    [25, 'Rather disagree'],
+    [50, 'Neutral'],
+    [75, 'Rather agree'],
+    [100, 'Strongly agree'],
+  ])('names the closest step for the value %i and advises nothing', (value, step) => {
+    // The page keys its text on the number, and does not show the API's English text.
     renderResult({
-      likert_value: 75,
+      likert_value: value,
       likert_decision: 'server decision text',
-      likert_recommendation: 'server recommendation text',
     });
 
-    expect(screen.getByRole('heading', { name: 'Agreement verdict' })).toBeInTheDocument();
-    expect(screen.getByText('Rather agree')).toBeInTheDocument();
+    const sentence = screen.getByText(`On the agreement scale the result is closest to "${step}" (${value}).`);
+    expect(sentence.parentElement?.children).toHaveLength(2);
+    expect(sentence.nextElementSibling).toHaveTextContent(NOT_AGREEMENT);
+    expect(screen.queryByText(/server|policy|verdict/i)).not.toBeInTheDocument();
+  });
+
+  it('names both steps for a result exactly between them', () => {
+    renderResult({ likert_value: 25, likert_upper_value: 50, likert_decision: 'x' });
+
     expect(
-      screen.getByText('Policy is recommended with minor adjustments')
+      screen.getByText(
+        'On the agreement scale the result lies exactly between "Rather disagree" (25) and "Neutral" (50).'
+      )
     ).toBeInTheDocument();
-    expect(screen.queryByText('server decision text')).not.toBeInTheDocument();
+    expect(screen.getByText(NOT_AGREEMENT)).toBeInTheDocument();
+    expect(screen.queryByText(/closest/)).not.toBeInTheDocument();
+  });
+
+  it('names the one step an API without the second field sends', () => {
+    renderResult({ likert_value: 25, likert_upper_value: undefined, likert_decision: 'x' });
+
+    expect(screen.getByText(/closest to "Rather disagree" \(25\)/)).toBeInTheDocument();
   });
 
   it.each([
-    [0, 'Strongly disagree', 'Policy is not recommended and should be rejected'],
-    [25, 'Rather disagree', 'Policy needs significant revision before consideration'],
-    [50, 'Neutral', 'Policy requires further analysis and stakeholder input'],
-    [100, 'Strongly agree', 'Policy is strongly recommended for implementation'],
-  ])('maps value %i to its own decision and recommendation', (value, decision, recommendation) => {
-    renderResult({ likert_value: value, likert_decision: 'x', likert_recommendation: 'y' });
-
-    expect(screen.getByText(decision)).toBeInTheDocument();
-    expect(screen.getByText(recommendation)).toBeInTheDocument();
-  });
-
-  it('shows the verdict in Czech when the interface language is Czech', async () => {
+    [null, 'Na škále souhlasu je výsledek nejblíže stupni „Spíše nesouhlasím“ (25).'],
+    [50, 'Na škále souhlasu leží výsledek přesně mezi stupni „Spíše nesouhlasím“ (25) a „Neutrální“ (50).'],
+  ])('says it in Czech when the interface language is Czech (upper step %s)', async (upper, sentence) => {
     await act(async () => {
       await i18n.changeLanguage('cs');
     });
 
     try {
-      renderResult({ likert_value: 75, likert_decision: 'x', likert_recommendation: 'y' });
+      renderResult({ likert_value: 25, likert_upper_value: upper, likert_decision: 'x' });
 
-      expect(screen.getByText('Spíše souhlasím')).toBeInTheDocument();
-      expect(screen.getByText('Politika se doporučuje s drobnými úpravami')).toBeInTheDocument();
+      expect(screen.getByText(sentence)).toBeInTheDocument();
+      expect(
+        screen.getByText(
+          'Neříká to, zda se experti mezi sebou shodují: skupina, ve které polovina odpoví 0 a polovina 100, dostane „Neutrální“ (50).'
+        )
+      ).toBeInTheDocument();
     } finally {
       await act(async () => {
         await i18n.changeLanguage('en');
@@ -163,10 +181,11 @@ describe('ResultsSection - Likert verdict', () => {
     }
   });
 
-  it('renders no verdict block when the result is not a Likert one', () => {
-    renderResult({ likert_value: null, likert_decision: null, likert_recommendation: null });
+  it('says nothing about a step when the project is not on the agreement scale', () => {
+    renderResult({ likert_value: null, likert_decision: null });
 
-    expect(screen.queryByRole('heading', { name: 'Agreement verdict' })).not.toBeInTheDocument();
+    expect(screen.queryByText(/agreement scale/)).not.toBeInTheDocument();
+    expect(screen.queryByText(NOT_AGREEMENT)).not.toBeInTheDocument();
   });
 });
 

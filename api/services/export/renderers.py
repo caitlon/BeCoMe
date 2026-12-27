@@ -62,16 +62,24 @@ def _n4(value: float) -> str:
     return f"{value:.4f}"
 
 
-def _decision(data: ResultExportData, labels: ResultLabels) -> str | None:
-    """Return the Likert decision localized for the report language.
+def _agreement_sentence(data: ResultExportData, labels: ResultLabels) -> str | None:
+    """Say where the result lies on the agreement scale, in the words of the result page.
 
     :param data: Assembled result data.
-    :param labels: Localized report labels (carry the decision texts).
-    :return: Decision text, or None when the project has no Likert reading.
+    :param labels: Localized report labels (carry the sentences and the steps' names).
+    :return: The sentence, or None when the project is not on that scale.
     """
     if data.likert_value is None:
         return None
-    return labels.likert_decisions[data.likert_value]
+    step = labels.likert_decisions[data.likert_value]
+    if data.likert_upper_value is None:
+        return labels.closest_step.format(step=step, value=data.likert_value)
+    return labels.between_steps.format(
+        step=step,
+        value=data.likert_value,
+        upper_step=labels.likert_decisions[data.likert_upper_value],
+        upper_value=data.likert_upper_value,
+    )
 
 
 def _thirds(width: float) -> list[float]:
@@ -220,9 +228,8 @@ class CsvResultRenderer(ResultRenderer):
         write_row([])
         write_row([labels.csv_max_error, _n4(data.max_error)])
         write_row([labels.experts, str(data.num_experts)])
-        decision = _decision(data, labels)
-        if decision is not None:
-            write_row([labels.likert_decision, decision])
+        if data.likert_value is not None:
+            write_row([labels.likert_decision, labels.likert_decisions[data.likert_value]])
 
         return buffer.getvalue().encode("utf-8-sig")
 
@@ -354,13 +361,10 @@ class PdfResultRenderer(ResultRenderer):
                 Spacer(1, 6),
             ]
         )
-        decision = _decision(data, labels)
-        if decision is not None:
-            story.append(
-                Paragraph(
-                    f"<b>{_escape(labels.likert_decision)}:</b> {_escape(decision)}", body_style
-                )
-            )
+        sentence = _agreement_sentence(data, labels)
+        if sentence is not None:
+            story.append(Paragraph(_escape(sentence), body_style))
+            story.append(Paragraph(_escape(labels.not_agreement), body_style))
         story.extend(
             [
                 Spacer(1, 14),

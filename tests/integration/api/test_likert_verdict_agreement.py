@@ -3,6 +3,8 @@
 import csv
 import io
 
+from pypdf import PdfReader
+
 from api.assistant.agent.prompt import render_result
 from api.assistant.views import ResultView
 from api.services.export.labels import get_labels
@@ -29,11 +31,15 @@ def test_a_midpoint_reads_as_the_lower_level_everywhere(client):
         lang: client.get(f"{result_url}/export?format=csv&lang={lang}", headers=headers)
         for lang in ("en", "cs")
     }
+    pdf = client.get(f"{result_url}/export?format=pdf&lang=en", headers=headers).content
     [owned] = client.get("/api/v1/users/me/export", headers=headers).json()["owned_projects"]
     exported = owned["result"]
 
     # THEN
     assert (result["likert_value"], result["likert_decision"]) == (25, "Rather disagree")
+    assert result["likert_upper_value"] == 50
+    text = " ".join(" ".join(p.extract_text() for p in PdfReader(io.BytesIO(pdf)).pages).split())
+    assert 'lies exactly between "Rather disagree" (25) and "Neutral" (50).' in text
     prompt = render_result(ResultView.model_validate(result))
     assert "Likert reading: 25 (Rather disagree)" in prompt.splitlines()
     assert (exported["likert_value"], exported["likert_decision"]) == (25, "Rather disagree")

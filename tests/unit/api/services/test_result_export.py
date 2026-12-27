@@ -1,8 +1,10 @@
 """Unit tests for the result-export renderers and service."""
 
+import json
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta, timezone
 from io import BytesIO
+from pathlib import Path
 from unittest.mock import MagicMock, patch
 from uuid import uuid4
 
@@ -28,6 +30,14 @@ from api.services.export.theme import ReportTheme, get_palette
 from src.interpreters.agreement_level import AgreementLevel
 from src.interpreters.likert_interpreter import _LEVELS
 from tests.shared.pdf_inspection import as_fractions, fill_colours
+
+_LOCALES = Path(__file__).parents[4] / "frontend" / "src" / "i18n" / "locales"
+
+
+def _pdf_text(content: bytes) -> str:
+    """Read the text of every page of a PDF, as one line."""
+    pages = PdfReader(BytesIO(content)).pages
+    return " ".join(" ".join(page.extract_text() for page in pages).split())
 
 
 @pytest.fixture
@@ -177,8 +187,49 @@ class TestPdfResultRenderer:
         content = PdfResultRenderer(get_palette(ReportTheme.LIGHT)).render(data, labels)
 
         # THEN
-        text = "\n".join(page.extract_text() for page in PdfReader(BytesIO(content)).pages)
+        text = _pdf_text(content)
         assert f"{labels.generated_at}: 2026-06-28 16:30 UTC" in text
+
+    @pytest.mark.parametrize("lang", list(ReportLang))
+    @pytest.mark.parametrize(("upper", "sentence"), [(None, "closest"), (50, "between")])
+    def test_the_step_is_said_in_the_words_of_the_page(
+        self, export_data: ResultExportData, lang: ReportLang, upper: int | None, sentence: str
+    ):
+        """An agreement project gets the page's two sentences, and no label of a decision."""
+        # GIVEN the texts of the result page
+        labels = get_labels(lang)
+        locale = _LOCALES / lang.value / "projects.json"
+        page = json.loads(locale.read_text(encoding="utf-8"))["detail"]["agreementScale"]
+        said = page[sentence]
+        for name, value in {
+            "step": page["step"]["25"],
+            "value": "25",
+            "upperStep": page["step"]["50"],
+            "upperValue": "50",
+        }.items():
+            said = said.replace(f"{{{{{name}}}}}", value)
+
+        # WHEN
+        content = PdfResultRenderer(get_palette(ReportTheme.LIGHT)).render(
+            replace(export_data, likert_upper_value=upper), labels
+        )
+
+        # THEN
+        text = _pdf_text(content)
+        assert f"{said} {page['notAgreement']}" in text
+        assert labels.likert_decision not in text
+
+    def test_a_result_off_the_agreement_scale_names_no_step(self, export_data: ResultExportData):
+        """Without a step both sentences stay out of the report."""
+        labels = get_labels(ReportLang.EN)
+
+        content = PdfResultRenderer(get_palette(ReportTheme.LIGHT)).render(
+            replace(export_data, likert_value=None), labels
+        )
+
+        text = _pdf_text(content)
+        assert "agreement scale" not in text
+        assert "agree with each other" not in text
 
     def test_dark_report_paints_the_page_in_the_dark_background(
         self, export_data: ResultExportData

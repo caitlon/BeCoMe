@@ -61,8 +61,10 @@ export interface CalculationResult {
    *  Derived by the backend so the page and the PDF export cannot disagree. */
   agreement_level: 'high' | 'moderate' | 'low';
   likert_value: number | null;
+  // The step above likert_value when the result lies exactly between the two. Optional: an API
+  // deployed before the field does not send it.
+  likert_upper_value?: number | null;
   likert_decision: string | null;
-  likert_recommendation: string | null;
   calculated_at: string;
 }
 

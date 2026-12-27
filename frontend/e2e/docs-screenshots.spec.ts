@@ -213,7 +213,7 @@ test.describe('documentation screenshots', () => {
     await calcsCard.screenshot({ path: `${IMG}/project-supporting-calculations.png` });
   });
 
-  test('a Likert project reports a verdict', async ({ page }) => {
+  test('a Likert project names the closest step', async ({ page }) => {
     await registerUser(page, `docs-lk-${uniqueId()}@test.com`, 'Alex', 'Novak');
     await dismissToast(page, /welcome back/i);
 
@@ -236,18 +236,16 @@ test.describe('documentation screenshots', () => {
     await page.getByRole('textbox', { name: 'Highest' }).first().fill('90');
     await page.getByRole('button', { name: 'Save Opinion' }).click();
 
-    const verdict = page.getByRole('heading', { name: /Best Compromise/ });
-    await expect(verdict).toBeVisible({ timeout: 15000 });
+    const heading = page.getByRole('heading', { name: /Best Compromise/ });
+    await expect(heading).toBeVisible({ timeout: 15000 });
     await dismissToast(page, /opinion saved/i);
-    const verdictCard = verdict.locator('../..');
-    // The point of the picture: words, not a decimal. Assert one of the five positions
-    // is on screen, so a project that silently came out numeric fails here rather than
-    // shipping a screenshot that contradicts the page it illustrates.
-    await expect(
-      verdictCard.getByText(/strongly agree|rather agree|neutral|rather disagree|strongly disagree/i).first(),
-    ).toBeVisible();
+    const resultCard = heading.locator('../..');
+    // The point of the picture: words, not a decimal. A project that silently came out
+    // numeric fails here rather than shipping a screenshot that contradicts the page it
+    // illustrates.
+    await expect(resultCard.getByText(/^On the agreement scale .* "Rather agree" \(75\)\.$/)).toBeVisible();
     await settled(page);
-    await verdictCard.screenshot({ path: `${IMG}/project-likert-verdict.png` });
+    await resultCard.screenshot({ path: `${IMG}/project-likert-verdict.png` });
   });
 
   test('the new project dialog', async ({ page }) => {

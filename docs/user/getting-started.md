@@ -41,9 +41,9 @@ possibly be, and every opinion has to fit inside it.
 !!! note "Leave the unit blank for an agreement question"
 
     The method has a second mode for "should we" questions. To use it, set the scale to 0 to 100
-    and leave the unit blank. The result then also shows the group's position in words, and a
-    recommendation. A quantity measured from 0 to 100 must carry its unit, such as `%`, or the
-    project is read as an agreement question. [Reading an agreement
+    and leave the unit blank. The result then also names the closest step of the agreement scale,
+    from strongly disagree to strongly agree. A quantity measured from 0 to 100 must carry its unit,
+    such as `%`, or the project is read as an agreement question. [Reading an agreement
     result](reading-the-result.md#reading-an-agreement-result) shows what you get.
 
 ## Invite the experts

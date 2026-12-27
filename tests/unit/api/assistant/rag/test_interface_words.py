@@ -69,8 +69,6 @@ class TestInterfaceWords:
             ("Proč je nízká spolehlivost?", ["Confidence"]),
             ("Je střední spolehlivost dobrá?", ["Confidence", "Moderate Confidence"]),
             ("Proč je spolehlivost Střední?", ["Confidence", "Moderate Confidence"]),
-            ("Co znamená verdikt shody?", ["Agreement verdict"]),
-            ("Je panel ve shodě?", ["Agreement verdict"]),
             ("Co ukazuje graf Rozložení?", ["Landscape"]),
             ("Co je na záložce \u201eRozložení\u201c?", ["Landscape"]),
             ("Co jsou pomocné výpočty?", ["Supporting calculations"]),
@@ -97,8 +95,7 @@ class TestInterfaceWords:
             "Jaké je rozložení názorů?",
             "Jaké suroviny střední firma kupuje?",
             "Jak je zajištěna spolehlivost aplikace?",
-            "Proč je v panelu neshoda?",
-            "Proč se experti shodli shodou okolností?",
+            "Je panel ve shodě?",
             "Jak pozvu experty?",
         ],
     )

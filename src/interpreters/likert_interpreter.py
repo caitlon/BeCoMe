@@ -19,11 +19,14 @@ class LikertDecision:
     :ivar likert_value: Closest Likert scale value (0, 25, 50, 75, or 100)
     :ivar decision_text: Human-readable description of the decision
     :ivar recommendation: Action recommendation based on the decision
+    :ivar upper_value: The level above likert_value when the result lies exactly halfway
+        between the two, None otherwise
     """
 
     likert_value: int
     decision_text: str
     recommendation: str
+    upper_value: int | None = None
 
 
 _LEVELS: dict[int, tuple[str, str]] = {
@@ -46,7 +49,8 @@ class LikertDecisionInterpreter:
     - 75:  Rather agree
     - 100: Strongly agree
 
-    A centroid exactly halfway between two levels reads as the lower one.
+    A centroid exactly halfway between two levels reads as the lower one, and the decision
+    names the upper one beside it.
     """
 
     def interpret(self, fuzzy_number: FuzzyTriangleNumber) -> LikertDecision:
@@ -60,13 +64,15 @@ class LikertDecisionInterpreter:
         :return: LikertDecision with interpretation results
         """
         # Float arithmetic can put a centroid that is a midpoint in decimals a hair above it.
-        # Rounded, it is the midpoint, and min takes the first of two levels at one distance.
+        # Rounded, it is the midpoint, and two levels are at one distance from it.
         centroid = round(fuzzy_number.centroid, 9)
-        likert_value = min(_LEVELS, key=lambda level: abs(level - centroid))
+        distance = min(abs(level - centroid) for level in _LEVELS)
+        likert_value, *above = (level for level in _LEVELS if abs(level - centroid) == distance)
         decision_text, recommendation = _LEVELS[likert_value]
 
         return LikertDecision(
             likert_value=likert_value,
             decision_text=decision_text,
             recommendation=recommendation,
+            upper_value=above[0] if above else None,
         )

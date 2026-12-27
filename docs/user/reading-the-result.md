@@ -3,6 +3,13 @@
 You get four numbers and a chart. Three of the numbers are candidate answers, and the fourth is
 half the distance between the mean and the median.
 
+## Contents
+
+- [The four figures](#the-four-figures)
+- [What the chart shows](#what-the-chart-shows)
+- [Reading an agreement result](#reading-an-agreement-result)
+- [Words used on this page](#words-used-on-this-page)
+
 ## The four figures
 
 **Best compromise (ΓΩMean)** is the answer. It is calculated as the midpoint of the other two:
@@ -74,16 +81,17 @@ scale runs 0 to 100 with no unit is read as an agreement scale. Experts enter tr
 scale as usual: 0 is strongly disagree, 25 rather disagree, 50 neutral, 75 rather agree and 100
 strongly agree.
 
-The compromise is rounded to the nearest of those five positions; when its centroid lies exactly
-between two of them, the lower one is taken. Under the best compromise, the
-result screen shows an **Agreement verdict** block with the position in words, such as "Rather
-agree", and one recommendation sentence for it. The four figures and the chart are the same as in
-any other project.
+Under the best compromise, the result screen names the closest of the five steps, for example: On
+the agreement scale the result is closest to "Rather disagree" (25). When the result lies exactly
+between two steps, the sentence names both. The exported PDF says the same. The sentence draws no
+conclusion. What follows from the result is for you to decide. It also does not say whether the
+experts agree with each other: a group in which half answer 0 and half 100 gets "Neutral" (50). The
+four figures and the chart are the same as in any other project.
 
-![The result card of an agreement project: a best compromise of 75.00 and, under it, the verdict "Rather agree" with its recommendation](img/project-likert-verdict.png)
+![The result card of an agreement project: a best compromise of 75.00 and, under it, the sentence that names the closest step, "Rather agree" (75)](img/project-likert-verdict.png)
 
 A blank unit on a 0 to 100 scale is what switches this on. If the quantity you ask about is
-measured from 0 to 100, give it a unit such as `%`, and the verdict does not appear.
+measured from 0 to 100, give it a unit such as `%`, and the sentence does not appear.
 
 ## Words used on this page
 
