@@ -17,7 +17,7 @@
   },
   "dataExport": {
     "title": "Stáhnout vaše data",
-    "description": "Exportujte všechna svá osobní data (profil, projekty, názory a pozvánky) do strojově čitelného souboru JSON.",
+    "description": "Exportujte svá osobní data (profil, projekty, názory a pozvánky) do strojově čitelného souboru JSON.",
     "button": "Stáhnout data",
     "downloading": "Příprava stahování...",
     "success": "Vaše data byla stažena",

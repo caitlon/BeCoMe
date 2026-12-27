@@ -27,7 +27,7 @@ if TYPE_CHECKING:
 EXPORT_FORMAT_VERSION = "1.0"
 EXPORT_DESCRIPTION = (
     "Personal data export under GDPR Article 20 (right to data portability). "
-    "Contains all data associated with your BeCoMe account."
+    "Contains the data of your BeCoMe account."
 )
 
 

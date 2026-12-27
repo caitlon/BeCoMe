@@ -119,7 +119,7 @@
         "title": "Limits",
         "rate": "You can send up to 60 messages an hour. When you reach the limit, the assistant tells you how many minutes to wait.",
         "time": "An answer can take up to a minute.",
-        "storage": "The conversation is not saved to your account. A question sent from \"Method and app\" is recorded with the earlier messages and the answer, and kept for 14 days.",
+        "storage": "The conversation is not saved to your account. A question sent from “Method and app” is recorded with the earlier messages and the answer, and kept for 14 days.",
         "history": "In a long conversation, older messages are no longer sent with new questions, so the assistant stops taking them into account."
       },
       "data": {

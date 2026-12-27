@@ -70,14 +70,14 @@ the panel is set to a project, nothing of the turn is recorded in the trace stor
 
 **Export.** One request returns your data as a JSON file: your profile, the projects you organize
 with their results, the projects you joined, every opinion you have given, and the invitations you
-received. It does not include invitations you sent, because those are about
-the person you sent them to.
+received. It does not include invitations you sent, because those are about the person you sent them
+to.
 
-**Deletion.** Deleting your account removes it, along with your profile photo. Deleting your account
-also removes your opinions in the projects of others, and their results are calculated anew. You
-confirm it by entering your current password. Projects you organize need a decision first: for each
-one you either hand it to another member or delete it. The account goes only after every project you
-organize has an answer.
+**Deletion.** Deleting your account removes it, along with your profile photo. It also removes
+your opinions in the projects of others and in those you hand over, and their results are calculated
+anew. You confirm it by entering your current password. Projects you organize need a decision first:
+for each one you either hand it to another member or delete it. The account goes only after every
+project you organize has an answer.
 
 That extra step is deliberate. Without it, one person leaving would silently take a whole panel's
 work with them, including opinions that other people gave.
