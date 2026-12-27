@@ -424,10 +424,10 @@ describe('ForgotPassword', () => {
       vi.unstubAllEnvs();
     });
 
-    const UNAVAILABLE = 'The service is temporarily unavailable. Please try again in a moment.';
+    const OFFLINE = 'You seem to be offline. Check your connection and try again.';
 
     // The bot check is on and no token is minted, so a form that asked for one would still wait.
-    it('says that the service is unavailable, keeps the form and sends nothing', async () => {
+    it('names the connection, keeps the form and sends nothing', async () => {
       vi.stubEnv('VITE_TURNSTILE_SITE_KEY', 'test-site-key');
       vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
       const user = userEvent.setup();
@@ -437,7 +437,7 @@ describe('ForgotPassword', () => {
       await user.click(getSubmitButton());
 
       const alert = await screen.findByRole('alert');
-      expect(alert).toHaveTextContent(UNAVAILABLE);
+      expect(alert).toHaveTextContent(OFFLINE);
       expect(mockForgotPassword).not.toHaveBeenCalled();
       expect(mockTurnstileReset).not.toHaveBeenCalled();
       expect(screen.queryByText(/reset link is on its way/i)).not.toBeInTheDocument();

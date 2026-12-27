@@ -10,6 +10,7 @@ import { TEST_PASSWORD } from './helpers';
 
 const STRIP = /This form can't be sent yet/;
 const UNAVAILABLE = 'The service is temporarily unavailable. Please try again in a moment.';
+const OFFLINE = 'You seem to be offline. Check your connection and try again.';
 
 async function openAnonymous(page: Page, path: string) {
   await page.route('**/api/v1/**', (route) => route.fulfill({ status: 401, json: { detail: 'Not signed in' } }));
@@ -280,7 +281,7 @@ test.describe('A forgotten password', () => {
 
     await page.keyboard.press('Enter');
 
-    await expect(page.getByRole('alert')).toHaveText(UNAVAILABLE);
+    await expect(page.getByRole('alert')).toHaveText(OFFLINE);
     await expect(email(page)).toBeFocused();
     expect(sent).toEqual([]);
 

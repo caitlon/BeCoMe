@@ -33,6 +33,7 @@ export interface MockAuthContextValue {
   isAuthenticated: boolean;
   isServiceUnavailable: boolean;
   failedChecks: number;
+  failedOffline: boolean;
   login: ReturnType<typeof import('vitest').vi.fn>;
   logout: ReturnType<typeof import('vitest').vi.fn>;
   refreshUser: ReturnType<typeof import('vitest').vi.fn>;
@@ -153,6 +154,7 @@ export const unauthenticatedAuthMock = {
     isAuthenticated: false,
     isServiceUnavailable: false,
     failedChecks: 0,
+    failedOffline: false,
     login: () => Promise.resolve(),
     logout: () => Promise.resolve(),
     refreshUser: () => Promise.resolve(true),

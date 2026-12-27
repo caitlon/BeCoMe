@@ -1,5 +1,5 @@
 import { lazy, Suspense } from 'react';
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import userEvent from '@testing-library/user-event';
 import { Route, Routes } from 'react-router';
 import { act, render, screen, waitFor } from '@tests/utils';
@@ -8,7 +8,7 @@ import { ServiceUnavailable } from '@/components/auth/ServiceUnavailable';
 import { PageLoader } from '@/components/PageLoader';
 import { AuthProvider } from '@/contexts/AuthContext';
 import { api } from '@/lib/api';
-import { ServerError, UnauthorizedError } from '@/lib/errors';
+import { NetworkError, ServerError, UnauthorizedError } from '@/lib/errors';
 import { User } from '@/types/api';
 import { createUser } from '@tests/factories/user';
 import { deferred } from '@tests/support/deferred';
@@ -22,6 +22,8 @@ vi.mock('@/lib/api', () => ({
 }));
 
 const UNAVAILABLE = 'The service is temporarily unavailable. Please try again in a moment.';
+const OFFLINE = 'You seem to be offline. Check your connection and try again.';
+const OFFLINE_AGAIN = 'There is no connection. Check it and try again.';
 const STILL_UNAVAILABLE = 'The service is still unavailable. Please try again in a moment.';
 
 function Page({ title = 'The page' }: { readonly title?: string }) {
@@ -35,8 +37,8 @@ function Page({ title = 'The page' }: { readonly title?: string }) {
 const mainOf = (title: string) => screen.getByRole('heading', { name: title }).parentElement;
 
 // The panel behind the real session, with the focus on its button.
-async function openPanel(children: React.ReactNode = <Page />) {
-  vi.mocked(api.getCurrentUser).mockRejectedValueOnce(new ServerError());
+async function openPanel(children: React.ReactNode = <Page />, failure: Error = new ServerError()) {
+  vi.mocked(api.getCurrentUser).mockRejectedValueOnce(failure);
   render(
     <AuthProvider>
       <Suspense fallback={<PageLoader />}>
@@ -61,8 +63,12 @@ describe('ServiceUnavailable', () => {
     vi.mocked(api.getCurrentUser).mockReset();
   });
 
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
   it('renders a focusable main#main-content so the skip link has a target', () => {
-    render(<ServiceUnavailable failedChecks={3} onRetry={vi.fn()} />);
+    render(<ServiceUnavailable failedChecks={3} offline={false} onRetry={vi.fn()} />);
 
     const main = screen.getByRole('main');
     expect(main).toHaveAttribute('id', 'main-content');
@@ -71,12 +77,53 @@ describe('ServiceUnavailable', () => {
 
   // Whatever changes inside an alert has the whole of it read again.
   it('alerts with the message alone, so that the label of the button is not read with it', () => {
-    render(<ServiceUnavailable failedChecks={3} onRetry={vi.fn()} />);
+    render(<ServiceUnavailable failedChecks={3} offline={false} onRetry={vi.fn()} />);
 
     const alert = screen.getByRole('alert');
     expect(alert).toHaveTextContent(UNAVAILABLE);
     expect(alert).not.toContainElement(screen.getByRole('button', { name: 'Try again' }));
     expect(screen.getByRole('main')).toContainElement(alert);
+  });
+
+  it('names the connection at which a check failed, until the next check fails', async () => {
+    const user = userEvent.setup();
+    const onLine = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+    await openPanel(<Page />, new NetworkError());
+    expect(screen.getByRole('alert')).toHaveTextContent(OFFLINE);
+
+    onLine.mockReturnValue(true);
+    const answer = holdNextCheck();
+    await user.keyboard('{Enter}');
+    expect(screen.getByRole('alert')).toHaveTextContent(OFFLINE);
+
+    await act(async () => answer.reject(new NetworkError()));
+
+    expect(await screen.findByText(STILL_UNAVAILABLE)).toBeInTheDocument();
+    expect(screen.queryByText(OFFLINE)).not.toBeInTheDocument();
+  });
+
+  it('announces the connection anew at every failed retry', async () => {
+    const user = userEvent.setup();
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+    await openPanel(<Page />, new NetworkError());
+    const first = screen.getByText(OFFLINE);
+    vi.mocked(api.getCurrentUser).mockRejectedValueOnce(new NetworkError());
+
+    await user.keyboard('{Enter}');
+
+    const second = await screen.findByText(OFFLINE_AGAIN);
+    expect(first).not.toBeInTheDocument();
+    vi.mocked(api.getCurrentUser).mockRejectedValueOnce(new NetworkError());
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(screen.getByText(OFFLINE_AGAIN)).not.toBe(second));
+  });
+
+  it('names the service for an answer that came, although the browser is offline by now', async () => {
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+
+    await openPanel(<Page />, new ServerError());
+
+    expect(screen.getByRole('alert')).toHaveTextContent(UNAVAILABLE);
   });
 
   it('keeps the panel and the focused button while the retry runs, and sends it once', async () => {
@@ -125,7 +172,7 @@ describe('ServiceUnavailable', () => {
   it('goes on offering the retry after one that a newer check overtook', async () => {
     const user = userEvent.setup();
     const onRetry = vi.fn().mockResolvedValue(false);
-    render(<ServiceUnavailable failedChecks={3} onRetry={onRetry} />);
+    render(<ServiceUnavailable failedChecks={3} offline={false} onRetry={onRetry} />);
     const button = screen.getByRole('button', { name: 'Try again' });
 
     await user.click(button);

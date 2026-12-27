@@ -151,6 +151,8 @@
   },
   "errors": {
     "serviceUnavailable": "Služba je dočasně nedostupná. Zkuste to prosím za chvíli.",
+    "offline": "Zdá se, že jste offline. Zkontrolujte připojení a zkuste to znovu.",
+    "offlineAgain": "Spojení není k dispozici. Zkontrolujte připojení a zkuste to znovu.",
     "serviceStillUnavailable": "Služba je stále nedostupná. Zkuste to prosím za chvíli.",
     "languageNotLoaded": "Stránku se nepodařilo přepnout do tohoto jazyka. Zkuste to znovu po jejím opětovném načtení.",
     "sessionExpired": "Vaše relace vypršela. Přihlaste se prosím znovu.",
