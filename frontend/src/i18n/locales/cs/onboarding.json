@@ -59,16 +59,8 @@
     "enterOpinion": {
       "title": "Zadejte svůj názor",
       "description": "Vyjádřete svůj odhad pomocí tří hodnot, které tvoří fuzzy trojúhelníkové číslo.",
-      "fields": {
-        "lower": "Dolní mez",
-        "lowerHint": "Pesimistický odhad",
-        "peak": "Vrchol",
-        "peakHint": "Nejvhodnější hodnota",
-        "upper": "Horní mez",
-        "upperHint": "Optimistický odhad"
-      },
       "tryIt": "Vyzkoušejte si to:",
-      "rule": "Hodnoty musí splňovat: 0 ≤ Dolní ≤ Vrchol ≤ Horní ≤ 100",
+      "rule": "Hodnoty musí splňovat: 0 ≤ Nejnižší ≤ Nejlepší odhad ≤ Nejvyšší ≤ 100",
       "preview": "Váš trojúhelník se zobrazí zde",
       "previewTitle": "Náhled trojúhelníku",
       "yAxisLabel": "příslušnost",

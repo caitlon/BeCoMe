@@ -12,11 +12,11 @@ const WINDOWS = [
 const LANGUAGES = [
   {
     language: 'en', results: 'Results', team: 'Team',
-    bounds: ['Lower (pessimistic)', 'Peak (most preferred)', 'Upper (optimistic)'],
+    bounds: ['Lower', 'Peak', 'Upper'],
   },
   {
     language: 'cs', results: 'Výsledky', team: 'Tým',
-    bounds: ['Dolní (pesimistický)', 'Vrchol (nejvhodnější)', 'Horní (optimistický)'],
+    bounds: ['Dolní', 'Vrchol', 'Horní'],
   },
 ];
 

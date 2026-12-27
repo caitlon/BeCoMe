@@ -127,6 +127,7 @@ export const OpinionForm = ({
   const hintId = useId();
   const fieldIdPrefix = useId();
   const rangeId = `${fieldIdPrefix}-range`;
+  const questionId = `${fieldIdPrefix}-question`;
 
   const { position, lower, peak, upper } = useWatch({ control: form.control });
   const positionError = form.formState.errors.position;
@@ -200,34 +201,24 @@ export const OpinionForm = ({
             )}
           />
 
-          <fieldset>
+          <fieldset aria-describedby={questionId}>
             <legend className="text-sm font-medium leading-none mb-2">{t("detail.yourEstimate")}</legend>
+            <p id={questionId} className="text-xs text-muted-foreground mb-2">
+              {tFuzzy("estimate.question")}
+            </p>
             {/* One under the other where three columns would cut a number off beside its icon. */}
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-              <NumericField
-                form={form}
-                name="lower"
-                label={tFuzzy("fuzzy.lowerDesc")}
-                fieldId={`${fieldIdPrefix}-lower`}
-                rangeId={rangeId}
-                mayBeNegative={mayBeNegative}
-              />
-              <NumericField
-                form={form}
-                name="peak"
-                label={tFuzzy("fuzzy.peakDesc")}
-                fieldId={`${fieldIdPrefix}-peak`}
-                rangeId={rangeId}
-                mayBeNegative={mayBeNegative}
-              />
-              <NumericField
-                form={form}
-                name="upper"
-                label={tFuzzy("fuzzy.upperDesc")}
-                fieldId={`${fieldIdPrefix}-upper`}
-                rangeId={rangeId}
-                mayBeNegative={mayBeNegative}
-              />
+              {ESTIMATE_FIELDS.map((name) => (
+                <NumericField
+                  key={name}
+                  form={form}
+                  name={name}
+                  label={tFuzzy(`estimate.${name}`)}
+                  fieldId={`${fieldIdPrefix}-${name}`}
+                  rangeId={rangeId}
+                  mayBeNegative={mayBeNegative}
+                />
+              ))}
             </div>
             <p id={rangeId} className="text-xs text-muted-foreground mt-2 wrap-anywhere">
               {t("detail.range")}: {project.scale_min}-{project.scale_max} {project.scale_unit}

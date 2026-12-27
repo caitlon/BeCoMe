@@ -84,9 +84,9 @@ test.describe.serial('Invitation Flow', () => {
 
     // Fill opinion form
     await expertPage.getByLabel('Position').first().fill('Invited Expert');
-    await expertPage.getByLabel('Lower (pessimistic)').first().fill('30');
-    await expertPage.getByLabel('Peak (most preferred)').first().fill('50');
-    await expertPage.getByLabel('Upper (optimistic)').first().fill('70');
+    await expertPage.getByRole('textbox', { name: 'Lowest' }).first().fill('30');
+    await expertPage.getByRole('textbox', { name: 'Best guess' }).first().fill('50');
+    await expertPage.getByRole('textbox', { name: 'Highest' }).first().fill('70');
 
     await expertPage.getByRole('button', { name: 'Save Opinion' }).click();
     await expect(expertPage.getByText('Opinion saved', { exact: true })).toBeVisible({
@@ -97,9 +97,9 @@ test.describe.serial('Invitation Flow', () => {
   test('owner submits own opinion', async () => {
     // Owner fills their opinion on the same project
     await ownerPage.getByLabel('Position').first().fill('Project Owner');
-    await ownerPage.getByLabel('Lower (pessimistic)').first().fill('20');
-    await ownerPage.getByLabel('Peak (most preferred)').first().fill('40');
-    await ownerPage.getByLabel('Upper (optimistic)').first().fill('60');
+    await ownerPage.getByRole('textbox', { name: 'Lowest' }).first().fill('20');
+    await ownerPage.getByRole('textbox', { name: 'Best guess' }).first().fill('40');
+    await ownerPage.getByRole('textbox', { name: 'Highest' }).first().fill('60');
 
     await ownerPage.getByRole('button', { name: 'Save Opinion' }).click();
     await expect(ownerPage.getByText('Opinion saved', { exact: true })).toBeVisible({

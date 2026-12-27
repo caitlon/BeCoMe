@@ -11,12 +11,12 @@ import { openProject } from './opinion-page';
 const PAGES = [
   {
     language: 'en',
-    position: 'Position', lower: /^Lower/, peak: /^Peak/, upper: /^Upper/,
+    position: 'Position', lower: /^Lowest/, peak: /^Best guess/, upper: /^Highest/,
     newProject: 'New Project', projectName: 'Project Name', fourthStep: 'Go to step 4', preview: 'Triangle preview',
   },
   {
     language: 'cs',
-    position: 'Pozice', lower: /^Dolní/, peak: /^Vrchol/, upper: /^Horní/,
+    position: 'Pozice', lower: /^Nejnižší/, peak: /^Nejlepší odhad/, upper: /^Nejvyšší/,
     newProject: 'Nový projekt', projectName: 'Název projektu', fourthStep: 'Přejít na krok 4', preview: 'Náhled trojúhelníku',
   },
 ] as const;
@@ -34,13 +34,13 @@ for (const locale of ['en-US', 'cs-CZ']) {
 
         await field(names.position).focus();
         await page.keyboard.type('Director');
-        for (const typed of ['2,5', '3.5', '4,25']) {
+        for (const typed of ['2,5', '4,25', '3.5']) {
           await page.keyboard.press('Tab');
           await page.keyboard.type(typed);
         }
         await expect.soft(field(names.lower)).toHaveValue('2,5');
-        await expect.soft(field(names.peak)).toHaveValue('3.5');
         await expect.soft(field(names.upper)).toHaveValue('4,25');
+        await expect.soft(field(names.peak)).toHaveValue('3.5');
         await page.keyboard.press('Enter');
 
         await expect.poll(() => sent.length).toBe(1);

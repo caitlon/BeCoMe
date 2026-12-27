@@ -55,7 +55,7 @@ describe('TriangleVisualization - Scale Labels', () => {
     expect(container.querySelector('desc')?.textContent).toBe(
       'Mean: Lower 32.00, Peak 50.00, Upper 70.00, Centroid 50.67. ' +
         'Median: Lower 38.00, Peak 54.00, Upper 66.00, Centroid 52.67. ' +
-        'Best: Lower 35.00, Peak 52.00, Upper 68.00, Centroid 51.67.',
+        'BeCoMe: Lower 35.00, Peak 52.00, Upper 68.00, Centroid 51.67.',
     );
   });
 
@@ -66,7 +66,7 @@ describe('TriangleVisualization - Scale Labels', () => {
 
     expect(screen.getByTestId('mean-label')).toHaveTextContent('Mean 50.67');
     expect(screen.getByTestId('median-label')).toHaveTextContent('Median 52.67');
-    expect(screen.getByTestId('best-label')).toHaveTextContent('Best 51.67');
+    expect(screen.getByTestId('best-label')).toHaveTextContent('BeCoMe 51.67');
     for (const part of ['line', 'triangle']) {
       const dashes = ['mean', 'median', 'best'].map((measure) => screen.getByTestId(`${measure}-${part}`).getAttribute('stroke-dasharray'));
       expect(dashes).toEqual(['7 3', '2 3', null]);

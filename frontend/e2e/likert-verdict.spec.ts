@@ -30,9 +30,9 @@ test.describe('Likert agreement verdict', () => {
     // One expert at (60, 75, 90): every aggregate equals the input, so the compromise
     // centroid is exactly 75, the "Rather agree" position.
     await page.getByLabel('Position').first().fill('Head of Department');
-    await page.getByLabel('Lower (pessimistic)').first().fill('60');
-    await page.getByLabel('Peak (most preferred)').first().fill('75');
-    await page.getByLabel('Upper (optimistic)').first().fill('90');
+    await page.getByRole('textbox', { name: 'Lowest' }).first().fill('60');
+    await page.getByRole('textbox', { name: 'Best guess' }).first().fill('75');
+    await page.getByRole('textbox', { name: 'Highest' }).first().fill('90');
     await page.getByRole('button', { name: 'Save Opinion' }).click();
 
     await expect(page.getByRole('heading', { name: /Best Compromise/ })).toBeVisible({

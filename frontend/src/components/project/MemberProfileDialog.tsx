@@ -84,9 +84,9 @@ export const MemberProfileDialog = ({
               <Table aria-labelledby={opinionLabelId}>
                 <TableBody>
                   {[
-                    { label: tCommon("fuzzy.lower"), value: opinion.lower_bound },
-                    { label: tCommon("fuzzy.peak"), value: opinion.peak },
-                    { label: tCommon("fuzzy.upper"), value: opinion.upper_bound },
+                    { label: tCommon("estimate.lower"), value: opinion.lower_bound },
+                    { label: tCommon("estimate.peak"), value: opinion.peak },
+                    { label: tCommon("estimate.upper"), value: opinion.upper_bound },
                     { label: tCommon("fuzzy.centroid"), value: opinion.centroid },
                   ].map(({ label, value }) => (
                     <TableRow key={label}>

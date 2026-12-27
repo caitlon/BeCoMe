@@ -61,16 +61,16 @@ export const OtherOpinionsTable = ({
           <TableHeader>
             <TableRow>
               <TableHead>{t("detail.expert")}</TableHead>
-              <TableHead className="text-right font-mono" aria-label={tFuzzy("fuzzy.lower")}>
-                {tFuzzy("fuzzy.lowerAbbr")}
+              <TableHead className="text-right" aria-label={tFuzzy("estimate.lower")}>
+                {tFuzzy("estimate.lowerAbbr")}
               </TableHead>
-              <TableHead className="text-right font-mono" aria-label={tFuzzy("fuzzy.peak")}>
-                {tFuzzy("fuzzy.peakAbbr")}
+              <TableHead className="text-right" aria-label={tFuzzy("estimate.peak")}>
+                {tFuzzy("estimate.peakAbbr")}
               </TableHead>
-              <TableHead className="text-right font-mono" aria-label={tFuzzy("fuzzy.upper")}>
-                {tFuzzy("fuzzy.upperAbbr")}
+              <TableHead className="text-right" aria-label={tFuzzy("estimate.upper")}>
+                {tFuzzy("estimate.upperAbbr")}
               </TableHead>
-              <TableHead className="text-right font-mono">{tFuzzy("fuzzy.centroid")}</TableHead>
+              <TableHead className="text-right">{tFuzzy("fuzzy.centroid")}</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>

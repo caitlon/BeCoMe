@@ -18,17 +18,19 @@ vi.mock('framer-motion', () => ({
 const loaded = vi.hoisted(() => ({ current: true }));
 vi.mock('@/components/Motion', () => ({ useMotionLoaded: () => loaded.current }));
 
-const RULE = 'Values must satisfy: 0 ≤ Lower ≤ Peak ≤ Upper ≤ 100';
+const RULE = 'Values must satisfy: 0 ≤ Lowest ≤ Best guess ≤ Highest ≤ 100';
 const NOT_A_NUMBER = 'This is not a number. Enter one such as 12.5.';
 const THOUSANDS = 'A comma can stand for thousands or for decimals. Write 1234 or 1.234.';
 
-const field = (name: 'Lower' | 'Peak' | 'Upper') => screen.getByRole('textbox', { name: new RegExp(`^${name}`) });
-const fields = () => [field('Lower'), field('Peak'), field('Upper')];
+type Name = 'Lowest' | 'Highest' | 'Best guess';
+const field = (name: Name) => screen.getByRole('textbox', { name });
+// In the order they are asked in.
+const fields = () => [field('Lowest'), field('Highest'), field('Best guess')];
 const marked = () => fields().map((input) => input.getAttribute('aria-invalid'));
 const alerts = () => screen.queryAllByRole('alert').map((alert) => alert.textContent);
 
 /** Types into a field without leaving it. */
-async function retype(user: ReturnType<typeof userEvent.setup>, name: 'Lower' | 'Peak' | 'Upper', text: string) {
+async function retype(user: ReturnType<typeof userEvent.setup>, name: Name, text: string) {
   await user.clear(field(name));
   await user.type(field(name), text);
 }
@@ -63,17 +65,17 @@ describe('StepEnterOpinion', () => {
   it('renders 3 fields', () => {
     render(<StepEnterOpinion />);
 
-    expect(screen.getByLabelText(/lower|dolní/i)).toBeInTheDocument();
-    expect(screen.getByLabelText(/peak|vrchol/i)).toBeInTheDocument();
-    expect(screen.getByLabelText(/upper|horní/i)).toBeInTheDocument();
+    expect(screen.getByLabelText(/lowest|nejnižší/i)).toBeInTheDocument();
+    expect(screen.getByLabelText(/best guess|nejlepší odhad/i)).toBeInTheDocument();
+    expect(screen.getByLabelText(/highest|nejvyšší/i)).toBeInTheDocument();
   });
 
   it('displays default values (30, 50, 70)', () => {
     render(<StepEnterOpinion />);
 
-    expect(screen.getByLabelText(/lower|dolní/i)).toHaveValue('30');
-    expect(screen.getByLabelText(/peak|vrchol/i)).toHaveValue('50');
-    expect(screen.getByLabelText(/upper|horní/i)).toHaveValue('70');
+    expect(screen.getByLabelText(/lowest|nejnižší/i)).toHaveValue('30');
+    expect(screen.getByLabelText(/best guess|nejlepší odhad/i)).toHaveValue('50');
+    expect(screen.getByLabelText(/highest|nejvyšší/i)).toHaveValue('70');
   });
 
   it('renders triangle preview SVG with aria-labelledby', () => {
@@ -95,7 +97,7 @@ describe('StepEnterOpinion', () => {
     const user = userEvent.setup();
     render(<StepEnterOpinion />);
 
-    const lowerInput = screen.getByLabelText(/lower|dolní/i);
+    const lowerInput = screen.getByLabelText(/lowest|nejnižší/i);
 
     // Clear and type 80 (> peak=50)
     await user.clear(lowerInput);
@@ -110,7 +112,7 @@ describe('StepEnterOpinion', () => {
     const user = userEvent.setup();
     const { container } = render(<StepEnterOpinion />);
 
-    const peakInput = screen.getByLabelText(/peak|vrchol/i);
+    const peakInput = screen.getByLabelText(/best guess|nejlepší odhad/i);
     await user.clear(peakInput);
     await user.type(peakInput, '60');
 
@@ -123,7 +125,7 @@ describe('StepEnterOpinion', () => {
     const user = userEvent.setup();
     render(<StepEnterOpinion />);
 
-    for (const label of [/lower|dolní/i, /peak|vrchol/i, /upper|horní/i]) {
+    for (const label of [/lowest|nejnižší/i, /best guess|nejlepší odhad/i, /highest|nejvyšší/i]) {
       const input = screen.getByLabelText(label);
       await user.clear(input);
       await user.type(input, '0');
@@ -140,7 +142,7 @@ describe('StepEnterOpinion', () => {
     const user = userEvent.setup();
     render(<StepEnterOpinion />);
 
-    await user.clear(screen.getByLabelText(/peak|vrchol/i));
+    await user.clear(screen.getByLabelText(/best guess|nejlepší odhad/i));
 
     const svg = screen.getByLabelText(/triangle preview/i);
     const values = [...svg.querySelectorAll('text[font-weight="bold"]')].map(
@@ -152,7 +154,7 @@ describe('StepEnterOpinion', () => {
   it('reads a decimal comma and leaves the field as typed', async () => {
     const user = userEvent.setup();
     render(<StepEnterOpinion />);
-    const lower = screen.getByLabelText(/lower|dolní/i);
+    const lower = screen.getByLabelText(/lowest|nejnižší/i);
 
     await user.clear(lower);
     await user.type(lower, '30,5');
@@ -169,7 +171,7 @@ describe('StepEnterOpinion', () => {
   it.each(['-', 'abc', '1,234', '30x'])('draws no triangle for "%s"', async (typed) => {
     const user = userEvent.setup();
     render(<StepEnterOpinion />);
-    const lower = screen.getByLabelText(/lower|dolní/i);
+    const lower = screen.getByLabelText(/lowest|nejnižší/i);
 
     await user.clear(lower);
     await user.type(lower, typed);
@@ -183,7 +185,7 @@ describe('StepEnterOpinion', () => {
   it('asks for the decimal keypad, as no value here is below zero', () => {
     render(<StepEnterOpinion />);
 
-    for (const label of [/lower|dolní/i, /peak|vrchol/i, /upper|horní/i]) {
+    for (const label of [/lowest|nejnižší/i, /best guess|nejlepší odhad/i, /highest|nejvyšší/i]) {
       expect(screen.getByLabelText(label)).toHaveAttribute('inputmode', 'decimal');
     }
   });
@@ -193,9 +195,9 @@ describe('StepEnterOpinion', () => {
     render(<StepEnterOpinion />);
 
     for (const [label, typed] of [
-      [/lower|dolní/i, '33.333333'],
-      [/peak|vrchol/i, '50.005001'],
-      [/upper|horní/i, '66.666667'],
+      [/lowest|nejnižší/i, '33.333333'],
+      [/best guess|nejlepší odhad/i, '50.005001'],
+      [/highest|nejvyšší/i, '66.666667'],
     ] as const) {
       const input = screen.getByLabelText(label);
       await user.clear(input);
@@ -207,12 +209,12 @@ describe('StepEnterOpinion', () => {
       (el) => el.textContent
     );
     expect(values).toEqual(['33.33', '50.01', '66.67']);
-    expect(screen.getByLabelText(/lower|dolní/i)).toHaveValue('33.333333');
+    expect(screen.getByLabelText(/lowest|nejnižší/i)).toHaveValue('33.333333');
   });
 
   it.each([
-    [/lower|dolní/i, '-1000'],
-    [/upper|horní/i, '1234.75'],
+    [/lowest|nejnižší/i, '-1000'],
+    [/highest|nejvyšší/i, '1234.75'],
   ])('shows the sentence for a value off the scale: %s %s', async (label, typed) => {
     const user = userEvent.setup();
     render(<StepEnterOpinion />);
@@ -223,12 +225,12 @@ describe('StepEnterOpinion', () => {
 
     expect(screen.getByText('Your triangle will appear here')).toBeInTheDocument();
     expect(screen.getByLabelText(/triangle preview/i).querySelector('polygon')).toBeNull();
-    expect(screen.getByText(/0 ≤ Lower ≤ Peak ≤ Upper ≤ 100/)).toBeInTheDocument();
+    expect(screen.getByText(/0 ≤ Lowest ≤ Best guess ≤ Highest ≤ 100/)).toBeInTheDocument();
   });
 
   it.each([
-    [/lower|dolní/i, '0'],
-    [/upper|horní/i, '100'],
+    [/lowest|nejnižší/i, '0'],
+    [/highest|nejvyšší/i, '100'],
   ])('draws the triangle for a value at the end of the scale: %s %s', async (label, typed) => {
     const user = userEvent.setup();
     render(<StepEnterOpinion />);
@@ -244,11 +246,39 @@ describe('StepEnterOpinion', () => {
     const user = userEvent.setup();
     render(<StepEnterOpinion />);
 
-    const upperInput = screen.getByLabelText(/upper|horní/i);
+    const upperInput = screen.getByLabelText(/highest|nejvyšší/i);
     await user.clear(upperInput);
     await user.type(upperInput, '90');
 
     expect(upperInput).toHaveValue('90');
+  });
+
+  describe('the fields', () => {
+    it('asks for the lowest, then the highest, then the best guess, with no hint under them', async () => {
+      const user = userEvent.setup();
+      render(<StepEnterOpinion />);
+
+      expect(screen.getAllByRole('textbox')).toEqual(fields());
+      for (const next of fields()) {
+        await user.tab();
+        expect(next).toHaveFocus();
+      }
+      expect(screen.queryByText(/pessimis|optimis|preferred/i)).not.toBeInTheDocument();
+    });
+
+    it.each([
+      ['en', 'Try it yourself:', 'Enter the lowest and the highest value that you still find plausible, and your best guess.'],
+      [
+        'cs',
+        'Vyzkoušejte si to:',
+        'Zadejte nejnižší a nejvyšší hodnotu, kterou ještě považujete za rozumnou, a svůj nejlepší odhad.',
+      ],
+    ])('describes the group of the three by what it asks for, in %s', async (language, group, sentence) => {
+      await act(() => i18n.changeLanguage(language));
+      render(<StepEnterOpinion />);
+
+      expect(screen.getByRole('group', { name: group })).toHaveAccessibleDescription(sentence);
+    });
   });
 
   describe('a wrong estimate', () => {
@@ -264,7 +294,7 @@ describe('StepEnterOpinion', () => {
       const user = userEvent.setup();
       render(<StepEnterOpinion />);
 
-      await retype(user, 'Lower', '80');
+      await retype(user, 'Lowest', '80');
       expect(marked()).toEqual(['false', 'false', 'false']);
       expect(alerts()).toEqual([]);
       await user.tab();
@@ -272,9 +302,9 @@ describe('StepEnterOpinion', () => {
       expect(marked()).toEqual(['true', 'false', 'false']);
       expect(alerts()).toEqual([RULE]);
       expect(screen.getAllByText(RULE)).toHaveLength(1);
-      expect(field('Lower')).toHaveClass('border-destructive', 'pr-8');
-      expect(field('Lower').parentElement?.querySelector('svg')).not.toBeNull();
-      expect(field('Peak').parentElement?.querySelector('svg')).toBeNull();
+      expect(field('Lowest')).toHaveClass('border-destructive', 'pr-8');
+      expect(field('Lowest').parentElement?.querySelector('svg')).not.toBeNull();
+      expect(field('Best guess').parentElement?.querySelector('svg')).toBeNull();
       for (const input of fields()) expect(input).toHaveAccessibleDescription(RULE);
     });
 
@@ -282,9 +312,9 @@ describe('StepEnterOpinion', () => {
       const user = userEvent.setup();
       render(<StepEnterOpinion />);
 
-      await user.clear(field('Upper'));
+      await user.clear(field('Highest'));
       for (const key of ['1', '0', '0']) {
-        await user.type(field('Upper'), key);
+        await user.type(field('Highest'), key);
         expect(marked()).toEqual(['false', 'false', 'false']);
         expect(alerts()).toEqual([]);
       }
@@ -293,10 +323,10 @@ describe('StepEnterOpinion', () => {
     it('drops the mark and the alert while the number is repaired', async () => {
       const user = userEvent.setup();
       render(<StepEnterOpinion />);
-      await retype(user, 'Lower', '80');
+      await retype(user, 'Lowest', '80');
       await user.tab();
 
-      await retype(user, 'Lower', '2');
+      await retype(user, 'Lowest', '2');
 
       expect(marked()).toEqual(['false', 'false', 'false']);
       expect(alerts()).toEqual([]);
@@ -305,11 +335,11 @@ describe('StepEnterOpinion', () => {
     it('does not mark a repaired field again before it is left', async () => {
       const user = userEvent.setup();
       render(<StepEnterOpinion />);
-      await retype(user, 'Lower', '80');
+      await retype(user, 'Lowest', '80');
       await user.tab();
 
-      await retype(user, 'Lower', '20');
-      await user.type(field('Lower'), '0');
+      await retype(user, 'Lowest', '20');
+      await user.type(field('Lowest'), '0');
 
       expect(marked()).toEqual(['false', 'false', 'false']);
       expect(alerts()).toEqual([]);
@@ -318,11 +348,11 @@ describe('StepEnterOpinion', () => {
     it('keeps the standing alert while another digit is typed', async () => {
       const user = userEvent.setup();
       render(<StepEnterOpinion />);
-      await retype(user, 'Lower', '80');
+      await retype(user, 'Lowest', '80');
       await user.tab();
       const alert = screen.getByRole('alert');
 
-      await user.type(field('Lower'), '1');
+      await user.type(field('Lowest'), '1');
 
       expect(screen.getByRole('alert')).toBe(alert);
     });
@@ -331,10 +361,36 @@ describe('StepEnterOpinion', () => {
       const user = userEvent.setup();
       render(<StepEnterOpinion />);
 
-      await retype(user, 'Peak', '20');
+      await retype(user, 'Best guess', '20');
       await user.tab();
 
       expect(marked()).toEqual(['true', 'false', 'false']);
+      expect(alerts()).toEqual([RULE]);
+    });
+
+    it('marks both bounds where the highest is below the lowest and the best guess is emptied', async () => {
+      const user = userEvent.setup();
+      render(<StepEnterOpinion />);
+
+      await retype(user, 'Lowest', '60');
+      await retype(user, 'Highest', '40');
+      await user.clear(field('Best guess'));
+      await user.tab();
+
+      expect(marked()).toEqual(['true', 'true', 'false']);
+      expect(alerts()).toEqual([RULE]);
+    });
+
+    it('marks the highest, below the lowest, beside a best guess off the scale', async () => {
+      const user = userEvent.setup();
+      render(<StepEnterOpinion />);
+
+      await retype(user, 'Best guess', '150');
+      await retype(user, 'Lowest', '30');
+      await retype(user, 'Highest', '20');
+      await user.tab();
+
+      expect(marked()).toEqual(['false', 'true', 'true']);
       expect(alerts()).toEqual([RULE]);
     });
 
@@ -342,7 +398,7 @@ describe('StepEnterOpinion', () => {
       const user = userEvent.setup();
       render(<StepEnterOpinion />);
 
-      await user.clear(field('Peak'));
+      await user.clear(field('Best guess'));
       await user.tab();
 
       expect(marked()).toEqual(['false', 'false', 'false']);
@@ -353,61 +409,61 @@ describe('StepEnterOpinion', () => {
       const user = userEvent.setup();
       render(<StepEnterOpinion />);
 
-      await retype(user, 'Lower', 'abc');
+      await retype(user, 'Lowest', 'abc');
       await user.tab();
 
       expect(marked()).toEqual(['true', 'false', 'false']);
       expect(alerts()).toEqual([NOT_A_NUMBER]);
-      expect(field('Lower')).toHaveAccessibleDescription(`${NOT_A_NUMBER} ${RULE}`);
-      expect(field('Peak')).toHaveAccessibleDescription(RULE);
+      expect(field('Lowest')).toHaveAccessibleDescription(`${NOT_A_NUMBER} ${RULE}`);
+      expect(field('Best guess')).toHaveAccessibleDescription(RULE);
     });
 
     it('says one message for each different fault of a number, and each field names its own', async () => {
       const user = userEvent.setup();
       render(<StepEnterOpinion />);
 
-      await retype(user, 'Lower', 'abc');
-      await retype(user, 'Peak', '1,234');
-      await retype(user, 'Upper', 'x');
+      await retype(user, 'Lowest', 'abc');
+      await retype(user, 'Best guess', '1,234');
+      await retype(user, 'Highest', 'x');
       await user.tab();
 
       expect(marked()).toEqual(['true', 'true', 'true']);
       expect(alerts()).toEqual([NOT_A_NUMBER, THOUSANDS]);
-      expect(field('Upper')).toHaveAccessibleDescription(`${NOT_A_NUMBER} ${RULE}`);
-      expect(field('Peak')).toHaveAccessibleDescription(`${THOUSANDS} ${RULE}`);
+      expect(field('Highest')).toHaveAccessibleDescription(`${NOT_A_NUMBER} ${RULE}`);
+      expect(field('Best guess')).toHaveAccessibleDescription(`${THOUSANDS} ${RULE}`);
     });
 
     it('tells a fault of number and one of order together', async () => {
       const user = userEvent.setup();
       render(<StepEnterOpinion />);
 
-      await retype(user, 'Lower', 'abc');
-      await retype(user, 'Upper', '10');
+      await retype(user, 'Lowest', 'abc');
+      await retype(user, 'Highest', '10');
       await user.tab();
 
-      expect(marked()).toEqual(['true', 'false', 'true']);
+      expect(marked()).toEqual(['true', 'true', 'false']);
       expect(alerts()).toEqual([NOT_A_NUMBER, RULE]);
-      expect(field('Upper')).toHaveAccessibleDescription(RULE);
+      expect(field('Highest')).toHaveAccessibleDescription(RULE);
     });
 
     it('opens the full keyboard for the field that is asked about its comma', async () => {
       const user = userEvent.setup();
       render(<StepEnterOpinion />);
-      const lower = field('Lower');
-      await retype(user, 'Lower', '1,234');
+      const lower = field('Lowest');
+      await retype(user, 'Lowest', '1,234');
       expect(lower).toHaveAttribute('inputmode', 'decimal');
 
       await user.tab();
 
       expect(lower).not.toHaveAttribute('inputmode');
-      expect(field('Peak')).toHaveAttribute('inputmode', 'decimal');
+      expect(field('Best guess')).toHaveAttribute('inputmode', 'decimal');
     });
 
     it('waits for the field to be left when one fault becomes another', async () => {
       const user = userEvent.setup();
       render(<StepEnterOpinion />);
-      const upper = field('Upper');
-      await retype(user, 'Upper', '7o');
+      const upper = field('Highest');
+      await retype(user, 'Highest', '7o');
       await user.tab();
       expect(alerts()).toEqual([NOT_A_NUMBER]);
 
@@ -424,12 +480,12 @@ describe('StepEnterOpinion', () => {
     it('takes the mark off a bound when the peak is put right', async () => {
       const user = userEvent.setup();
       render(<StepEnterOpinion />);
-      const lower = field('Lower');
-      await retype(user, 'Lower', '60');
+      const lower = field('Lowest');
+      await retype(user, 'Lowest', '60');
       await user.tab();
       expect(lower).toHaveAttribute('aria-invalid', 'true');
 
-      await retype(user, 'Peak', '65');
+      await retype(user, 'Best guess', '65');
 
       expect(lower).toHaveAttribute('aria-invalid', 'false');
       expect(alerts()).toEqual([]);
@@ -439,7 +495,7 @@ describe('StepEnterOpinion', () => {
       await act(() => i18n.changeLanguage('cs'));
       const user = userEvent.setup();
       render(<StepEnterOpinion />);
-      const lower = screen.getByRole('textbox', { name: /^Dolní/ });
+      const lower = screen.getByRole('textbox', { name: /^Nejnižší/ });
       await user.clear(lower);
       await user.type(lower, '1,234,5');
       await user.tab();
@@ -458,7 +514,7 @@ describe('StepEnterOpinion', () => {
     it('judges a told text anew in the other language', async () => {
       const user = userEvent.setup();
       render(<StepEnterOpinion />);
-      await retype(user, 'Lower', '1,234');
+      await retype(user, 'Lowest', '1,234');
       await user.tab();
       expect(alerts()).toEqual([THOUSANDS]);
 
@@ -466,7 +522,7 @@ describe('StepEnterOpinion', () => {
       await act(() => i18n.changeLanguage('cs'));
 
       expect(screen.queryAllByRole('alert')).toEqual([]);
-      expect(screen.getByRole('textbox', { name: /^Dolní/ })).toHaveAttribute('aria-invalid', 'false');
+      expect(screen.getByRole('textbox', { name: /^Nejnižší/ })).toHaveAttribute('aria-invalid', 'false');
     });
   });
 });

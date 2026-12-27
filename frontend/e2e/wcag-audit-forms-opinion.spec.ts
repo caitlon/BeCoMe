@@ -37,7 +37,7 @@ for (const theme of ['light', 'dark'] as const) {
     await page.emulateMedia({ forcedColors: 'active', colorScheme: theme, reducedMotion: 'reduce' });
     await openWithErrors(page, theme);
     // The first field has the focus and its ring, so a number field shows the border alone.
-    const field = estimate(page, 'Upper');
+    const field = estimate(page, 'Highest');
     const icon = field.locator('+ span svg');
     await field.scrollIntoViewIfNeeded();
     await settled(icon);

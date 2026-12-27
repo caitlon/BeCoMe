@@ -50,6 +50,7 @@ const buildOpinionSchema = (
         // Without the peak's number: a text that changes with it would be read out at every digit.
         abovePeak: t("detail.lowerAbovePeak"),
         belowPeak: t("detail.upperBelowPeak"),
+        belowLower: t("detail.upperBelowLower"),
         offScale: t("toast.scaleRange", { min: scaleMin, max: scaleMax }),
       };
       const faults = judgeEstimate(numbers, scaleMin, scaleMax);

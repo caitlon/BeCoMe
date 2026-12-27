@@ -41,10 +41,10 @@ describe('FuzzyTriangleSVG', () => {
   it('renders axis labels', () => {
     render(<FuzzyTriangleSVG />);
 
-    // Use exact text from i18n (en: Lower, Peak, Upper)
-    expect(screen.getByText('Lower')).toBeInTheDocument();
-    expect(screen.getByText('Peak')).toBeInTheDocument();
-    expect(screen.getByText('Upper')).toBeInTheDocument();
+    // Use exact text from i18n (en: Lowest, Best guess, Highest)
+    expect(screen.getByText('Lowest')).toBeInTheDocument();
+    expect(screen.getByText('Best guess')).toBeInTheDocument();
+    expect(screen.getByText('Highest')).toBeInTheDocument();
   });
 
   it('renders three dashed triangle outlines', () => {

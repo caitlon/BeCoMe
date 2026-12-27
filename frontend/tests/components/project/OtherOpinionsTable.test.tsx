@@ -47,6 +47,21 @@ describe('OtherOpinionsTable - Sorting', () => {
   });
 });
 
+describe('OtherOpinionsTable - Column names', () => {
+  it.each([
+    ['en', ['Low', 'Guess', 'High'], ['Lowest', 'Best guess', 'Highest']],
+    ['cs', ['Nejn.', 'Odhad', 'Nejv.'], ['Nejnižší', 'Nejlepší odhad', 'Nejvyšší']],
+  ] as const)('heads the values of an estimate with short names and reads the full ones, in %s', async (language, short, full) => {
+    await setLanguage(language);
+
+    render(<OtherOpinionsTable opinions={[createOpinion({ user_id: 'u2' })]} members={[]} currentUserId="user-1" />);
+
+    const heads = screen.getAllByRole('columnheader').slice(1, 4);
+    expect(heads.map((head) => head.textContent)).toEqual(short);
+    expect(heads.map((head) => head.getAttribute('aria-label'))).toEqual(full);
+  });
+});
+
 describe('OtherOpinionsTable - Pending Members', () => {
   it.each([
     ['en', 'Anna Nova Awaiting response'],

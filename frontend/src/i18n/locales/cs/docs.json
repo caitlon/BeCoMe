@@ -26,20 +26,20 @@
     "intro": "Experti odpovídají na položenou otázku hodnocením kvantitativního parametru. Formulář má jeden vstupní formát, fuzzy trojúhelníkové číslo, a ten pokrývá tři druhy odpovědí:",
     "crisp": {
       "title": "Přesné číslo",
-      "description": "Jedna přesná hodnota, když je expert přesvědčen o svém odhadu. V rozhraní zadejte stejnou hodnotu do všech tří polí (Dolní = Vrchol = Horní).",
+      "description": "Jedna přesná hodnota, když je expert přesvědčen o svém odhadu. V rozhraní zadejte stejnou hodnotu do všech tří polí (Nejnižší = Nejlepší odhad = Nejvyšší).",
       "example": "Příklad: Pokud jste si jisti, že rozpočet by měl být přesně 50 miliard Kč, zadejte (50, 50, 50)."
     },
     "fuzzy": {
       "title": "Fuzzy trojúhelníkové číslo",
       "description": "Trojúhelníková funkce příslušnosti se třemi hodnotami představujícími nejistotu. Toto je obecný tvar odpovědi.",
-      "lowerLabel": "Dolní mez:",
-      "lower": "Dolní mez (pesimistický odhad) - minimální realistická hodnota",
-      "peakLabel": "Vrchol:",
-      "peak": "Vrchol (preferovaná hodnota) - hodnota, kterou považujete za nejvhodnější",
-      "upperLabel": "Horní mez:",
-      "upper": "Horní mez (optimistický odhad) - maximální realistická hodnota",
-      "example": "Příklad: Pokud si myslíte, že rozpočet by měl být kolem 60 miliard, ale realisticky může být mezi 40 a 80, zadejte (40, 60, 80).",
-      "rule": "Hodnoty musí splňovat: Dolní ≤ Vrchol ≤ Horní"
+      "lowerLabel": "Nejnižší:",
+      "lower": "nejnižší hodnota, kterou ještě považujete za rozumnou",
+      "peakLabel": "Nejlepší odhad:",
+      "peak": "hodnota, ve které má trojúhelník vrchol",
+      "upperLabel": "Nejvyšší:",
+      "upper": "nejvyšší hodnota, kterou ještě považujete za rozumnou",
+      "example": "Příklad: Pokud je váš nejlepší odhad rozpočtu 60 miliard, ale za rozumné ještě považujete cokoli mezi 40 a 80, zadejte 40 jako nejnižší hodnotu, 80 jako nejvyšší a 60 jako nejlepší odhad.",
+      "rule": "Hodnoty musí splňovat: Nejnižší ≤ Nejlepší odhad ≤ Nejvyšší"
     },
     "likert": {
       "title": "Likertova škála",
@@ -51,7 +51,7 @@
         "ratherAgree": "Spíše souhlasím = 75",
         "stronglyAgree": "Rozhodně souhlasím = 100"
       },
-      "example": "Příklad: Pokud \"Spíše souhlasíte\", můžete zadat (60, 75, 90) pro vyjádření své pozice s určitou nejistotou.",
+      "example": "Příklad: Pokud \"Spíše souhlasíte\", můžete zadat 60 jako nejnižší hodnotu, 90 jako nejvyšší a 75 jako nejlepší odhad a vyjádřit tak svou pozici s určitou nejistotou.",
       "verdict": "Výsledek projektu se škálou 0 až 100 bez jednotky se čte takto: obrazovka s výsledky ukáže pozici souhlasu slovy a doporučení."
     }
   },
@@ -86,7 +86,7 @@
       "opinions": "Tenké šedé trojúhelníky: jednotlivé expertní názory",
       "mean": "Čárkovaná čára: aritmetický průměr",
       "median": "Tečkovaná čára: medián",
-      "best": "Silná plná čára: nejlepší kompromis"
+      "best": "Silná plná čára: nejlepší kompromis (BeCoMe)"
     },
     "tip": "Přepněte \"Zobrazit jednotlivé názory\" pro zobrazení, jak se názor každého experta srovnává s agregovaným výsledkem."
   },

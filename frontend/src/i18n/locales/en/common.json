@@ -64,21 +64,24 @@
     "description": "The requested page could not be found.",
     "backHome": "Back to Home"
   },
+  "estimate": {
+    "lower": "Lowest",
+    "peak": "Best guess",
+    "upper": "Highest",
+    "lowerAbbr": "Low",
+    "peakAbbr": "Guess",
+    "upperAbbr": "High",
+    "question": "Enter the lowest and the highest value that you still find plausible, and your best guess."
+  },
   "fuzzy": {
     "lower": "Lower",
     "peak": "Peak",
     "upper": "Upper",
-    "lowerAbbr": "L",
-    "peakAbbr": "P",
-    "upperAbbr": "U",
     "centroid": "Centroid",
-    "lowerDesc": "Lower (pessimistic)",
-    "peakDesc": "Peak (most preferred)",
-    "upperDesc": "Upper (optimistic)",
     "membershipFunction": "μ(x)",
     "mean": "Mean",
     "median": "Median",
-    "best": "Best",
+    "best": "BeCoMe",
     "triangleVisualization": "Fuzzy triangular number visualization"
   },
   "a11y": {

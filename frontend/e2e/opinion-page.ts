@@ -70,6 +70,6 @@ export async function openProject(page: Page, { scale = [100, 1000], unit = 'm',
 }
 
 export const position = (page: Page) => page.getByRole('textbox', { name: 'Position' });
-export const estimate = (page: Page, name: 'Lower' | 'Peak' | 'Upper') =>
+export const estimate = (page: Page, name: 'Lowest' | 'Best guess' | 'Highest') =>
   page.getByRole('textbox', { name: new RegExp(name) });
 export const save = (page: Page) => page.getByRole('button', { name: 'Save Opinion' });

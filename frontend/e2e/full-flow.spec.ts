@@ -80,9 +80,9 @@ test.describe.serial('Full Application Flow', () => {
 
     // Fill opinion form using accessible label selectors
     await page.getByLabel('Position').first().fill('Test Expert');
-    await page.getByLabel('Lower (pessimistic)').first().fill('30');
-    await page.getByLabel('Peak (most preferred)').first().fill('50');
-    await page.getByLabel('Upper (optimistic)').first().fill('70');
+    await page.getByRole('textbox', { name: 'Lowest' }).first().fill('30');
+    await page.getByRole('textbox', { name: 'Best guess' }).first().fill('50');
+    await page.getByRole('textbox', { name: 'Highest' }).first().fill('70');
 
     await page.getByRole('button', { name: 'Save Opinion' }).click();
 

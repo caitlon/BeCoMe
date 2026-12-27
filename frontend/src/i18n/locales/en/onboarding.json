@@ -59,16 +59,8 @@
     "enterOpinion": {
       "title": "Enter Your Opinion",
       "description": "Express your estimate using three values that form a fuzzy triangular number.",
-      "fields": {
-        "lower": "Lower Bound",
-        "lowerHint": "Pessimistic estimate",
-        "peak": "Peak",
-        "peakHint": "Most preferred value",
-        "upper": "Upper Bound",
-        "upperHint": "Optimistic estimate"
-      },
       "tryIt": "Try it yourself:",
-      "rule": "Values must satisfy: 0 ≤ Lower ≤ Peak ≤ Upper ≤ 100",
+      "rule": "Values must satisfy: 0 ≤ Lowest ≤ Best guess ≤ Highest ≤ 100",
       "preview": "Your triangle will appear here",
       "previewTitle": "Triangle preview",
       "yAxisLabel": "membership",

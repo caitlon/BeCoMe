@@ -64,21 +64,24 @@
     "description": "Požadovaná stránka nebyla nalezena.",
     "backHome": "Zpět na úvodní stránku"
   },
+  "estimate": {
+    "lower": "Nejnižší",
+    "peak": "Nejlepší odhad",
+    "upper": "Nejvyšší",
+    "lowerAbbr": "Nejn.",
+    "peakAbbr": "Odhad",
+    "upperAbbr": "Nejv.",
+    "question": "Zadejte nejnižší a nejvyšší hodnotu, kterou ještě považujete za rozumnou, a svůj nejlepší odhad."
+  },
   "fuzzy": {
     "lower": "Dolní",
     "peak": "Vrchol",
     "upper": "Horní",
-    "lowerAbbr": "D",
-    "peakAbbr": "V",
-    "upperAbbr": "H",
     "centroid": "Centroid",
-    "lowerDesc": "Dolní (pesimistický)",
-    "peakDesc": "Vrchol (nejvhodnější)",
-    "upperDesc": "Horní (optimistický)",
     "membershipFunction": "μ(x)",
     "mean": "Průměr",
     "median": "Medián",
-    "best": "Nejlepší",
+    "best": "BeCoMe",
     "triangleVisualization": "Vizualizace fuzzy trojúhelníkového čísla"
   },
   "a11y": {
