@@ -33,13 +33,13 @@ class FuzzyTriangleNumber:
 
     A fuzzy triangular number is defined by:
     - lower_bound (A): the minimum possible value
-    - peak (C): the most likely value
+    - peak (C): the value at the peak of the triangle
     - upper_bound (B): the maximum possible value
 
     Constraint: lower_bound <= peak <= upper_bound
 
     :ivar lower_bound: Minimum value of the fuzzy number
-    :ivar peak: Most likely value of the fuzzy number
+    :ivar peak: Peak value of the fuzzy number
     :ivar upper_bound: Maximum value of the fuzzy number
     :ivar centroid: Center of gravity of the fuzzy number (computed property)
     :raises ValueError: If the constraint lower_bound <= peak <= upper_bound is violated
