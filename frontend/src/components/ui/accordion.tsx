@@ -5,7 +5,8 @@ import { ChevronDown } from "lucide-react";
 
 import { cn } from "@/lib/utils";
 
-const OpenItemContext = React.createContext<[string, (value: string) => void]>(["", () => {}]);
+/** The open item: "" when all are closed, null before a person or the browser has opened one. */
+const OpenItemContext = React.createContext<[string | null, (value: string) => void]>([null, () => {}]);
 const ItemValueContext = React.createContext("");
 
 type AccordionProps = Omit<
@@ -14,7 +15,7 @@ type AccordionProps = Omit<
 >;
 
 function Accordion(props: AccordionProps) {
-  const openItem = React.useState("");
+  const openItem = React.useState<string | null>(null);
 
   return (
     <OpenItemContext.Provider value={openItem}>
@@ -22,7 +23,7 @@ function Accordion(props: AccordionProps) {
         data-accordion=""
         type="single"
         collapsible
-        value={openItem[0]}
+        value={openItem[0] ?? ""}
         onValueChange={openItem[1]}
         {...props}
       />
@@ -41,9 +42,13 @@ function AccordionItem({ className, value, ...props }: React.ComponentProps<type
 function AccordionTrigger({ className, children, ...props }: React.ComponentProps<typeof AccordionPrimitive.Trigger>) {
   return (
     <AccordionPrimitive.Header className="flex">
+      {/*
+        Not transition-all: Firefox looks for a linked text while the page is still taking its styles,
+        and questions that change size after that leave the found answer outside the window.
+      */}
       <AccordionPrimitive.Trigger
         className={cn(
-          "flex flex-1 items-center justify-between py-4 font-medium transition-all hover:underline [&[data-state=open]>svg]:rotate-180",
+          "flex flex-1 items-center justify-between py-4 font-medium transition-colors hover:underline [&[data-state=open]>svg]:rotate-180",
           className,
         )}
         {...props}
@@ -65,14 +70,21 @@ function AccordionContent({ className, children, ...props }: React.ComponentProp
   const open = openValue === value;
   const box = React.useRef<HTMLDivElement>(null);
 
-  // React writes any true `hidden` as hidden="", which keeps the text from find in page.
+  // React writes any true `hidden` as hidden="", which keeps the text from find in page. So the
+  // attribute is set here, and scripts/prerender.mjs writes it into the HTML in place of the marker.
   React.useLayoutEffect(() => {
-    if (open) box.current?.removeAttribute("hidden");
-    else box.current?.setAttribute("hidden", "until-found");
-  }, [open]);
+    const node = box.current;
+    if (!node) return;
+    if (open) node.removeAttribute("hidden");
+    // Only a box of the prerendered HTML has neither: the browser opened it before the app was there.
+    else if (openValue === null && !node.hasAttribute("hidden") && !node.hasAttribute("data-until-found")) {
+      setOpenValue(value);
+    } else node.setAttribute("hidden", "until-found");
+  }, [open, openValue, value, setOpenValue]);
 
-  // React has no onBeforeMatch.
-  React.useEffect(() => {
+  // React has no onBeforeMatch. A layout effect, so that no search can come between the check above
+  // and the listener.
+  React.useLayoutEffect(() => {
     const node = box.current;
     // The browser scrolls to the match as soon as the event returns: by then this answer has to be
     // there and the one that closes has to be gone.
@@ -94,18 +106,19 @@ function AccordionContent({ className, children, ...props }: React.ComponentProp
       <div
         className={cn(
           "grid text-sm transition-[grid-template-rows] duration-200 ease-[ease-out] noscript:grid-rows-[1fr]",
-          open ? "grid-rows-[1fr]" : "grid-rows-[0fr]",
+          // The row of a box that the browser has opened by itself takes its height without the app.
+          open ? "grid-rows-[1fr]" : "grid-rows-[0fr] has-[>:not([hidden])]:grid-rows-[1fr]",
         )}
       >
-        {/*
-          Before the app is there, visibility alone hides a closed answer. Chromium 161 never searches
-          hidden="until-found" content that CSS content-visibility already skipped when the attribute came.
-        */}
         <div
           ref={box}
+          data-until-found=""
           className={cn(
-            "overflow-hidden transition-[content-visibility] transition-discrete duration-200",
-            !open && "not-[[hidden]]:invisible noscript:not-[[hidden]]:visible",
+            // Without JavaScript the answer shows, also where the browser knows no "until-found".
+            "overflow-hidden noscript:block noscript:[content-visibility:visible]",
+            // Only once something was opened: from the start it would hold the text of a box that the app
+            // draws in the accessibility tree while its first `hidden` arrives.
+            openValue !== null && "transition-[content-visibility] transition-discrete duration-200",
           )}
         >
           <div className={cn("pb-4 pt-0", className)}>{children}</div>

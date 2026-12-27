@@ -4,13 +4,15 @@ import { test, expect, type Page } from '@playwright/test';
 import faqCs from '../src/i18n/locales/cs/faq.json' with { type: 'json' };
 import faqEn from '../src/i18n/locales/en/faq.json' with { type: 'json' };
 import { startBuiltApp, type BuiltApp } from './built-app';
-import { fadedIn, hydrated, lookOn, openPage as openWatched, standsStill } from './heading-watch';
+import { fadedIn, hydrated, isHydrated, lookOn, openPage as openWatched, standsStill } from './heading-watch';
 import { tabKey } from './tab-key';
 
 declare global {
   interface Window {
     /** The heights of the answers' rows, one entry per change from the first styled frame on. */
     rowHeights: string[];
+    /** The most answers a screen reader could read in one of these frames. */
+    answersRead: number;
   }
 }
 
@@ -44,6 +46,9 @@ const ENTRIES = faqEntries(faqEn);
 const answerOf = (page: Page, { answer }: { answer: string }) => page.getByText(answer, { exact: true });
 const questionOf = (page: Page, { question }: { question: string }) =>
   page.getByRole('button', { name: question, exact: true });
+
+/** Words of the last answer and of no other text of the page. */
+const PHRASE = 'recalculated right away';
 
 /** A part of an answer that the accessibility snapshot writes as it stands, without quotes or escapes. */
 const inSnapshot = ({ answer }: { answer: string }) => answer.split(/['":]/)[0].slice(0, 40);
@@ -94,6 +99,7 @@ test('The answers of the FAQ are closed before the app is there', async ({ page 
   await page.route(/\/assets\/index-[^/]+\.js$/, () => new Promise(() => {}));
   await openPage(page, '/faq');
   await standsStill(page, 'Frequently Asked Questions');
+  expect(await isHydrated(page)).toBe(false);
 
   for (const entry of ENTRIES) {
     await expect(answerOf(page, entry)).toBeAttached();
@@ -101,6 +107,97 @@ test('The answers of the FAQ are closed before the app is there', async ({ page 
   }
   const closed = await page.locator('main').ariaSnapshot();
   for (const entry of ENTRIES) expect(closed).not.toContain(inSnapshot(entry));
+});
+
+// A link as search engines write it: the browser looks for its text while the page loads, app or no app.
+// Chromium and WebKit look once the entry script has run, which the chunk of the page can come long after.
+for (const { when, late, visitedBefore } of [
+  { when: 'with the app on time', late: null, visitedBefore: false },
+  { when: 'with its files already there', late: null, visitedBefore: true },
+  { when: 'with a late entry script', late: /\/assets\/index-[^/]+\.js$/, visitedBefore: false },
+  { when: 'with a late chunk of the page', late: /\/assets\/FAQ-[^/]+\.js$/, visitedBefore: false },
+]) {
+  test(`A link to a text in a closed answer opens it on a first load, ${when}`, async ({ page, context }) => {
+    const entry = ENTRIES[ENTRIES.length - 1];
+    if (visitedBefore) {
+      // Another tab, so that the browser has the files and reads the page as fast as it can.
+      const earlier = await context.newPage();
+      await openPage(earlier, '/faq');
+      await hydrated(earlier);
+      await earlier.close();
+    }
+    const errors: string[] = [];
+    page.on('console', (message) => {
+      if (message.type() === 'error' && !message.text().includes('401')) errors.push(message.text());
+    });
+    page.on('pageerror', (error) => errors.push(error.message));
+    let arrive = () => {};
+    if (late) {
+      const held = new Promise<void>((resolve) => {
+        arrive = resolve;
+      });
+      await page.route(late, async (route) => {
+        await held;
+        await route.continue();
+      });
+    }
+
+    await openPage(page, `/faq#:~:text=${encodeURIComponent(PHRASE)}`);
+    if (late) {
+      await standsStill(page, 'Frequently Asked Questions');
+      // With only the page's chunk missing, every browser has found the text by now.
+      if (late.source.includes('FAQ')) await expect(answerOf(page, entry)).toBeInViewport({ ratio: 1 });
+      expect(await isHydrated(page)).toBe(false);
+      arrive();
+    }
+    await hydrated(page);
+    await lookOn(page);
+
+    await expect(questionOf(page, entry)).toHaveAttribute('aria-expanded', 'true');
+    await expect(answerOf(page, entry)).toBeInViewport({ ratio: 1 });
+    await questionOf(page, entry).click();
+    await expect(questionOf(page, entry)).toHaveAttribute('aria-expanded', 'false');
+    await expect(answerOf(page, entry).locator('..')).toHaveAttribute('hidden', 'until-found');
+    await expect(answerOf(page, entry)).toBeHidden();
+    expect(errors).toEqual([]);
+  });
+}
+
+/** Records, frame by frame, how high the answers' rows are and how many answers can be read. */
+const watchAnswers = (page: Page) =>
+  page.addInitScript(() => {
+    window.rowHeights = [];
+    window.answersRead = 0;
+    const look = () => {
+      const rows = [...document.querySelectorAll('#root main h3 + div')];
+      // As in heading-watch.ts: a frame without the stylesheet has the browser's margin on the body.
+      if (rows.length > 0 && getComputedStyle(document.body).marginTop === '0px') {
+        const now = rows.map((row) => row.getBoundingClientRect().height).join();
+        if (window.rowHeights[window.rowHeights.length - 1] !== now) window.rowHeights.push(now);
+        const texts = rows.map((row) => [...row.querySelectorAll('div')].pop()!);
+        const read = texts.filter((text) => text.checkVisibility({ visibilityProperty: true }));
+        window.answersRead = Math.max(window.answersRead, read.length);
+      }
+      requestAnimationFrame(look);
+    };
+    requestAnimationFrame(look);
+  });
+
+test('The answers of the FAQ are closed on a page reached inside the site, and searched there too', async ({ page }) => {
+  await watchAnswers(page);
+  await openPage(page, '/about');
+  await hydrated(page);
+  await page.getByRole('navigation', NAV).getByRole('link', { name: 'FAQ' }).click();
+  await standsStill(page, 'Frequently Asked Questions');
+  await lookOn(page);
+
+  expect(await page.evaluate(() => window.rowHeights)).toEqual([ENTRIES.map(() => 0).join()]);
+  expect(await page.evaluate(() => window.answersRead)).toBe(0);
+
+  const entry = ENTRIES[ENTRIES.length - 1];
+  await page.goto(`${app.origin}/faq#:~:text=${encodeURIComponent(PHRASE)}`);
+  await expect(questionOf(page, entry)).toHaveAttribute('aria-expanded', 'true');
+  await expect(answerOf(page, entry)).toBeInViewport({ ratio: 1 });
 });
 
 test.describe('The answers of the FAQ', () => {
@@ -112,19 +209,7 @@ test.describe('The answers of the FAQ', () => {
       if (message.type() === 'error' && !message.text().includes('401')) errors.push(message.text());
     });
     page.on('pageerror', (error) => errors.push(error.message));
-    await page.addInitScript(() => {
-      window.rowHeights = [];
-      const look = () => {
-        const rows = [...document.querySelectorAll('#root main h3 + div')];
-        // As in heading-watch.ts: a frame without the stylesheet has the browser's margin on the body.
-        if (rows.length > 0 && getComputedStyle(document.body).marginTop === '0px') {
-          const now = rows.map((row) => row.getBoundingClientRect().height).join();
-          if (window.rowHeights[window.rowHeights.length - 1] !== now) window.rowHeights.push(now);
-        }
-        requestAnimationFrame(look);
-      };
-      requestAnimationFrame(look);
-    });
+    await watchAnswers(page);
     await openPage(page, '/faq');
     await hydrated(page);
     await lookOn(page);
@@ -144,6 +229,7 @@ test.describe('The answers of the FAQ', () => {
     expect(closed).not.toContain('- region');
     // Nothing has moved since the page appeared.
     expect(await page.evaluate(() => window.rowHeights)).toEqual([ENTRIES.map(() => 0).join()]);
+    expect(await page.evaluate(() => window.answersRead)).toBe(0);
 
     // The same look finds an answer once it is open, and the region that names it.
     const [first] = ENTRIES;
@@ -197,8 +283,7 @@ test.describe('The answers of the FAQ', () => {
   for (const openedBefore of [false, true]) {
     test(`open when the browser searches for a text in a closed one (opened before: ${openedBefore})`, async ({ page }) => {
       const entry = ENTRIES[ENTRIES.length - 1];
-      const phrase = 'recalculated right away';
-      expect(entry.answer).toContain(phrase);
+      expect(entry.answer).toContain(PHRASE);
       if (openedBefore) {
         await questionOf(page, entry).click();
         await questionOf(page, entry).click();
@@ -206,7 +291,7 @@ test.describe('The answers of the FAQ', () => {
         await page.evaluate(() => window.scrollTo(0, 0));
       }
 
-      await page.goto(`${app.origin}/faq#:~:text=${encodeURIComponent(phrase)}`);
+      await page.goto(`${app.origin}/faq#:~:text=${encodeURIComponent(PHRASE)}`);
 
       await expect(questionOf(page, entry)).toHaveAttribute('aria-expanded', 'true');
       await expect(answerOf(page, entry)).toBeInViewport({ ratio: 1 });
@@ -228,7 +313,7 @@ test.describe('The answers of the FAQ', () => {
           animation.currentTime = 100;
         }
         const text = [...item.querySelectorAll('div')].find((div) => div.textContent === answer && !div.children.length)!;
-        const seen = { height: item.getBoundingClientRect().height, text: text.checkVisibility() };
+        const seen = { height: item.getBoundingClientRect().height, text: text.checkVisibility({ visibilityProperty: true }) };
         for (const animation of moving) animation.play();
         return seen;
       }, first.answer);

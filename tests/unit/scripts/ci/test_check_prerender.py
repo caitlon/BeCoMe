@@ -119,9 +119,12 @@ def _faq(answers: list[str]) -> str:
     return json.dumps({"title": "FAQ", "results": {"intro": "About", **entries}})
 
 
-def _faq_page(answers: list[str], head: str = "") -> str:
+def _faq_page(answers: list[str], head: str = "", box: str = 'hidden="until-found"') -> str:
     """Return a built FAQ page as React writes it, with `answers` inside the root."""
-    divs = "".join(f"<div>{html.escape(answer)}</div>" for answer in answers)
+    divs = "".join(
+        f'<div class="a" {box}><div class="b">{html.escape(answer)}</div></div>'
+        for answer in answers
+    )
     return f'<head>{head}</head><body><div id="root" data-route="/faq">{divs}</div></body>\n'
 
 
@@ -278,6 +281,20 @@ def test_answer_missing_from_the_root_fails_with_its_key(tmp_path: Path) -> None
     failed = [line for line in result.process.stderr.splitlines() if "/faq" in line]
     assert failed == ["  FAIL  /faq (cs): the answer of results.q1 is not in the page"]
     assert result.process.returncode == 1
+
+
+@pytest.mark.parametrize("box", ["", 'hidden=""', 'data-until-found=""'])
+def test_answer_outside_a_searchable_box_fails_with_its_key(tmp_path: Path, box: str) -> None:
+    """GIVEN English answers whose boxes lack the attribute, WHEN checking, THEN each key fails."""
+    page = _faq_page(ANSWERS["en"], box=box)
+
+    result = _check(tmp_path, NGINX_CONF, faq_files={"dist/faq/index.html": page})
+
+    failed = [line for line in result.process.stderr.splitlines() if "/faq" in line]
+    assert failed == [
+        f'  FAIL  /faq (en): the answer of results.q{number} is not in a box with hidden="until-found"'
+        for number in (0, 1)
+    ]
 
 
 def test_locale_file_without_answers_stops_the_run(tmp_path: Path) -> None:

@@ -19,8 +19,9 @@ set -euo pipefail
 #   - 404.html has a non-empty root with no data-route, the not-found title, the noindex tag
 #     and no canonical link;
 #   - every answer of the FAQ's locale file is in the text of /faq's root, in both languages,
-#     because a closed answer has to be there for search engines and a reader without JavaScript.
-#     The script stops when a locale file holds no answer;
+#     because a closed answer has to be there for search engines and a reader without JavaScript,
+#     and in a box with hidden="until-found", because a link to its text has to open it before the
+#     app is there. The script stops when a locale file holds no answer;
 #   - every inline script in every built page has its sha256 in each Content-Security-Policy
 #     of frontend/nginx.conf, because a script the policy does not allow is blocked silently.
 #
@@ -219,7 +220,7 @@ for language in en cs; do
     fail "/faq ($language): $file does not exist"
     continue
   fi
-  # The keys of the answers that are not in the page, one "category.question" per line.
+  # What is wrong with each answer, one "category.question<TAB>reason" per line.
   node --input-type=module -e '
     const { readFileSync } = await import("node:fs");
     const [localeFile, pageFile] = process.argv.slice(1);
@@ -236,16 +237,22 @@ for language in en cs; do
     const entities = { amp: "&", lt: "<", gt: ">", quot: "\"", "#x27": "\u0027" };
     const page = readFileSync(pageFile, "utf8");
     const root = page.indexOf("<div id=\"root\"");
-    const text = (root < 0 ? "" : page.slice(root))
-      .replace(/<script[\s\S]*?<\/script>/g, "")
-      .replace(/<[^>]*>/g, "")
-      .replace(/&(amp|lt|gt|quot|#x27);/g, (_, name) => entities[name]);
-    for (const [key, answer] of answers) if (!text.includes(answer)) console.log(key);
-  ' "$FRONTEND/src/i18n/locales/$language/faq.json" "$file" > "$WORK/missing-answers.txt" || exit 2
-  while IFS= read -r key; do
-    fail "/faq ($language): the answer of $key is not in the page"
-  done < "$WORK/missing-answers.txt"
-  if [ ! -s "$WORK/missing-answers.txt" ]; then pass "/faq ($language): every answer is in the page"; fi
+    const app = (root < 0 ? "" : page.slice(root)).replace(/<script[\s\S]*?<\/script>/g, "");
+    const textOf = (html) =>
+      html.replace(/<[^>]*>/g, "").replace(/&(amp|lt|gt|quot|#x27);/g, (_, name) => entities[name]);
+    const text = textOf(app);
+    // The text of each box: the one element inside a tag with the attribute.
+    const boxed = [...app.matchAll(/<div\b[^>]*\shidden="until-found"[^>]*><div\b[^>]*>([^<]*)<\/div>/g)]
+      .map(([, inside]) => textOf(inside));
+    for (const [key, answer] of answers) {
+      if (!text.includes(answer)) console.log(`${key}\tis not in the page`);
+      else if (!boxed.includes(answer)) console.log(`${key}\tis not in a box with hidden="until-found"`);
+    }
+  ' "$FRONTEND/src/i18n/locales/$language/faq.json" "$file" > "$WORK/wrong-answers.txt" || exit 2
+  while IFS=$'\t' read -r key reason; do
+    fail "/faq ($language): the answer of $key $reason"
+  done < "$WORK/wrong-answers.txt"
+  if [ ! -s "$WORK/wrong-answers.txt" ]; then pass "/faq ($language): every answer is in the page"; fi
 done
 
 if [ "$DOCKER" = true ]; then
