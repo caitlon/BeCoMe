@@ -159,7 +159,7 @@ for (const theme of ['light', 'dark'] as const) {
       });
 
       test('an example project: its parts and its charts', async ({ page }) => {
-        await openProject(page, { is_example: true });
+        await openProject(page, { is_example: true }, { invitations: [] });
         await expect(page.locator('html')).toHaveClass(theme);
         await expectHeadings(page, 2, ['This is an example project', 'Your Opinion', 'Other Opinions']);
         await expect(page.getByRole('rowheader', { name: /Grace Expert/ }).first()).toBeVisible();
@@ -181,13 +181,18 @@ for (const theme of ['light', 'dark'] as const) {
 
         if (narrow) await openTab(page, 'Team');
         const team = page.getByRole('table', { name: 'Team members table' });
-        await expect(team.getByRole('rowheader', { name: 'Lucie Vesela' })).toBeVisible();
+        await expect(team.getByRole('rowheader', { name: 'Petr Novak' })).toBeVisible();
         if (narrow) await auditPage(page, 'the team');
       });
 
-      test('the dialogs of a project', async ({ page }) => {
+      test('a project of its admin, and its dialogs', async ({ page }) => {
         await openProject(page);
         await expect(page.locator('html')).toHaveClass(theme);
+        if (narrow) await openTab(page, 'Team');
+        await expect(page.getByRole('table', { name: 'Team members table' }).getByRole('rowheader', { name: 'Lucie Vesela' })).toBeVisible();
+        await auditPage(page, 'the team with an invitation');
+        if (narrow) await openTab(page, 'Opinions');
+
         await page.getByRole('button', { name: 'Invite Experts' }).click();
         await auditDialog(page, 'dialog', 'Invite Expert');
 
@@ -248,6 +253,7 @@ for (const theme of ['light', 'dark'] as const) {
         await expect(page.locator('html')).toHaveClass(theme);
         await expectHeadings(page, 1, [`${USER.first_name} ${USER.last_name}`]);
         await expectHeadings(page, 2, ['Edit Profile', 'Change Password', 'Download Your Data', 'Danger Zone']);
+        await expect(page.getByRole('main').getByRole('img', { name: USER.first_name })).toBeVisible();
         await auditPage(page, 'the profile');
 
         await page.getByRole('button', { name: 'Delete photo' }).click();
