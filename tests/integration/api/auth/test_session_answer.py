@@ -11,6 +11,7 @@ from fastapi.testclient import TestClient
 from httpx import Response
 
 from api.auth.cookies import ACCESS_COOKIE, CSRF_COOKIE, CSRF_HEADER, REFRESH_COOKIE
+from api.auth.jwt import session_id_from_access_token
 from api.routes import auth as auth_routes
 from tests.integration.api.conftest import register_verified
 from tests.shared.helpers import DEFAULT_TEST_PASSWORD, auth_header
@@ -45,7 +46,7 @@ def _renew(client: TestClient, headers: dict[str, str], token: str | None = None
     response = client.post(
         "/api/v1/auth/refresh",
         json=None if token is None else {"refresh_token": token},
-        headers={CSRF_HEADER: client.cookies.get(CSRF_COOKIE, ""), **headers},
+        headers=headers,
     )
     assert response.status_code == 200
     return response
@@ -140,7 +141,8 @@ class TestRenewal:
     @pytest.mark.parametrize("by_cookie", [True, False], ids=["cookie", "body"])
     def test_a_token_from_before_sessions_follows_the_same_rule(self, jar, monkeypatch, by_cookie):
         """The branch that moves an old token to a session answers like the other one."""
-        token = _sign_in(jar, {}).json()["refresh_token"]
+        signed_in = _sign_in(jar, {}).json()
+        session = session_id_from_access_token(signed_in["access_token"])
         decode = auth_routes.decode_refresh_token
         monkeypatch.setattr(
             auth_routes,
@@ -148,9 +150,10 @@ class TestRenewal:
             lambda presented, store: replace(decode(presented, store), sid=""),
         )
 
-        response = _renew(jar, {}, None if by_cookie else token)
+        response = _renew(jar, {}, None if by_cookie else signed_in["refresh_token"])
 
         (_assert_in_cookies_alone if by_cookie else _assert_in_the_body_too)(response)
+        assert session_id_from_access_token(response.cookies[ACCESS_COOKIE]) != session
 
 
 def test_no_cache_keeps_an_answer_with_a_session(jar):

@@ -94,12 +94,7 @@ test('a page is given no token of its session to read', async ({ page }) => {
 
   // As a script of the page would do it.
   const renewed = await page.evaluate(async () => {
-    const csrf = /__Host-csrf_token=([^;]+)/.exec(document.cookie)?.[1] ?? '';
-    const answer = await fetch('/api/v1/auth/refresh', {
-      method: 'POST',
-      credentials: 'include',
-      headers: { 'X-CSRF-Token': csrf },
-    });
+    const answer = await fetch('/api/v1/auth/refresh', { method: 'POST', credentials: 'include' });
     return { status: answer.status, body: await answer.json() };
   });
 

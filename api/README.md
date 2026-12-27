@@ -205,13 +205,12 @@ for why each branch behaves as it does.
 cookies alone: `access_token` and `refresh_token` in the response body are `null`. The API tells a
 browser by the `Sec-Fetch-Site` or `Origin` header, which a page script can neither set nor remove.
 A client without a browser gets both tokens in the body and uses the `Authorization: Bearer` header.
-To renew, it sends its refresh token in the body. A renewal by the cookie alone returns the new
-pair in the cookies and `null` in the body, whoever asks.
+To renew, it sends its refresh token in the body. When the body does not hold the token in use, the
+new pair comes in the cookies and the body says `null`, whoever asks.
 A cookie-authenticated mutating request (POST/PUT/PATCH/DELETE) must send the value of
-`csrf_token` back in an `X-CSRF-Token` header; a missing or wrong value is a 403 with code `csrf_invalid`.
-Bearer-header requests are exempt. `/auth/refresh` reads the
-refresh token from the cookie or the body, and logout revokes the session and clears the
-cookies.
+`csrf_token` back in an `X-CSRF-Token` header; a missing or wrong value is a 403 with code
+`csrf_invalid`. Bearer-header requests are exempt. `/auth/refresh` reads the refresh token from the
+cookie or the body, and logout revokes the session and clears the cookies.
 
 To try the API by hand on a local run:
 
