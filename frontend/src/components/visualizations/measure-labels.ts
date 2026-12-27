@@ -5,8 +5,9 @@
  * It has the top row to itself. Of the mean and the median, the smaller one is named on the left of its line
  * and the larger one on the right, so the two names cannot meet however close the lines are. When a name that an
  * edge sent to the other side would cover the line of the best compromise, the three stand as stairs on that
- * side, the compromise in the middle row. A lower step takes the other side of its line, or moves back into the
- * drawing, when its own side will not hold it, and a name centred over its line has the line begin under it.
+ * side if the drawing has room, the compromise in the middle row. A lower step takes the other side of its line,
+ * or moves back into the drawing, when its own side will not hold it, and a name centred over its line has the
+ * line begin under it.
  * `api/services/export/measure_labels.py` holds the same rule for the exported report.
  */
 

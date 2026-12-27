@@ -5,9 +5,9 @@ close the lines are. The best compromise takes the top row, centred on its line.
 and the median share the row below, each on its own side of the pair, and take separate
 rows only when an edge of the canvas pushes them into each other. When a name that an edge sent
 to the other side would cover the line of the best compromise, the three stand as stairs on that
-side, the compromise in the middle row. A lower step takes the other side of its line, or moves
-back into the canvas, when its own side will not hold it, and a label centred over its line has
-the line begin under it.
+side if there is room, the compromise in the middle row. A lower step takes the other side of
+its line, or moves back into the canvas, when its own side will not hold it, and a label centred
+over its line has the line begin under it.
 
 ``frontend/src/components/visualizations/measure-labels.ts`` holds the same rule for the page.
 """

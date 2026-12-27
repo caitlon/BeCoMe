@@ -193,6 +193,19 @@ class TestPlaceLabels:
         assert (layout.mean.anchor, layout.mean.x, layout.mean.row) == ("middle", 45, 2)
         assert _faults({"mean": mean, "median": median, "best": best}, 222.0) == []
 
+    def test_a_lower_label_takes_the_other_side_of_its_line(self):
+        """A step with no room on the side of the stairs stands beside its line on the other."""
+        # GIVEN stairs to the left whose lowest line is too near the left edge for its label
+        mean, median, best = Measure(20, 65), Measure(164, 80), Measure(92, 115)
+
+        # WHEN they are placed
+        layout = place_labels(mean, median, best, 200.0)
+
+        # THEN its label stands on the right of the line
+        assert (layout.median.anchor, layout.median.row) == ("end", 0)
+        assert (layout.mean.anchor, layout.mean.row) == ("start", 2)
+        assert layout.mean.x == pytest.approx(mean.x + LABEL_GAP)
+
     @pytest.mark.parametrize(
         ("x", "anchor", "at"), [(220, "middle", 220), (10, "start", 0), (430, "end", _WIDTH)]
     )

@@ -91,6 +91,7 @@ describe('placeMeasureLabels', () => {
     { name: 'long numbers', at: [150, 200], width: 300, texts: LONG, mean: ['end', 2], median: ['end', 0], best: ['end', 1] },
     { name: 'near the start', at: [82.2, 56.4], width: 294, texts: NEAR_START, mean: ['start', 2], median: ['start', 0], best: ['start', 1] },
     { name: 'near the end', at: [237.6, 211.8], width: 294, texts: NEAR_END, mean: ['end', 0], median: ['end', 2], best: ['end', 1] },
+    { name: 'a lower name on the other side of its line', at: [20, 164], width: 200, texts: ['Mean 0.00', 'Median 9.00', 'Best 4.50 ± 4.50'], mean: ['start', 2], median: ['end', 0], best: ['middle', 1] },
     { name: 'no room for a name on either side', at: [70, 70], width: 140, texts: LONG, mean: ['start', 1], median: ['start', 2] },
   ])('keeps the names inside the drawing and apart: $name', ({ at, width, texts, mean, median, best = ['middle', 0] }) => {
     const [meanText, medianText, bestText] = texts;
