@@ -120,27 +120,27 @@ def _stairs(lines: Sequence[Measure], on_left: bool, width: float) -> list[Label
     for row, line in enumerate(lines):
         left, right = line.x - LABEL_GAP - line.width, line.x + LABEL_GAP
         near, far = (left, right) if on_left else (right, left)
-        moved_back = max(0.0, min(near, width - line.width))
         # The top label stands on the side of the stairs or nowhere
-        tried = (near, far, moved_back) if row else (near,)
-        free = [start for start in tried if _is_free(start, line.width, lines[:row], width)]
+        sides = (near, far) if row else (near,)
+        tried = [start for start in sides if start >= 0 and start + line.width <= width]
+        if row and line.width <= width:
+            tried.append(max(0.0, min(near, width - line.width)))
+        free = [start for start in tried if _is_clear(start, line.width, lines[:row])]
         if not free:
             return None
         places.append(_anchored(line, free[0], row))
     return places
 
 
-def _is_free(start: float, label: float, higher: Sequence[Measure], width: float) -> bool:
-    """Tell whether a label may begin here.
+def _is_clear(start: float, label: float, higher: Sequence[Measure]) -> bool:
+    """Tell whether a label that begins here lies over none of the higher lines.
 
-    :param start: Where the label would begin.
+    :param start: Where the label begins.
     :param label: Printed width of the label.
     :param higher: The measures whose lines go higher than this label.
-    :param width: Width of the canvas.
-    :return: Whether it is inside the canvas and over none of those lines.
+    :return: Whether every one of those lines passes beside it.
     """
-    end = start + label
-    return start >= 0 and end <= width and not any(start <= line.x <= end for line in higher)
+    return not any(start <= line.x <= start + label for line in higher)
 
 
 def _anchored(line: Measure, start: float, row: int) -> LabelPlacement:
