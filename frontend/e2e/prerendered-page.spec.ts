@@ -163,6 +163,33 @@ for (const { when, late, visitedBefore } of [
   });
 }
 
+for (const { what, link, click } of [
+  { what: 'the first of two found answers of a category stays open', link: ["Make sure you're signed", PHRASE], click: false },
+  { what: 'a click that closes the found answer counts', link: [PHRASE], click: true },
+]) {
+  test(`On a page that waits for its code ${what}`, async ({ page }) => {
+    let arrive = () => {};
+    const held = new Promise<void>((resolve) => {
+      arrive = resolve;
+    });
+    await page.route(/\/assets\/FAQ-[^/]+\.js$/, async (route) => {
+      await held;
+      await route.continue();
+    });
+    const entry = ENTRIES.find(({ answer }) => answer.includes(link[0]))!;
+    await openPage(page, `/faq#:~:${link.map((text) => `text=${encodeURIComponent(text)}`).join('&')}`);
+    await expect(answerOf(page, entry)).toBeInViewport({ ratio: 1 });
+    if (click) await questionOf(page, entry).click();
+    expect(await isHydrated(page)).toBe(false);
+    arrive();
+    await hydrated(page);
+    await lookOn(page);
+
+    await expect(questionOf(page, entry)).toHaveAttribute('aria-expanded', String(!click));
+    await expect(page.locator('main [aria-expanded="true"]')).toHaveCount(click ? 0 : 1);
+  });
+}
+
 /** Records, frame by frame, how high the answers' rows are and how many answers can be read. */
 const watchAnswers = (page: Page) =>
   page.addInitScript(() => {

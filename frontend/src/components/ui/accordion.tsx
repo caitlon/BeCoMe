@@ -6,7 +6,10 @@ import { ChevronDown } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 /** The open item: "" when all are closed, null before a person or the browser has opened one. */
-const OpenItemContext = React.createContext<[string | null, (value: string) => void]>([null, () => {}]);
+const OpenItemContext = React.createContext<[string | null, React.Dispatch<React.SetStateAction<string | null>>]>([
+  null,
+  () => {},
+]);
 const ItemValueContext = React.createContext("");
 
 type AccordionProps = Omit<
@@ -78,7 +81,8 @@ function AccordionContent({ className, children, ...props }: React.ComponentProp
     if (open) node.removeAttribute("hidden");
     // Only a box of the prerendered HTML has neither: the browser opened it before the app was there.
     else if (openValue === null && !node.hasAttribute("hidden") && !node.hasAttribute("data-until-found")) {
-      setOpenValue(value);
+      // The browser can have opened two of them, and it goes to the first.
+      setOpenValue((current) => current ?? value);
     } else node.setAttribute("hidden", "until-found");
   }, [open, openValue, value, setOpenValue]);
 

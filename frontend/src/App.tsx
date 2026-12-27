@@ -81,7 +81,8 @@ function PageWithAssistant({ children }: { readonly children: ReactNode }) {
   const [atRest, setAtRest] = useState(() => typeof window === "undefined" || isOverServerPage());
   const markPageReady = useCallback(() => {
     setAtRest(false);
-    repeatEarlyClick();
+    // Not yet: a state that the page has set while it mounted is drawn only after this effect.
+    queueMicrotask(repeatEarlyClick);
   }, []);
   return (
     <>
