@@ -25,12 +25,15 @@ dev = [
     "bandit[toml]==1.9.4",
     "detect-secrets==1.5.0",
     "pre-commit==4.7.0",
-    "pip==26.3.1",
+    # The types of boto3 for mypy, which checks api/ in strict mode.
     "boto3-stubs[s3]==1.45.2",
     "mutmut==3.10.0",
     "fakeredis==2.41.0",
+    # fakeredis runs Lua scripts with it, the one in api/assistant/rate_limit.py among them.
     "lupa==2.9",
     "import-linter==2.18",
+    # Tests read the workflow files with it.
+    "pyyaml==6.0.3",
 ]
 docs = [
     "mkdocs==1.6.1",
@@ -45,19 +48,31 @@ docs = [
     "markdown==3.11.4",
 ]
 api = [
+    # botocore and anyio are intentionally absent, although our code imports them. boto3 allows
+    # one minor version of botocore, and Dependabot moves one package at a time. starlette runs
+    # its threads on anyio, so our code takes the version that starlette gets. annotated-types,
+    # requests and httpx2, which only tests import, come with pydantic and langsmith.
+    "starlette==1.10.0",
     "fastapi==0.168.2",
+    # The server that runs the API; no application code imports it.
     "uvicorn[standard]==0.58.0",
     "pydantic-settings==2.16.4",
     "httpx==0.29.0",
+    # From 2.1 a postgresql:// address opens psycopg instead of psycopg2, so dependabot.yml
+    # holds this pin at 2.0.
+    "sqlalchemy==2.0.45",
     "sqlmodel==0.0.51",
     "alembic==1.20.1",
     "psycopg2==2.9.13",
     # Lowercase on purpose: Dependabot's uv updater matches names case-sensitively.
     "pyjwt==2.15.1",
     "bcrypt==5.1.0",
+    # FastAPI reads forms and uploads with python-multipart, pydantic checks EmailStr with
+    # email-validator.
     "python-multipart==0.0.36",
     "email-validator==2.4.0",
     "boto3==1.45.3",
+    "limits==5.6.0",
     "slowapi==0.1.10",
     "bleach==6.4.0",
     "pillow==13.0.0",
@@ -74,6 +89,8 @@ assistant = [
     # stays until a langchain update no longer allows it; uv then takes the newest one allowed.
     # pgvector is intentionally absent: langchain-postgres requires pgvector<0.4 and pulls it
     # in transitively; our code never imports it directly.
+    # numpy is intentionally absent: rank-bm25 and langchain-postgres require it, and our code
+    # never imports it directly. The test embeddings of langchain-core need it at call time.
     # Keep this order: each package comes after the packages it depends on. Dependabot
     # bumps a group one package at a time in the order listed here, so a package listed
     # before its dependency is tried against the old pin and the whole run fails.
@@ -87,11 +104,6 @@ assistant = [
     "langchain==1.7.0",
     "pypdf==7.4.1",  # security fixes
     "pylatexenc==2.11",
-    # langchain_core.embeddings.fake wraps its own `import numpy as np` in
-    # contextlib.suppress(ImportError), so DeterministicFakeEmbedding - which the
-    # dense-search test uses - raises NameError at call time without
-    # this, not an ImportError at import time.
-    "numpy==2.5.5",
     "rank-bm25==0.2.2",
     # The list numbering reader (api/assistant/agent/list_numbering.py) reads an answer's block
     # structure with it, as the chat panel's markdown parser does. It needs only mdurl, which

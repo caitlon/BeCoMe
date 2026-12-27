@@ -6,9 +6,7 @@ out of that list is not covered by the verdict, and nothing else would notice.
 
 from pathlib import Path
 
-import pytest
-
-yaml = pytest.importorskip("yaml", reason="the docs extra supplies PyYAML")
+import yaml
 
 ROOT = Path(__file__).resolve().parents[3]
 

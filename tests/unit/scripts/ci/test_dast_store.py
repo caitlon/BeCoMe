@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+import yaml
 
 ROOT = Path(__file__).resolve().parents[4]
 URL = "https://github.com/caitlon/become-dast-reports.git"
@@ -22,7 +23,6 @@ EACH_PUSH = 'rival/$(wc -l < "$RUNNER_TEMP/pushes" | tr -d " ")'
 
 def _step() -> dict[str, Any]:
     """Read the step of the DAST workflow that stores the reports."""
-    yaml = pytest.importorskip("yaml", reason="the docs extra supplies PyYAML")
     workflow = (ROOT / ".github" / "workflows" / "dast.yml").read_text(encoding="utf-8")
     steps = yaml.safe_load(workflow)["jobs"]["dast"]["steps"]
     return next(step for step in steps if step.get("id") == "reports")

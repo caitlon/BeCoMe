@@ -1425,11 +1425,12 @@ removes the base image's `pip`, which nothing there runs. The image scan builds 
 and reports only fixable findings, so what it still shows is a fix the upgrade cannot take, such
 as a vulnerable language package. It does not inspect the image Railway deployed, which may have
 been built from cached layers.
-Dependabot ignores major versions of TypeScript, major versions of the `node` image (the build
-stays on 22, the version CI uses) and new minor and major versions of the `python` image, for the
-reasons in the comments beside those entries. Dependabot and fork pull requests get no repository
-secrets and a read-only token, so Semgrep skips them, SonarCloud has no token for them, and the
-image scan runs on them without uploading to code scanning.
+Dependabot ignores major versions of TypeScript, minor and major versions of SQLAlchemy, major
+versions of the `node` image (the build stays on 22, the version CI uses) and new minor and major
+versions of the `python` image, for the reasons in the comments beside those entries. Dependabot and
+fork pull requests get no repository secrets and a read-only token, so Semgrep skips them,
+SonarCloud has no token for them, and the image scan runs on them without uploading to code
+scanning.
 
 Dynamic scanning runs as `dast.yml`: on pull requests into `dev` from this repository, weekly, and
 by hand. The job starts the API and the frontend image on the runner and never touches a deployed

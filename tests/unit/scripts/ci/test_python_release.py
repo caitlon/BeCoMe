@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+import yaml
 
 ROOT = Path(__file__).resolve().parents[4]
 SCRIPT = ROOT / "scripts" / "ci" / "python-release.sh"
@@ -88,7 +89,6 @@ def test_a_dockerfile_without_one_exact_release_is_refused(
 
 def _action_steps() -> list[dict[str, Any]]:
     """Return the steps of the action that sets up Python."""
-    yaml = pytest.importorskip("yaml", reason="the docs extra supplies PyYAML")
     steps: list[dict[str, Any]] = yaml.safe_load(ACTION.read_text(encoding="utf-8"))["runs"][
         "steps"
     ]

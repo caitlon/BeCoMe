@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+import yaml
 
 ROOT = Path(__file__).resolve().parents[4]
 SCRIPTS = ROOT / "scripts" / "ci"
@@ -208,7 +209,6 @@ def test_python_job_pulls_the_image_the_origin_lock_tests_run() -> None:
 
 def _jobs(workflow: Path) -> dict[str, Any]:
     """Return the jobs of a workflow."""
-    yaml = pytest.importorskip("yaml", reason="the docs extra supplies PyYAML")
     jobs: dict[str, Any] = yaml.safe_load(workflow.read_text(encoding="utf-8"))["jobs"]
     return jobs
 
