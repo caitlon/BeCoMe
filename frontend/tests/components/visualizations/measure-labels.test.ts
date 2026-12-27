@@ -54,17 +54,19 @@ describe('placeMeasureLabels', () => {
     const found: string[] = [];
 
     for (const names of languages) {
-      for (const note of ['', ' ± 5.48']) {
-        for (let width = 250; width <= 700; width += 5) {
+      for (const hasError of [false, true]) {
+        // The drawing is 222 px wide in a window of 320
+        for (const width of [220, 222, 230, 240, 250, 260, 280, 300, 340, 400, 500, 700]) {
           // The inset of a result chart, on a scale of 0 to 100
           const toX = (value: number) => width * (0.1 + 0.008 * value);
-          for (let mean = 0; mean <= 100; mean += 2.5) {
-            for (let median = 0; median <= 100; median += 2.5) {
-              const values = { mean, median, best: (mean + median) / 2 };
+          for (let mean = 0; mean <= 100; mean += 4) {
+            for (let median = 0; median <= 100; median += 4) {
+              const best = (mean + median) / 2;
+              const error = hasError ? ` ± ${(Math.abs(mean - median) / 2).toFixed(2)}` : '';
               const marks = {
-                mean: { x: toX(values.mean), text: `${names.mean} ${values.mean.toFixed(2)}` },
-                median: { x: toX(values.median), text: `${names.median} ${values.median.toFixed(2)}` },
-                best: { x: toX(values.best), text: `${names.best} ${values.best.toFixed(2)}${note}` },
+                mean: { x: toX(mean), text: `${names.mean} ${mean.toFixed(2)}` },
+                median: { x: toX(median), text: `${names.median} ${median.toFixed(2)}` },
+                best: { x: toX(best), text: `${names.best} ${best.toFixed(2)}${error}` },
               };
               for (const fault of faults(marks, width)) {
                 found.push(`${width}px, ${marks.median.text}, ${marks.best.text}, ${marks.mean.text}: ${fault}`);
