@@ -319,7 +319,7 @@ def _has_ipv6_loopback() -> bool:
 @pytest.mark.skipif(not _has_ipv6_loopback(), reason="no IPv6 loopback on this machine")
 def test_another_server_on_the_other_loopback_address_is_refused(stubs: Path) -> None:
     """GIVEN ours on 127.0.0.1 and another on ::1, THEN `localhost` is not taken for ours."""
-    process = _run(stubs, "playwright", STUB_OTHER_ON_IPV6="1", E2E_API_TRIES="2")
+    process = _run(stubs, "playwright", STUB_OTHER_ON_IPV6="1", E2E_API_TRIES="4")
 
     assert process.returncode == 1, process.stdout + process.stderr
     assert "another server answers" in process.stdout

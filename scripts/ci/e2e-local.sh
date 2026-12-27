@@ -188,7 +188,7 @@ API_PID=$!
 # so only an answer with this run's version counts. The tests shorten the wait with E2E_API_TRIES.
 tries="${E2E_API_TRIES:-30}"
 for i in $(seq 1 "$tries"); do
-  body="$(curl -s --noproxy "*" "http://localhost:$E2E_API_PORT/api/v1/health" || true)"
+  body="$(curl -s --noproxy "*" --max-time 2 "http://localhost:$E2E_API_PORT/api/v1/health" || true)"
   case "$body" in
     *"\"$RUN_VERSION\""*)
       echo "  API server ready"
