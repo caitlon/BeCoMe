@@ -55,7 +55,7 @@ describe('Privacy', () => {
 
   it.each([
     ['the address', /The organizer of a project you join sees it, and so do the people you invite/],
-    ['the name', /to an organizer who invites you to one\. The people you invite see your first name/],
+    ['the name', /to the organizer of a project you are invited to\. Before they join, the people you invite see only your first name/],
     ['the photo', /Anybody who has its link can open it/],
     ['the opinions', /Every member of a project sees the opinions you enter in it/],
     ['the notice of a repeated registration', /delivers .* and the notice of a repeated registration/],

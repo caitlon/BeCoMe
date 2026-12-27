@@ -14,7 +14,7 @@
     "intro": "An account holds only what the service needs to work:",
     "items": [
       "Your email address, which identifies the account and receives verification and password-reset messages and the notice that somebody tried to register with it. The organizer of a project you join sees it, and so do the people you invite to a project of yours.",
-      "Your first and last name, shown to the other members of a project you join and to an organizer who invites you to one. The people you invite see your first name.",
+      "Your first and last name, shown to the other members of a project you join or organize, and to the organizer of a project you are invited to. Before they join, the people you invite see only your first name.",
       "Your password, stored only as a hash. The original is never written down and cannot be recovered from what is stored.",
       "A profile photo, if you upload one. Anybody who has its link can open it.",
       "The dates your account was created and your email confirmed.",
