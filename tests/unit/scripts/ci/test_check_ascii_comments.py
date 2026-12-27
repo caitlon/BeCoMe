@@ -1,6 +1,5 @@
-"""Unit tests for the ASCII check: code and comments fail, strings and Markdown cells pass."""
+"""Unit tests for the ASCII check: code and comments fail, strings pass."""
 
-import json
 from pathlib import Path
 
 import pytest
@@ -21,18 +20,6 @@ def _write(tmp_path: Path, name: str, text: str) -> Path:
     path = tmp_path / name
     path.write_text(text, encoding="utf-8")
     return path
-
-
-def _notebook(*cells: tuple[str, str]) -> str:
-    """Build notebook JSON from ``(cell_type, source)`` pairs."""
-    return json.dumps(
-        {
-            "cells": [
-                {"cell_type": kind, "source": src.splitlines(keepends=True)} for kind, src in cells
-            ],
-            "nbformat": 4,
-        }
-    )
 
 
 def _assert_messages(messages: list[str], prefixes: list[str]) -> None:
@@ -122,67 +109,11 @@ class TestPythonSource:
         assert f"{broken}: could not tokenize:" in capsys.readouterr().out
 
 
-class TestNotebook:
-    """Only the code cells of a notebook are checked."""
-
-    @pytest.mark.parametrize(
-        ("text", "prefixes"),
-        [
-            pytest.param(
-                _notebook(("markdown", f"# T {E_ACUTE}\n"), ("code", f"x = 1\n# n {ARROW}\n")),
-                [f"nb.ipynb:cell 2:line 2: {HIT} {ARROW}"],
-                id="code-cell-comment",
-            ),
-            pytest.param(
-                _notebook(("markdown", f"Caf{E_ACUTE} {ARROW}\n"), ("code", "x = 1\n")),
-                [],
-                id="markdown-cell",
-            ),
-            pytest.param(_notebook(("code", f'print("caf{E_ACUTE}")\n')), [], id="string-in-code"),
-            pytest.param(
-                _notebook(("code", "x = 1\n"), ("code", "y = (1,\n")),
-                ["nb.ipynb:cell 2: could not tokenize:"],
-                id="untokenizable-cell",
-            ),
-            pytest.param(
-                _notebook(("code", "x = 1\n"), ("code", f"x = 1\r{ARROW}")),
-                ["nb.ipynb:cell 2: could not tokenize:"],
-                id="cell-that-breaks-the-tokenizer-decoding",
-            ),
-            pytest.param(
-                _notebook(("code", "x = 1\n"), ("code", "x = '\ud800'\n")),
-                ["nb.ipynb:cell 2: could not tokenize:"],
-                id="cell-with-a-lone-surrogate",
-            ),
-            pytest.param(
-                json.dumps({"cells": [{"cell_type": "code", "source": f"# {ARROW}\n"}]}),
-                [f"nb.ipynb:cell 1:line 1: {HIT} {ARROW}"],
-                id="source-as-one-string",
-            ),
-            pytest.param("{not json", ["nb.ipynb: could not read notebook:"], id="invalid-json"),
-            pytest.param(
-                '{"cells": null}', ["nb.ipynb: could not read notebook:"], id="cells-null"
-            ),
-            pytest.param(
-                '{"cells": [{"cell_type": "code", "source": null}]}',
-                ["nb.ipynb: could not read notebook:"],
-                id="source-null",
-            ),
-        ],
-    )
-    def test_notebook(self, tmp_path, text, prefixes):
-        messages = check.check_file(_write(tmp_path, "nb.ipynb", text), "nb.ipynb")
-
-        _assert_messages(messages, prefixes)
-
-
 class TestRepository:
     """The tracked tree itself."""
 
     def test_tracked_files_pass(self, capsys):
         assert check.main([]) == 0, capsys.readouterr().out
 
-    def test_default_scan_includes_the_tracked_notebook(self):
-        notebook = ROOT / "examples" / "visualizations" / "visualize_become.ipynb"
-
-        assert notebook in check.tracked_files()
+    def test_default_scan_includes_a_tracked_python_file(self):
+        assert ROOT / "scripts" / "ci" / "check_ascii_comments.py" in check.tracked_files()

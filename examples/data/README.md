@@ -116,6 +116,6 @@ All three datasets come from the BeCoMe-FuzzyDecisionTool workbook by I. Vrana a
 
 ## Related documentation
 
-- [examples/README.md](../README.md): running the case analyses
+- [examples/README.md](../README.md): the three cases and the file format
 - [docs/method-description.md](../../docs/method-description.md): mathematical foundation
 - [Main README](../../README.md): project overview and citation info

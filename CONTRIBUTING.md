@@ -14,7 +14,6 @@ full walkthrough, with the dependency groups and the project layout, is in the
 uv sync --extra dev --extra api --extra assistant
 uv run pre-commit install                  # secret-scanning git hook
 cp env/.env.example .env                   # SECRET_KEY has no default
-uv run python -m examples.analyze_budget_case
 uv run pytest                              # backend tests
 ```
 

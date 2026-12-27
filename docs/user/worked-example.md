@@ -128,14 +128,9 @@ split into two camps roughly 40 percent apart, and here is the chart".
 
 ## Reproducing it
 
-The data and the analysis live in the repository, so you can run this yourself:
-
-```bash
-uv run python -m examples.analyze_floods_case
-```
-
-It prints the same four figures and the same confidence level as the application, because both
-read one rule.
+The data lives in the repository, so you can run the calculation yourself with the
+[example in the core library page](../dev/core.md#usage-with-examples). It prints the three centers
+and the maximum error of the table above with four decimals.
 
 The raw opinions are in `examples/data/floods_case.txt`. Two further cases sit beside it, a
 budget allocation and a commuter study, both illustrative examples from the authors' workbook. The

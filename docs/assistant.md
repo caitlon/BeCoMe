@@ -722,12 +722,12 @@ accepting a change written down before the run.
 - **Search** was tuned on 15 development questions and confirmed on 37 held-out questions, 17 in
   English and 20 in Czech, written without seeing any search results. A setup chosen as the best of
   hundreds on 15 questions can be among the worst on new ones, and one was. Defaults are therefore
-  never picked on the development set alone. The golden set has since grown to 35 questions, 15 of
-  which are also in the held-out set. In the last change, the number of candidates and the word
-  weight were taken from the middle of a range that gives nearly the same result. The held-out
-  questions helped to choose that change, so its figures are no longer an independent check. 16 more
-  questions, in other words than the documents, were written to see that the meaning search still
-  counts.
+  never picked on the development set alone. The golden set has since grown to 35 questions. One
+  went with the page it asked about, and of the 34 left 14 are also in the held-out set. In the last
+  change, the number of candidates and the word weight were taken from the middle of a range that
+  gives nearly the same result. The held-out questions helped to choose that change, so its figures
+  are no longer an independent check. 16 more questions, in other words than the documents, were
+  written to see that the meaning search still counts.
 - **Answers** were confirmed once on a sealed set of 80 questions, 42 in English and 38 in Czech,
   60 about the documents and 20 about a project. The set stayed locked until the rule was written,
   and nothing was tuned on it afterwards.
