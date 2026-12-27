@@ -140,7 +140,7 @@ test.describe('The sign-in form with the bot check', () => {
       const email = await openFramedForm(page);
 
       // Not at measured coordinates: a frame after `fill`, Firefox scrolls the filled field back
-      // into view, and `tap` waits until the button stands still.
+      // into view. `tap` checks what lies under the point and tries again when the page has moved.
       await signInButton(page).tap({ position: { x: 40, y: 4 } });
 
       await expect(unsent(page)).toBeVisible();
