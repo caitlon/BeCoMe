@@ -688,13 +688,13 @@ describe('ProjectDetail - Opinion Form Validations', () => {
     const positionInputs = screen.getAllByLabelText('Position');
     await user.type(positionInputs[0], 'Manager');
 
-    const lowerInputs = screen.getAllByLabelText(/lowest/i);
+    const lowerInputs = screen.getAllByLabelText('Lowest');
     await user.type(lowerInputs[0], '20');
 
-    const peakInputs = screen.getAllByLabelText(/best guess/i);
+    const peakInputs = screen.getAllByLabelText('Best guess');
     await user.type(peakInputs[0], '90');
 
-    const upperInputs = screen.getAllByLabelText(/highest/i);
+    const upperInputs = screen.getAllByLabelText('Highest');
     await user.type(upperInputs[0], '80');
 
     const saveButtons = screen.getAllByRole('button', { name: 'Save Opinion' });
@@ -719,13 +719,13 @@ describe('ProjectDetail - Opinion Form Validations', () => {
     const positionInputs = screen.getAllByLabelText('Position');
     await user.type(positionInputs[0], 'Manager');
 
-    const lowerInputs = screen.getAllByLabelText(/lowest/i);
+    const lowerInputs = screen.getAllByLabelText('Lowest');
     await user.type(lowerInputs[0], '60');
 
-    const peakInputs = screen.getAllByLabelText(/best guess/i);
+    const peakInputs = screen.getAllByLabelText('Best guess');
     await user.type(peakInputs[0], '40');
 
-    const upperInputs = screen.getAllByLabelText(/highest/i);
+    const upperInputs = screen.getAllByLabelText('Highest');
     await user.type(upperInputs[0], '80');
 
     const saveButtons = screen.getAllByRole('button', { name: 'Save Opinion' });
@@ -751,13 +751,13 @@ describe('ProjectDetail - Opinion Form Validations', () => {
     await user.type(positionInputs[0], 'Manager');
 
     // scale_min=0, scale_max=100. Use lower=-5 which is outside range
-    const lowerInputs = screen.getAllByLabelText(/lowest/i);
+    const lowerInputs = screen.getAllByLabelText('Lowest');
     await user.type(lowerInputs[0], '-5');
 
-    const peakInputs = screen.getAllByLabelText(/best guess/i);
+    const peakInputs = screen.getAllByLabelText('Best guess');
     await user.type(peakInputs[0], '50');
 
-    const upperInputs = screen.getAllByLabelText(/highest/i);
+    const upperInputs = screen.getAllByLabelText('Highest');
     await user.type(upperInputs[0], '80');
 
     const saveButtons = screen.getAllByRole('button', { name: 'Save Opinion' });
@@ -779,9 +779,9 @@ const saveOpinion = async () => {
   const user = userEvent.setup();
   const save = await screen.findByRole('button', { name: 'Save Opinion' });
   await user.type(screen.getByLabelText('Position'), 'Manager');
-  await user.type(screen.getByLabelText(/lowest/i), '20');
-  await user.type(screen.getByLabelText(/best guess/i), '50');
-  await user.type(screen.getByLabelText(/highest/i), '80');
+  await user.type(screen.getByLabelText('Lowest'), '20');
+  await user.type(screen.getByLabelText('Best guess'), '50');
+  await user.type(screen.getByLabelText('Highest'), '80');
   await user.click(save);
 };
 
@@ -827,9 +827,9 @@ describe('ProjectDetail - Opinion Save', () => {
     const save = await screen.findByRole('button', { name: 'Save Opinion' });
     const fields = [
       [screen.getByLabelText('Position'), 'Manager'],
-      [screen.getByLabelText(/lowest/i), '20'],
-      [screen.getByLabelText(/best guess/i), '50'],
-      [screen.getByLabelText(/highest/i), '80'],
+      [screen.getByLabelText('Lowest'), '20'],
+      [screen.getByLabelText('Best guess'), '50'],
+      [screen.getByLabelText('Highest'), '80'],
     ] as const;
     for (const [input, typed] of fields) {
       await user.type(input, typed);
@@ -863,9 +863,9 @@ describe('ProjectDetail - Opinion Save', () => {
     const user = userEvent.setup();
     const button = await screen.findByRole('button', { name: 'Save Opinion' });
     await user.type(screen.getByLabelText('Position'), 'Manager');
-    await user.type(screen.getByLabelText(/lowest/i), '20');
-    await user.type(screen.getByLabelText(/best guess/i), '50');
-    await user.type(screen.getByLabelText(/highest/i), '80');
+    await user.type(screen.getByLabelText('Lowest'), '20');
+    await user.type(screen.getByLabelText('Best guess'), '50');
+    await user.type(screen.getByLabelText('Highest'), '80');
 
     // Both presses land before the page has drawn the first one.
     await act(async () => {
@@ -995,7 +995,7 @@ describe('ProjectDetail - Opinion Save', () => {
     expect(screen.getByText(UNAVAILABLE)).toBeInTheDocument();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     expect(screen.getByLabelText('Position')).toHaveValue('Manager');
-    expect(screen.getByLabelText(/best guess/i)).toHaveValue('50');
+    expect(screen.getByLabelText('Best guess')).toHaveValue('50');
   });
 
   it('drops a refusal with the opinion it was about', async () => {
@@ -1762,11 +1762,11 @@ describe('ProjectDetail - Responsive single layout', () => {
 
     // Singular getByLabelText also asserts each field exists exactly once.
     await user.type(screen.getByLabelText('Position'), 'Manager');
-    await user.type(screen.getByLabelText(/lowest/i), '60');
-    await user.type(screen.getByLabelText(/best guess/i), '40');
-    await user.type(screen.getByLabelText(/highest/i), '80');
+    await user.type(screen.getByLabelText('Lowest'), '60');
+    await user.type(screen.getByLabelText('Best guess'), '40');
+    await user.type(screen.getByLabelText('Highest'), '80');
 
-    const lowerInput = screen.getByLabelText(/lowest/i);
+    const lowerInput = screen.getByLabelText('Lowest');
     await user.click(screen.getByRole('button', { name: 'Save Opinion' }));
 
     // The order violation (lower > peak) makes zod flag the lower field; the
@@ -2260,9 +2260,9 @@ describe('ProjectDetail - focus after saving an opinion', () => {
     render(<ProjectDetail />);
     const button = await screen.findByRole('button', { name: 'Save Opinion' });
     await user.type(screen.getByLabelText('Position'), 'Manager');
-    await user.type(screen.getByLabelText(/lowest/i), '20');
-    await user.type(screen.getByLabelText(/best guess/i), '50');
-    await user.type(screen.getByLabelText(/highest/i), '80');
+    await user.type(screen.getByLabelText('Lowest'), '20');
+    await user.type(screen.getByLabelText('Best guess'), '50');
+    await user.type(screen.getByLabelText('Highest'), '80');
 
     await saveWith(user, button, [saved(50)]);
 
@@ -2274,7 +2274,7 @@ describe('ProjectDetail - focus after saving an opinion', () => {
     mockApi.getOpinions.mockResolvedValue([saved(50)]);
     render(<ProjectDetail />);
     const button = await screen.findByRole('button', { name: 'Update Opinion' });
-    const peak = screen.getByLabelText(/best guess/i);
+    const peak = screen.getByLabelText('Best guess');
     await user.clear(peak);
     await user.type(peak, '60');
 
@@ -2289,7 +2289,7 @@ describe('ProjectDetail - focus after saving an opinion', () => {
     render(<ProjectDetail />);
     await screen.findByRole('button', { name: 'Update Opinion' });
 
-    await user.type(screen.getByLabelText(/best guess/i), '{Enter}');
+    await user.type(screen.getByLabelText('Best guess'), '{Enter}');
 
     expect(mockApi.createOrUpdateOpinion).not.toHaveBeenCalled();
   });
