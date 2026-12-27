@@ -222,7 +222,7 @@ TOKEN=$(curl -s "$API/auth/login" --data-urlencode "username=you@example.com" \
 curl -s "$API/projects" -H "Authorization: Bearer $TOKEN"
 ```
 
-The token is **derived from the session**, not compared against the cookie: it is an HMAC
+The CSRF token is **derived from the session**, not compared against the cookie: it is an HMAC
 of the session's `sid` under `SECRET_KEY`, and the middleware recomputes the expected value
 from the session cookie the request authenticates as. Anyone able to write cookies for this
 host can plant a `csrf_token` they know, or one minted for a session they hold. That includes a
