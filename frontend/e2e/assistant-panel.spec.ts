@@ -438,7 +438,8 @@ test.describe('Assistant panel', () => {
       expect.soft(await headingOrderViolations(page), 'headings of the profile').toEqual([]);
 
       await page.goto('/onboarding');
-      // The dot of the step before the last one, which the assistant's part adds once it has loaded.
+      // The assistant's step joins once its part has loaded. Until then there are six steps and the sixth is the last.
+      await expect(page.getByText('Step 1 of 7', { exact: true })).toBeVisible();
       await page.getByRole('button', { name: 'Go to step 6' }).click();
       await expect(page.getByRole('heading', { level: 2, name: 'Ask the assistant' })).toBeVisible();
       await faded(page);

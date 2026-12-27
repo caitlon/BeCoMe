@@ -5,7 +5,7 @@ import { headingOrderViolations, settle, violationsOf } from './axe';
 import { openChart } from './chart-panel';
 import { settled } from './contrast';
 import { expectDialogOpened } from './helpers';
-import { mockProject } from './project-app';
+import { member, mockProject, opinion, SENT_INVITATION } from './project-app';
 
 /**
  * The signed-in pages, what opens over them and the steps of the tour, in both themes and at the width of
@@ -29,31 +29,31 @@ const INVITATION = {
   inviter_first_name: 'Grace', current_experts_count: 3, invited_at: AT,
 };
 
-const member = (id: string, firstName: string, lastName: string, role: string) => ({
-  user_id: id, email: `${id}@example.com`, first_name: firstName, last_name: lastName, photo_url: null, role,
-  joined_at: AT,
-});
-
-const opinion = (id: string, userId: string, firstName: string, lastName: string) => ({
-  id, user_id: userId, user_email: null, user_first_name: firstName, user_last_name: lastName, position: 'Analyst',
-  lower_bound: 40, peak: 45, upper_bound: 50, centroid: 45, created_at: AT, updated_at: AT,
-});
-
 const VALUE = { lower: 40, peak: 45, upper: 50, centroid: 45 };
 
-/** `/projects/p1` with the opinion of the signed-in person, one of another and a verdict on the result. */
-async function openProject(page: Page, changes: Record<string, unknown> = {}) {
+const me = (role: string) => member(USER.id, USER.first_name, USER.last_name, role);
+
+/**
+ * `/projects/p1` with the opinion of the signed-in person, one of another, a third person who has not answered, an
+ * invitation and a verdict on the result. `answers` takes the place of any of those.
+ */
+async function openProject(page: Page, changes: Record<string, unknown> = {}, answers: Record<string, unknown> = {}) {
   await mockProject(page, changes);
-  const answers = {
-    members: [member(USER.id, USER.first_name, USER.last_name, 'admin'), member('u2', 'Grace', 'Expert', 'expert')],
-    opinions: [opinion('o1', USER.id, USER.first_name, USER.last_name), opinion('o2', 'u2', 'Grace', 'Expert')],
+  const asExpert = changes.role === 'expert';
+  const own = me(asExpert ? 'expert' : 'admin');
+  const other = member('u2', 'Grace', 'Expert', asExpert ? 'admin' : 'expert');
+  const all = {
+    members: [own, other, member('u3', 'Petr', 'Novak', 'expert')],
+    invitations: [SENT_INVITATION],
+    opinions: [opinion('o1', own), opinion('o2', other)],
     result: {
       best_compromise: VALUE, arithmetic_mean: VALUE, median: VALUE, max_error: 0, num_experts: 2,
       agreement_level: 'high', likert_value: 50, likert_decision: 'Neutral', likert_recommendation: 'Neutral',
       calculated_at: AT,
     },
+    ...answers,
   };
-  for (const [part, json] of Object.entries(answers)) {
+  for (const [part, json] of Object.entries(all)) {
     await page.route(`**/api/v1/projects/p1/${part}`, (route) => route.fulfill({ json }));
   }
   await page.goto('/projects/p1');
@@ -71,6 +71,17 @@ async function auditPage(page: Page, state: string) {
   await settle(page);
   expect.soft(await violationsOf(page), state).toEqual([]);
   expect.soft(await headingOrderViolations(page), `${state}, order of the headings`).toEqual([]);
+}
+
+/**
+ * An open menu. It keeps the focus, so nothing behind it can be reached, and axe would report the hidden page
+ * (`aria-hidden-focus`): only the menu is audited.
+ */
+async function auditMenu(page: Page, item: string, state: string) {
+  const menu = page.getByRole('menu');
+  await expect(menu.getByRole('menuitem', { name: item })).toBeVisible();
+  await settled(menu);
+  expect.soft(await violationsOf(page, '[role="menu"]'), state).toEqual([]);
 }
 
 /** A dialog or a question over a page: waits for it, audits it and closes it. */
@@ -109,14 +120,26 @@ for (const theme of ['light', 'dark'] as const) {
         await expectHeadings(page, 2, ['Budget', LONG_NAME]);
         await auditPage(page, 'the list of projects');
 
-        const options = page.getByRole('button', { name: 'Project options: Budget' });
-        const menu = page.getByRole('menu');
-        await options.click();
-        await expect(menu.getByRole('menuitem', { name: 'Delete Project' })).toBeVisible();
-        await settled(menu);
-        // The menu is modal and hides the page behind it, so only the menu is audited.
-        expect.soft(await violationsOf(page, '[role="menu"]'), 'the menu of a card').toEqual([]);
-        await menu.getByRole('menuitem', { name: 'Delete Project' }).click();
+        if (narrow) {
+          await page.getByRole('button', { name: 'Open menu' }).click();
+          const navigation = page.getByRole('region', { name: 'Mobile navigation' });
+          await expect(navigation.getByRole('button', { name: 'Sign Out' })).toBeInViewport({ ratio: 1 });
+          // It fades in outside `main`, where `settle` does not look.
+          await expect(navigation).toHaveCSS('opacity', '1');
+          await settled(navigation);
+          expect.soft(await violationsOf(page, '#mobile-menu'), 'the navigation of a phone').toEqual([]);
+          await page.keyboard.press('Escape');
+          await expect(navigation).toHaveCount(0);
+        } else {
+          await page.getByRole('button', { name: `${USER.first_name} ${USER.last_name}` }).click();
+          await auditMenu(page, 'Sign Out', 'the menu of the header');
+          await page.keyboard.press('Escape');
+          await expect(page.getByRole('menu')).toBeHidden();
+        }
+
+        await page.getByRole('button', { name: 'Project options: Budget' }).click();
+        await auditMenu(page, 'Delete Project', 'the menu of a card');
+        await page.getByRole('menuitem', { name: 'Delete Project' }).click();
         await auditDialog(page, 'alertdialog', 'Delete Project?');
 
         await page.getByRole('button', { name: 'New Project' }).click();
@@ -140,6 +163,7 @@ for (const theme of ['light', 'dark'] as const) {
         await expect(page.locator('html')).toHaveClass(theme);
         await expectHeadings(page, 2, ['This is an example project', 'Your Opinion', 'Other Opinions']);
         await expect(page.getByRole('rowheader', { name: /Grace Expert/ }).first()).toBeVisible();
+        await expect(page.getByRole('rowheader', { name: 'Petr Novak Awaiting response' })).toBeVisible();
         if (narrow) {
           await auditPage(page, 'the opinions');
           await openTab(page, 'Results');
@@ -156,7 +180,8 @@ for (const theme of ['light', 'dark'] as const) {
         }
 
         if (narrow) await openTab(page, 'Team');
-        await expect(page.getByRole('table', { name: 'Team members table' })).toBeVisible();
+        const team = page.getByRole('table', { name: 'Team members table' });
+        await expect(team.getByRole('rowheader', { name: 'Lucie Vesela' })).toBeVisible();
         if (narrow) await auditPage(page, 'the team');
       });
 
@@ -177,10 +202,41 @@ for (const theme of ['light', 'dark'] as const) {
         await auditDialog(page, 'dialog', 'Grace Expert');
         await page.getByRole('button', { name: 'Remove Grace Expert from team' }).click();
         await auditDialog(page, 'alertdialog', 'Remove from the project?');
+        await page.getByRole('button', { name: 'Make Grace Expert the owner' }).click();
+        await auditDialog(page, 'alertdialog', 'Transfer ownership?');
+        await page.getByRole('button', { name: 'Revoke the invitation for Lucie Vesela' }).click();
+        await auditDialog(page, 'alertdialog', 'Revoke the invitation?');
 
+        await page.getByRole('button', { name: 'Export' }).click();
+        await auditMenu(page, 'PDF report', 'the menu of the export');
+      });
+
+      test('a project as its expert sees it, and the question before leaving', async ({ page }) => {
         await openProject(page, { role: 'expert', admin_id: 'u2' });
+        await expect(page.locator('html')).toHaveClass(theme);
+        await expect(page.getByRole('button', { name: 'Leave project' })).toBeVisible();
+        await expectHeadings(page, 2, ['Your Opinion', 'Other Opinions']);
+        await auditPage(page, 'the project of an expert');
+        if (narrow) {
+          await openTab(page, 'Team');
+          await expect(page.getByRole('table', { name: 'Team members table' })).toBeVisible();
+          await auditPage(page, 'the team an expert sees');
+        }
+
         await page.getByRole('button', { name: 'Leave project' }).click();
         await auditDialog(page, 'alertdialog', 'Leave this project?');
+      });
+
+      test('a project without an opinion', async ({ page }) => {
+        await openProject(page, {}, { members: [me('admin')], invitations: [], opinions: [], result: null });
+        await expect(page.locator('html')).toHaveClass(theme);
+        await expect(page.getByText('No other opinions yet')).toBeVisible();
+        if (narrow) {
+          await auditPage(page, 'no opinions');
+          await openTab(page, 'Results');
+        }
+        await expect(page.getByText('Results will appear once experts submit their opinions.')).toBeVisible();
+        await auditPage(page, 'no result');
       });
 
       test('the profile and its questions', async ({ page }) => {
@@ -201,6 +257,13 @@ for (const theme of ['light', 'dark'] as const) {
         // The projects the person owns come into the dialog after it has opened.
         await expect(page.getByRole('combobox', { name: 'Budget' })).toBeVisible();
         await auditDialog(page, 'alertdialog', 'Delete Account?');
+
+        await page.route('**/api/v1/auth/me', (route) => route.fulfill({ json: USER }));
+        await page.goto('/profile');
+        await expect(page.getByRole('button', { name: 'Upload photo' })).toBeVisible();
+        await expect(page.getByRole('button', { name: 'Delete photo' })).toHaveCount(0);
+        await expect(page.getByRole('main').getByText('AT', { exact: true })).toBeVisible();
+        await auditPage(page, 'the profile without a photo');
       });
 
       test('every step of the tour', async ({ page }) => {

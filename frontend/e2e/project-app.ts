@@ -4,6 +4,20 @@ import { mockApp, USER } from './assistant-app';
 const AT = '2026-01-01T00:00:00Z';
 const VALUE = { lower: 40, peak: 45, upper: 50, centroid: 45 };
 
+export const member = (id: string, first: string, last: string, role: string) => ({
+  user_id: id, email: `${first.toLowerCase()}@example.org`, first_name: first, last_name: last, photo_url: null, role, joined_at: AT,
+});
+
+export const opinion = (id: string, from: ReturnType<typeof member>) => ({
+  id, user_id: from.user_id, user_email: from.email, user_first_name: from.first_name, user_last_name: from.last_name,
+  position: 'Analyst', lower_bound: 40, peak: 45, upper_bound: 50, centroid: 45, created_at: AT, updated_at: AT,
+});
+
+/** An invitation to the project that nobody has answered, as its admin sees it. */
+export const SENT_INVITATION = {
+  id: 'i1', invitee_email: 'lucie@example.org', invitee_first_name: 'Lucie', invitee_last_name: 'Vesela', invited_at: AT,
+};
+
 /** Signs the app in and answers for one project, `/projects/p1`, with one opinion and its result. */
 export async function mockProject(
   page: Page,

@@ -8,10 +8,11 @@ async function auditPage(page: Page) {
 }
 
 test.describe('WCAG Audit: Public Pages', () => {
-  for (const { name, path } of PUBLIC_PAGES) {
+  for (const { name, path, title } of PUBLIC_PAGES) {
     test(`${name} has no WCAG violations`, async ({ page }) => {
       await page.goto(path);
       await page.waitForLoadState('networkidle');
+      await expect(page.getByRole('heading', { level: 1, name: title })).toBeVisible();
 
       const violations = await auditPage(page);
 
@@ -33,10 +34,12 @@ async function openInTheme(context: BrowserContext, theme: string, path: string)
 }
 
 test.describe('WCAG Audit: Dark Theme', () => {
-  for (const { name, path } of PUBLIC_PAGES) {
+  for (const { name, path, title } of PUBLIC_PAGES) {
     test(`${name} in dark theme has no WCAG violations`, async ({ browser }) => {
       const context = await browser.newContext();
       const page = await openInTheme(context, 'dark', path);
+      await expect(page.locator('html')).toHaveClass('dark');
+      await expect(page.getByRole('heading', { level: 1, name: title })).toBeVisible();
 
       const violations = await auditPage(page);
 
