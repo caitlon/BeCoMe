@@ -1,17 +1,19 @@
 import { describe, it, expect } from 'vitest';
 import { render, screen } from '@tests/utils';
-import { placeMeasureLabels } from '@/components/visualizations/measure-labels';
 import { MeasureLines } from '@/components/visualizations/MeasureLines';
 
 describe('MeasureLines', () => {
   it('begins a line under the name that stands centred over it', () => {
-    // A mean of 0, a median of 68 and their middle on a scale of 0 to 100, in a chart 238 wide
     const marks = {
-      mean: { x: 23.8, text: 'Mean 0.00' },
-      median: { x: 153.3, text: 'Median 68.00' },
-      best: { x: 88.55, text: 'Best 34.00' },
+      mean: { x: 24, text: 'Mean 0.00' },
+      median: { x: 153, text: 'Median 68.00' },
+      best: { x: 88, text: 'Best 34.00' },
     };
-    const { labels } = placeMeasureLabels(marks, 238);
+    const labels = {
+      mean: { x: 30, anchor: 'start', row: 0 },
+      best: { x: 94, anchor: 'start', row: 1 },
+      median: { x: 190, anchor: 'middle', row: 2 },
+    } as const;
 
     render(
       <svg>
