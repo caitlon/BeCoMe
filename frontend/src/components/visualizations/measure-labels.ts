@@ -5,7 +5,8 @@
  * It has the top row to itself. Of the mean and the median, the smaller one is named on the left of its line
  * and the larger one on the right, so the two names cannot meet however close the lines are. When a name that an
  * edge sent to the other side would cover the line of the best compromise, the three stand as stairs on that
- * side, each beside its own line and the compromise in the middle row.
+ * side, the compromise in the middle row. A lower step takes the other side of its line, or moves back into the
+ * drawing, when its own side will not hold it, and a name centred over its line has the line begin under it.
  * `api/services/export/measure_labels.py` holds the same rule for the exported report.
  */
 
@@ -62,8 +63,9 @@ function placeBeside({ x, text }: MeasureMark, preferred: "start" | "end", width
 }
 
 /**
- * The names one under another in the given order, each on the same side of its line. Those below the first move
- * back into the drawing as far as they need to. Nothing if a name would then cover a line that goes higher.
+ * The names one under another in the given order, the first on the given side of its line. Each one below tries
+ * that side, then the other, then moves back into the drawing as far as it needs to. Nothing if a name has no
+ * such place clear of the lines that go higher.
  */
 function stairs(
   marks: Record<Measure, MeasureMark>,
@@ -75,12 +77,17 @@ function stairs(
   for (const [row, measure] of order.entries()) {
     const { x, text } = marks[measure];
     const size = textWidth(text);
-    const beside = anchor === "start" ? x + GAP : x - GAP - size;
-    const left = row === 0 ? beside : Math.max(0, Math.min(beside, width - size));
-    const fits = row === 0 ? left >= 0 && left + size <= width : size <= width;
-    const covers = order.slice(0, row).some((higher) => marks[higher].x >= left && marks[higher].x <= left + size);
-    if (!fits || covers) return null;
-    labels[measure] = { x: anchor === "start" ? left : left + size, anchor, row };
+    const sides = anchor === "start" ? [x + GAP, x - GAP - size] : [x - GAP - size, x + GAP];
+    // The first name stands on the side of the stairs or nowhere
+    const lefts = sides.slice(0, row === 0 ? 1 : 2).filter((left) => left >= 0 && left + size <= width);
+    if (row > 0 && size <= width) lefts.push(Math.max(0, Math.min(sides[0], width - size)));
+    const left = lefts.find((start) =>
+      order.slice(0, row).every((higher) => marks[higher].x < start || marks[higher].x > start + size),
+    );
+    if (left === undefined) return null;
+    if (left > x) labels[measure] = { x: left, anchor: "start", row };
+    else if (left + size < x) labels[measure] = { x: left + size, anchor: "end", row };
+    else labels[measure] = { x: left + size / 2, anchor: "middle", row };
   }
   return labels;
 }

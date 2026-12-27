@@ -22,7 +22,7 @@ const LONG = ['Mean 1000000.00', 'Median 1000000.00', 'Best 1000000.00'];
 const NEAR_START = ['Mean 22.45', 'Median 11.50', 'Best 16.98'];
 const NEAR_END = ['Mean 88.50', 'Median 77.55', 'Best 83.02'];
 
-/** What is wrong with the names of one drawing: over a line that goes higher, meeting, or outside. */
+/** What is wrong with the names of one drawing: over a line that goes higher or runs through, meeting, or outside. */
 const faults = (marks: Record<Measure, MeasureMark>, width: number) => {
   const { labels } = placeMeasureLabels(marks, width);
   const found: string[] = [];
@@ -30,6 +30,11 @@ const faults = (marks: Record<Measure, MeasureMark>, width: number) => {
     const { row } = labels[measure];
     const [left, right] = extent(labels[measure], marks[measure].text);
     if (left < -0.01 || right > width + 0.01) found.push(`${measure} leaves the drawing`);
+    // A line begins under a name that is centred, and level with the top of any other
+    const own = marks[measure].x;
+    if (labels[measure].anchor !== 'middle' && own >= left && own <= right) {
+      found.push(`${measure} lies over its own line`);
+    }
     for (const other of MEASURES.filter((name) => name !== measure)) {
       const x = marks[other].x;
       if (labels[other].row < row && x >= left && x <= right) found.push(`${measure} lies over the line of ${other}`);

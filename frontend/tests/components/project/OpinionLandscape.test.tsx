@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { render, screen } from '@tests/utils';
 import { OpinionLandscape } from '@/components/project';
+import { LABEL_ROW } from '@/components/visualizations/measure-labels';
 import { createProjectWithRole, createOpinion, createCalculationResult } from '@tests/factories/project';
 
 describe('OpinionLandscape - Best compromise marker', () => {
@@ -137,6 +138,10 @@ describe('OpinionLandscape - Names near an end of the scale', () => {
 
     const name = screen.getByTestId('best-label');
     expect(name).toHaveAttribute('text-anchor', 'start');
-    expect(Number(screen.getByTestId('best-line').getAttribute('y1'))).toBeLessThan(Number(name.getAttribute('y')));
+    const top = Number(screen.getByTestId('best-line').getAttribute('y1'));
+    const baseline = Number(name.getAttribute('y'));
+    expect(top).toBeLessThan(baseline);
+    // Level with its own row, not running on up through the one above
+    expect(top).toBeGreaterThan(baseline - LABEL_ROW);
   });
 });

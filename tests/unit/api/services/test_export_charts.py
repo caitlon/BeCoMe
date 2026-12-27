@@ -307,6 +307,24 @@ class TestTheMeasuresReadWithoutColour:
         assert best.y < line.y2 <= best.y + best.fontSize
         assert min(abs(line.x1 - left), abs(line.x1 - right)) == pytest.approx(5)
 
+    @pytest.mark.parametrize("build", _BUILDERS[:2])
+    def test_a_line_ends_under_a_name_that_is_centred_over_it(self, build):
+        """A step with room on neither side of its line stands on top of it."""
+        # GIVEN stairs whose lowest name is too wide to stand beside its line
+        labels = replace(get_labels(ReportLang.EN), legend_mean=_WIDE_MEAN)
+        palette = get_palette(ReportTheme.LIGHT)
+
+        # WHEN a view is built
+        drawing = build(_case("high-spread"), labels, palette)
+
+        # THEN the name is centred, and its line ends below the text
+        mean = _measure_labels(drawing, labels)[0]
+        line = next(s for s in _shapes(drawing, Line) if s.strokeColor == palette.chart_mean)
+        left, _, right, _ = _extent(mean)
+        assert mean.textAnchor == "middle"
+        assert left <= line.x1 <= right
+        assert line.y2 < mean.y
+
     @pytest.mark.parametrize(
         ("build", "field"),
         [(build_landscape_chart, "col_expert"), (build_centroid_chart, "col_centroid")],

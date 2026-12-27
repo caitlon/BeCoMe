@@ -21,7 +21,7 @@ _START, _END = 44.0, 396.0
 
 
 def _faults(measures: dict[str, Measure], width: float) -> list[str]:
-    """Say which labels lie over a line that goes higher, meet one of their row, or leave the canvas."""
+    """Say which labels lie over a line that goes higher or their own, meet one, or leave."""
     layout = place_labels(measures["mean"], measures["median"], measures["best"], width)
     places = {"mean": layout.mean, "median": layout.median, "best": layout.best}
     spans = {
@@ -33,6 +33,10 @@ def _faults(measures: dict[str, Measure], width: float) -> list[str]:
         row = places[name].row
         if left < -0.01 or right > width + 0.01:
             found.append(f"{name} leaves the canvas")
+        # A line begins under a centred label and under the compromise in the top row
+        under = places[name].anchor == "middle" or (name == "best" and row == 0)
+        if not under and left <= measures[name].x <= right:
+            found.append(f"{name} lies over its own line")
         for other, (start, end) in spans.items():
             if other == name:
                 continue
@@ -172,6 +176,22 @@ class TestPlaceLabels:
         step = LABEL_GAP if anchor == "start" else -LABEL_GAP
         assert [p.anchor for p in places] == [anchor] * 3
         assert [p.x for p in places] == pytest.approx([m.x + step for m in measures])
+
+    def test_the_stairs_go_the_other_way_when_one_side_would_cover_a_line(self):
+        """Stairs that would put a label over a higher line are not built on that side."""
+        # GIVEN two names that changed sides over the compromise on a narrow canvas
+        mean, median, best = Measure(48.8, 90), Measure(199.8, 100), Measure(124.3, 150)
+
+        # WHEN they are placed
+        layout = place_labels(mean, median, best, 222.0)
+
+        # THEN the median leads, since stepping down to the right would cover the compromise
+        assert (layout.median.anchor, layout.median.row) == ("end", 0)
+        assert layout.median.x == pytest.approx(median.x - LABEL_GAP)
+        # AND the labels moved back over their own lines are centred, so their lines begin below
+        assert (layout.best.anchor, layout.best.x, layout.best.row) == ("middle", 75, 1)
+        assert (layout.mean.anchor, layout.mean.x, layout.mean.row) == ("middle", 45, 2)
+        assert _faults({"mean": mean, "median": median, "best": best}, 222.0) == []
 
     @pytest.mark.parametrize(
         ("x", "anchor", "at"), [(220, "middle", 220), (10, "start", 0), (430, "end", _WIDTH)]

@@ -5,7 +5,9 @@ close the lines are. The best compromise takes the top row, centred on its line.
 and the median share the row below, each on its own side of the pair, and take separate
 rows only when an edge of the canvas pushes them into each other. When a name that an edge sent
 to the other side would cover the line of the best compromise, the three stand as stairs on that
-side, each beside its own line and the compromise in the middle row.
+side, the compromise in the middle row. A lower step takes the other side of its line, or moves
+back into the canvas, when its own side will not hold it, and a label centred over its line has
+the line begin under it.
 
 ``frontend/src/components/visualizations/measure-labels.ts`` holds the same rule for the page.
 """
@@ -103,29 +105,38 @@ def place_labels(mean: Measure, median: Measure, best: Measure, width: float) ->
 
 
 def _stairs(lines: Sequence[Measure], on_left: bool, width: float) -> list[LabelPlacement] | None:
-    """Stand the labels one under another, each on the same side of its line.
+    """Stand the labels one under another, the top one on the given side of its line.
 
-    The labels below the first move back into the canvas as far as they need to.
+    Each label below tries that side, then the other, then moves back into the canvas as far as
+    it needs to.
 
     :param lines: The measures from the top row down.
-    :param on_left: Whether the labels stand left of their lines.
+    :param on_left: Whether the stairs stand left of their lines.
     :param width: Width of the canvas.
-    :return: The placements from the top down, or ``None`` if a label would cover a higher line.
+    :return: The placements from the top down, or ``None`` if a label has no such place clear of
+        the higher lines.
     """
     places: list[LabelPlacement] = []
     for row, line in enumerate(lines):
-        start = line.x - LABEL_GAP - line.width if on_left else line.x + LABEL_GAP
-        if row:
-            start = max(0.0, min(start, width - line.width))
-            fits = line.width <= width
+        sides = (line.x - LABEL_GAP - line.width, line.x + LABEL_GAP)
+        if not on_left:
+            sides = sides[::-1]
+        # The top label stands on the side of the stairs or nowhere
+        tried = sides[: 2 if row else 1]
+        starts = [start for start in tried if start >= 0 and start + line.width <= width]
+        if row and line.width <= width:
+            starts.append(max(0.0, min(sides[0], width - line.width)))
+        for start in starts:
+            if not any(start <= higher.x <= start + line.width for higher in lines[:row]):
+                break
         else:
-            fits = start >= 0 and start + line.width <= width
-        if not fits or any(start <= higher.x <= start + line.width for higher in lines[:row]):
             return None
-        if on_left:
+        if start > line.x:
+            places.append(LabelPlacement(start, "start", row))
+        elif start + line.width < line.x:
             places.append(LabelPlacement(start + line.width, "end", row))
         else:
-            places.append(LabelPlacement(start, "start", row))
+            places.append(LabelPlacement(start + line.width / 2, "middle", row))
     return places
 
 
