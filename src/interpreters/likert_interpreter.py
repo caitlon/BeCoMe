@@ -18,23 +18,21 @@ class LikertDecision:
 
     :ivar likert_value: Closest Likert scale value (0, 25, 50, 75, or 100)
     :ivar decision_text: Human-readable description of the decision
-    :ivar recommendation: Action recommendation based on the decision
     :ivar upper_value: The level above likert_value when the result lies exactly halfway
         between the two, None otherwise
     """
 
     likert_value: int
     decision_text: str
-    recommendation: str
     upper_value: int | None = None
 
 
-_LEVELS: dict[int, tuple[str, str]] = {
-    0: ("Strongly disagree", "Policy is not recommended and should be rejected"),
-    25: ("Rather disagree", "Policy needs significant revision before consideration"),
-    50: ("Neutral", "Policy requires further analysis and stakeholder input"),
-    75: ("Rather agree", "Policy is recommended with minor adjustments"),
-    100: ("Strongly agree", "Policy is strongly recommended for implementation"),
+_LEVELS: dict[int, str] = {
+    0: "Strongly disagree",
+    25: "Rather disagree",
+    50: "Neutral",
+    75: "Rather agree",
+    100: "Strongly agree",
 }
 
 
@@ -57,8 +55,7 @@ class LikertDecisionInterpreter:
         """
         Interpret fuzzy number using Likert scale.
 
-        Finds closest Likert value to fuzzy number's centroid and
-        generates decision text and recommendation.
+        Finds closest Likert value to fuzzy number's centroid and its decision text.
 
         :param fuzzy_number: Fuzzy triangular number to interpret
         :return: LikertDecision with interpretation results
@@ -68,11 +65,9 @@ class LikertDecisionInterpreter:
         centroid = round(fuzzy_number.centroid, 9)
         distance = min(abs(level - centroid) for level in _LEVELS)
         likert_value, *above = (level for level in _LEVELS if abs(level - centroid) == distance)
-        decision_text, recommendation = _LEVELS[likert_value]
 
         return LikertDecision(
             likert_value=likert_value,
-            decision_text=decision_text,
-            recommendation=recommendation,
+            decision_text=_LEVELS[likert_value],
             upper_value=above[0] if above else None,
         )

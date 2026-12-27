@@ -24,7 +24,7 @@ for (const { language, results } of LANGUAGES) for (const { mean, median, why } 
       route.fulfill({
         json: {
           best_compromise: at((mean + median) / 2), arithmetic_mean: at(mean), median: at(median), max_error: (median - mean) / 2,
-          num_experts: 5, agreement_level: 'moderate', likert_value: null, likert_decision: null, likert_recommendation: null,
+          num_experts: 5, agreement_level: 'moderate', likert_value: null, likert_decision: null,
           calculated_at: '2026-01-01T00:00:00Z',
         },
       }),

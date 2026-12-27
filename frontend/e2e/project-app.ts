@@ -47,7 +47,7 @@ export async function mockProject(
     ],
     'projects/p1/result': {
       best_compromise: VALUE, arithmetic_mean: VALUE, median: VALUE, max_error: 0, num_experts: 1, agreement_level: 'high',
-      likert_value: null, likert_decision: null, likert_recommendation: null, calculated_at: AT,
+      likert_value: null, likert_decision: null, calculated_at: AT,
     },
   };
   await mockApp(page, onStream);

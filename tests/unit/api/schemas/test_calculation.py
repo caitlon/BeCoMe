@@ -157,14 +157,10 @@ class TestCalculationResultResponseFromModel:
         ("verdict", "likert"),
         [
             (
-                LikertDecision(
-                    likert_value=75,
-                    decision_text="Rather agree",
-                    recommendation="Recommended with minor reservations",
-                ),
-                (75, "Rather agree", "Recommended with minor reservations"),
+                LikertDecision(likert_value=75, decision_text="Rather agree"),
+                (75, "Rather agree"),
             ),
-            (None, (None, None, None)),
+            (None, (None, None)),
         ],
         ids=["with-verdict", "without-verdict"],
     )
@@ -203,9 +199,19 @@ class TestCalculationResultResponseFromModel:
         assert response.max_error == 1.5
         assert response.num_experts == 3
         assert response.agreement_level is AgreementLevel.MODERATE
-        assert (
-            response.likert_value,
-            response.likert_decision,
-            response.likert_recommendation,
-        ) == likert
+        assert (response.likert_value, response.likert_decision) == likert
+        assert response.model_dump()["likert_recommendation"] is None
         assert response.calculated_at == result.calculated_at
+
+    def test_the_schema_marks_the_recommendation_as_deprecated(self):
+        """
+        GIVEN the schema of the result that the API documentation shows
+        WHEN the field likert_recommendation is read in it
+        THEN the schema keeps the field and marks it as deprecated
+        """
+        # WHEN
+        field = CalculationResultResponse.model_json_schema()["properties"]["likert_recommendation"]
+
+        # THEN
+        assert field["deprecated"] is True
+        assert field["description"].startswith("Always null")

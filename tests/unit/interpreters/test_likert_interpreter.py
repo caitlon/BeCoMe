@@ -25,11 +25,7 @@ class TestLikertDecision:
     def test_immutability(self):
         """Test that LikertDecision is immutable (frozen dataclass)."""
         # GIVEN
-        decision = LikertDecision(
-            likert_value=50,
-            decision_text="Neutral",
-            recommendation="Requires analysis",
-        )
+        decision = LikertDecision(likert_value=50, decision_text="Neutral")
 
         # WHEN/THEN
         with pytest.raises(AttributeError):
@@ -42,39 +38,16 @@ class TestLikertDecisionInterpreter:
     @pytest.mark.parametrize(
         "bounds,expected",
         [
-            (
-                (0, 5, 10),
-                LikertDecision(
-                    0, "Strongly disagree", "Policy is not recommended and should be rejected"
-                ),
-            ),
-            (
-                (20, 25, 30),
-                LikertDecision(
-                    25, "Rather disagree", "Policy needs significant revision before consideration"
-                ),
-            ),
-            (
-                (45, 50, 55),
-                LikertDecision(
-                    50, "Neutral", "Policy requires further analysis and stakeholder input"
-                ),
-            ),
-            (
-                (70, 75, 80),
-                LikertDecision(75, "Rather agree", "Policy is recommended with minor adjustments"),
-            ),
-            (
-                (95, 100, 100),
-                LikertDecision(
-                    100, "Strongly agree", "Policy is strongly recommended for implementation"
-                ),
-            ),
+            ((0, 5, 10), LikertDecision(0, "Strongly disagree")),
+            ((20, 25, 30), LikertDecision(25, "Rather disagree")),
+            ((45, 50, 55), LikertDecision(50, "Neutral")),
+            ((70, 75, 80), LikertDecision(75, "Rather agree")),
+            ((95, 100, 100), LikertDecision(100, "Strongly agree")),
         ],
         ids=["strongly_disagree", "rather_disagree", "neutral", "rather_agree", "strongly_agree"],
     )
     def test_interpret_all_likert_values(self, interpreter, bounds, expected):
-        """Test the value and both full texts of every level of the scale."""
+        """Test the value and the text of every level of the scale."""
         # GIVEN
         fuzzy = FuzzyTriangleNumber(*bounds)
 

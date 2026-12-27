@@ -76,7 +76,6 @@ class TestDeriveVerdict:
         assert isinstance(verdict, LikertDecision)
         assert verdict.likert_value == 75
         assert verdict.decision_text == "Rather agree"
-        assert verdict.recommendation == "Policy is recommended with minor adjustments"
 
     def test_follows_the_compromise_rather_than_the_project(self):
         """

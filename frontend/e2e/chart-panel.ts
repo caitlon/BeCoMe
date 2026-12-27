@@ -32,7 +32,7 @@ function answer(panel: Panel) {
     result: {
       best_compromise: number(best), arithmetic_mean: number(mean), median: number(median),
       max_error: Math.abs(centroid(mean) - centroid(median)) / 2, num_experts: panel.length, agreement_level: 'high',
-      likert_value: null, likert_decision: null, likert_recommendation: null, calculated_at: at,
+      likert_value: null, likert_decision: null, calculated_at: at,
     },
   };
 }
