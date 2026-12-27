@@ -27,9 +27,9 @@ const rules: Record<string, { allowed: RegExp; banned: (file: string) => RegExp[
       /(?<!\p{L})admin/iu,
       /vlastní[kc]/i,
       /vlastnictví/i,
-      /(?<!\p{L})vlastní?(?:te|t)(?!\p{L})/iu,
+      /(?<!\p{L})vlastn(?:it|íte)(?!\p{L})/iu,
       file === 'privacy.json' ? /správ[ck]\p{L}* projekt/iu : /správ[ck]/i,
-      /\p{L}\/a(?!\p{L})/u,
+      /\p{L}\/-?a(?!\p{L})/u,
       /\p{L}\(-?a\)/u,
     ],
   },
@@ -39,14 +39,34 @@ const files = Object.keys(rules).flatMap((language) =>
   readdirSync(path.join(locales, language)).map((file) => [language, file]),
 );
 
+function isBanned(language: string, file: string, text: string): boolean {
+  const { allowed, banned } = rules[language];
+  return banned(file).some((pattern) => pattern.test(text.replace(allowed, '')));
+}
+
 describe('the words for the person who leads a project', () => {
   it.each(files)('%s/%s uses none of the old ones', (language, file) => {
-    const { allowed, banned } = rules[language];
     const texts = strings(JSON.parse(readFileSync(path.join(locales, language, file), 'utf-8')));
     const found = texts
-      .filter(([, text]) => banned(file).some((pattern) => pattern.test(text.replace(allowed, ''))))
+      .filter(([, text]) => isBanned(language, file, text))
       .map(([key, text]) => `${language}/${file} ${key}: ${text}`);
 
     expect(found).toEqual([]);
+  });
+
+  it.each([
+    ['en', 'projects.json', ['The project admin', 'Your owned projects', 'Projects you own', 'Transfer ownership']],
+    ['cs', 'projects.json', ['Vlastníci projektu', 'Chcete vlastnit projekt', 'Správkyně', 'Přidal/a se', 'Pozval(a)']],
+    ['cs', 'privacy.json', ['Správce projektu']],
+  ])('refuses the old words in %s/%s', (language, file, texts) => {
+    expect(texts.filter((text) => !isBanned(language, file, text))).toEqual([]);
+  });
+
+  it.each([
+    ['en', 'caseStudies.json', ['Land owners', 'Create your own project']],
+    ['cs', 'caseStudies.json', ['Vlastníky půdy', 'Vlastní projekt', 'Spravovat projekt']],
+    ['cs', 'privacy.json', ['Správcem zde popsaných údajů']],
+  ])('lets the words of others through in %s/%s', (language, file, texts) => {
+    expect(texts.filter((text) => isBanned(language, file, text))).toEqual([]);
   });
 });

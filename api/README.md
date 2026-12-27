@@ -272,7 +272,7 @@ A missing body or `current_password` returns `422`, and a wrong password returns
 `current_password_incorrect`, leaving the account and its projects untouched. The route is limited
 to `3/minute`, the same value as the password change.
 
-A project that the body leaves out returns `409` with code `account_has_owned_projects`,
+Leaving out one of those projects returns `409` with code `account_has_owned_projects`,
 and a transfer to a non-member (a demo account counts as one) returns `422` with code
 `invalid_project_disposition`. The database work of a deletion is one transaction, so a refusal
 leaves the projects and the account as they were. The user's opinions in other projects go with the
