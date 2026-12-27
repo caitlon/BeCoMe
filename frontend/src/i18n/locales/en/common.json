@@ -111,9 +111,6 @@
   },
   "centroidChart": {
     "centroidValue": "Centroid",
-    "meanLine": "Mean (Γ)",
-    "medianLine": "Median (Ω)",
-    "compromiseLine": "Best Compromise (ΓΩMean)",
     "srSummary_one": "{{count}} expert, centroids from {{min}} to {{max}}. Mean: {{mean}}, Median: {{median}}, Best Compromise: {{compromise}}.",
     "srSummary_other": "{{count}} experts, centroids from {{min}} to {{max}}. Mean: {{mean}}, Median: {{median}}, Best Compromise: {{compromise}}."
   },

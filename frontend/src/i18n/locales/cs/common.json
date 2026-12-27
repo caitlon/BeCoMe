@@ -111,9 +111,6 @@
   },
   "centroidChart": {
     "centroidValue": "Centroid",
-    "meanLine": "Průměr (Γ)",
-    "medianLine": "Medián (Ω)",
-    "compromiseLine": "Nejlepší kompromis (ΓΩMean)",
     "srSummary_one": "{{count}} expert, centroidy od {{min}} do {{max}}. Průměr: {{mean}}, Medián: {{median}}, Nejlepší kompromis: {{compromise}}.",
     "srSummary_few": "{{count}} experti, centroidy od {{min}} do {{max}}. Průměr: {{mean}}, Medián: {{median}}, Nejlepší kompromis: {{compromise}}.",
     "srSummary_many": "{{count}} experta, centroidy od {{min}} do {{max}}. Průměr: {{mean}}, Medián: {{median}}, Nejlepší kompromis: {{compromise}}.",
