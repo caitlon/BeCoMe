@@ -1,6 +1,7 @@
-import AxeBuilder from '@axe-core/playwright';
 import { test, expect, type Page, type Request, type Route } from '@playwright/test';
 import { mockApp, openPanel, QUESTION, sse, STREAM, USER } from './assistant-app';
+import { faded, headingOrderViolations, settle, violationsOf } from './axe';
+import { expectDialogOpened } from './helpers';
 import { tabKey } from './tab-key';
 
 // The panel exists only in a build made with VITE_ASSISTANT_ENABLED=true. In CI only the
@@ -47,8 +48,6 @@ const PROJECT = {
   role: 'admin',
 };
 
-const WCAG_TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'];
-
 const streamed = (route: Route) =>
   route.fulfill({
     status: 200,
@@ -81,9 +80,7 @@ async function ask(page: Page) {
 }
 
 /** The WCAG violations inside the open panel. */
-async function auditDialog(page: Page) {
-  return (await new AxeBuilder({ page }).include('[role="dialog"]').withTags(WCAG_TAGS).analyze()).violations;
-}
+const auditDialog = (page: Page) => violationsOf(page, '[role="dialog"]');
 
 test.describe('Assistant panel', () => {
   test('streams an answer and shows its source', async ({ page }) => {
@@ -402,19 +399,54 @@ test.describe('Assistant panel', () => {
     await expect(dialog.getByRole('status')).toHaveText('Odpověď je hotová');
   });
 
-  test('draws the whole conversation in the dark theme', async ({ page }) => {
-    await page.addInitScript(() => localStorage.setItem('become-theme', 'dark'));
-    await mockApp(page, streamed);
-    await openPanel(page);
-    await expect(page.locator('html')).toHaveClass(/dark/);
+  for (const { theme, width } of [
+    { theme: 'dark', width: 1280 },
+    { theme: 'light', width: 390 },
+    { theme: 'dark', width: 390 },
+  ]) {
+    test(`an answer and its open source pass the WCAG audit, ${theme} theme, ${width} px`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 844 });
+      await page.addInitScript((value) => localStorage.setItem('become-theme', value), theme);
+      await mockApp(page, streamed);
+      await page.goto('/about');
+      await expect(page.locator('html')).toHaveClass(theme);
+      if (width < 1280) await page.getByRole('button', { name: 'Open menu' }).click();
+      await page.getByRole('button', { name: 'Assistant' }).first().click();
+      const dialog = page.getByRole('dialog', { name: 'Assistant' });
+      await expectDialogOpened(dialog);
 
-    await ask(page);
+      await ask(page);
 
-    const feed = page.getByRole('log', { name: 'Conversation' });
-    await expect(feed).toContainText('is the midpoint of the mean and the median');
-    await expect(feed.getByRole('button', { name: /Reading the result/ })).toBeVisible();
-    expect(await auditDialog(page)).toEqual([]);
-  });
+      const feed = page.getByRole('log', { name: 'Conversation' });
+      await expect(feed).toContainText('is the midpoint of the mean and the median');
+      await feed.getByRole('button', { name: /Reading the result/ }).click();
+      await expect(feed.getByText(SOURCE.snippet)).toBeVisible();
+      await expect(dialog.getByRole('status')).toHaveText('Answer ready');
+      expect(await auditDialog(page)).toEqual([]);
+    });
+  }
+
+  for (const theme of ['light', 'dark'] as const) {
+    test(`the privacy card and the tour step of the assistant pass the WCAG audit, ${theme} theme`, async ({ page }) => {
+      await page.addInitScript((value) => localStorage.setItem('become-theme', value), theme);
+      await mockApp(page, streamed);
+      await page.goto('/profile');
+      await expect(page.locator('html')).toHaveClass(theme);
+      await expect(page.getByRole('heading', { level: 2, name: 'Assistant Privacy' })).toBeVisible();
+      await settle(page);
+      expect.soft(await violationsOf(page), 'the profile').toEqual([]);
+      expect.soft(await headingOrderViolations(page), 'headings of the profile').toEqual([]);
+
+      await page.goto('/onboarding');
+      // The assistant's step joins once its part has loaded. Until then there are six steps and the sixth is the last.
+      await expect(page.getByText('Step 1 of 7', { exact: true })).toBeVisible();
+      await page.getByRole('button', { name: 'Go to step 6' }).click();
+      await expect(page.getByRole('heading', { level: 2, name: 'Ask the assistant' })).toBeVisible();
+      await faded(page);
+      expect.soft(await violationsOf(page), 'the step of the tour').toEqual([]);
+      expect.soft(await headingOrderViolations(page), 'headings of the step').toEqual([]);
+    });
+  }
 
   test('clearing asks first and then empties the conversation', async ({ page }) => {
     await mockApp(page, streamed);

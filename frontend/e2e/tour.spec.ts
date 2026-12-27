@@ -1,6 +1,7 @@
 import AxeBuilder from '@axe-core/playwright';
 import { test, expect, type Locator, type Page } from '@playwright/test';
 import { mockApp } from './assistant-app';
+import { faded } from './axe';
 
 const WINDOWS = [
   { width: 320, height: 256 },
@@ -19,12 +20,6 @@ async function openTour(page: Page, language: string) {
 }
 
 const visibleTitle = (page: Page) => page.locator('main :is(h1:not(.sr-only), h2)');
-
-/** Waits for the parts of the step to come in: one that still waits sits below its place. The particles are empty. */
-const cameIn = (page: Page) =>
-  page.waitForFunction(() =>
-    [...document.querySelectorAll<HTMLElement>('main [style*="opacity"]:not(:empty)')].every((el) => el.style.opacity === '1'),
-  );
 
 /** The title of a new step stands right under the bars, and the room kept for a focus follows them. */
 async function expectLaidOut(page: Page, where: string) {
@@ -89,7 +84,8 @@ for (const viewport of WINDOWS) {
           const where = `step ${step}`;
           await expect(page.getByText(counter(step))).toBeVisible();
           await expect(visibleTitle(page)).toBeVisible();
-          await cameIn(page);
+          // A part that still waits to come in sits below its place.
+          await faded(page);
 
           await expectLaidOut(page, where);
           const room = await freeRoom(page);
@@ -213,7 +209,7 @@ test.describe('the keys and the headings of the tour', () => {
     for (let step = 1; ; step++) {
       await expect(page.getByText(counter(step))).toBeVisible();
       await expect(visibleTitle(page)).toBeVisible();
-      await cameIn(page);
+      await faded(page);
 
       const { violations } = await new AxeBuilder({ page }).withRules(['page-has-heading-one', 'region']).analyze();
       expect(violations, `step ${step}`).toEqual([]);
@@ -243,7 +239,7 @@ test.describe('a wrong estimate in the tour', () => {
     await openTour(page, 'en');
     await page.getByRole('button', { name: 'Go to step 4' }).press('Enter');
     await expect(fields(page).lower).toBeVisible();
-    await cameIn(page);
+    await faded(page);
   }
 
   async function retype(page: Page, field: Locator, text: string) {

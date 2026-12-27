@@ -1,25 +1,13 @@
 import { test, expect, type Page } from '@playwright/test';
 import { USER } from './assistant-app';
-import { mockProject } from './project-app';
+import { member, mockProject, opinion, SENT_INVITATION } from './project-app';
 
 const AT = '2026-01-01T00:00:00Z';
-const member = (id: string, first: string, last: string, role: string) => ({
-  user_id: id, email: `${first.toLowerCase()}@example.org`, first_name: first, last_name: last, photo_url: null, role, joined_at: AT,
-});
 const MEMBERS = [
   member(USER.id, USER.first_name, USER.last_name, 'admin'),
   member('u2', 'Jana', 'Svobodova', 'expert'),
   member('u3', 'Petr', 'Novak', 'expert'),
 ];
-const INVITATION = {
-  id: 'i1', project_id: 'p1', project_name: 'Budget', invitee_id: 'u4', invitee_email: 'lucie@example.org',
-  invitee_first_name: 'Lucie', invitee_last_name: 'Vesela', created_at: AT,
-};
-const opinion = (id: string, user: (typeof MEMBERS)[number]) => ({
-  id, user_id: user.user_id, user_email: user.email, user_first_name: user.first_name, user_last_name: user.last_name,
-  position: 'Analyst', lower_bound: 40, peak: 45, upper_bound: 50, centroid: 45, created_at: AT, updated_at: AT,
-});
-
 const WORDS = {
   en: {
     opinions: 'Expert opinions table', teamTable: 'Team members table', team: 'Team', calculations: 'Supporting calculations',
@@ -40,7 +28,7 @@ async function openProject(page: Page, language: 'en' | 'cs', values?: Record<st
   await mockProject(page);
   const answers = {
     members: MEMBERS,
-    invitations: [INVITATION],
+    invitations: [SENT_INVITATION],
     opinions: [opinion('o1', MEMBERS[0]), opinion('o2', MEMBERS[1])],
     ...(values && { result: { ...RESULT, ...values } }),
   };

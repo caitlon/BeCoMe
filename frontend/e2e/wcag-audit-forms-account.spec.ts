@@ -1,12 +1,10 @@
-import AxeBuilder from '@axe-core/playwright';
 import { test, expect, type Page } from '@playwright/test';
 
+import { faded, violationsOf } from './axe';
 import { expectMarks, openSignedIn } from './form-helpers';
 import { expectDialogOpened } from './helpers';
 
 /** `wcag-audit-forms.spec.ts` for the forms behind a sign-in: axe, and the marks as painted. */
-
-const WCAG_TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'];
 
 const openDialog = async (page: Page, button: string) => {
   await page.getByRole('button', { name: button }).click();
@@ -71,14 +69,9 @@ for (const theme of ['light', 'dark'] as const) {
           await expect(strip).toBeVisible();
           // The focus ring would be measured in place of the border.
           await page.locator(`#${form.marked}`).blur();
-          // The card fades in, and half-faded text has a contrast of its own.
-          await page.waitForFunction(() =>
-            [...document.querySelectorAll<HTMLElement>('main [style*="opacity"]')].every((el) => el.style.opacity === '1'),
-          );
+          await faded(page);
 
-          const results = await new AxeBuilder({ page }).withTags(WCAG_TAGS).analyze();
-
-          expect(results.violations).toEqual([]);
+          expect(await violationsOf(page)).toEqual([]);
           await expectMarks(page, strip.locator('..'), form.marked);
         });
       }

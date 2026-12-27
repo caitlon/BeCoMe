@@ -1,6 +1,6 @@
-import AxeBuilder from '@axe-core/playwright';
 import { test, expect, type Page } from '@playwright/test';
 
+import { faded, violationsOf } from './axe';
 import { bestPaintedContrast, boxOf, settled } from './contrast';
 import { estimate, openProject, save } from './opinion-page';
 
@@ -9,7 +9,6 @@ import { estimate, openProject, save } from './opinion-page';
  * border and the icon of a number field.
  */
 
-const WCAG_TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'];
 /** WCAG 1.4.11: what tells a state apart needs 3:1. */
 const MARK = 3;
 
@@ -18,10 +17,7 @@ async function openWithErrors(page: Page, theme: 'light' | 'dark') {
   await openProject(page);
   await save(page).click();
   await expect(page.getByText("This form can't be sent yet. Check the 4 fields marked above.")).toBeVisible();
-  // The page fades in, and half-faded text has a contrast of its own.
-  await page.waitForFunction(() =>
-    [...document.querySelectorAll<HTMLElement>('main [style*="opacity"]')].every((el) => el.style.opacity === '1'),
-  );
+  await faded(page);
 }
 
 for (const theme of ['light', 'dark'] as const) {
@@ -32,9 +28,7 @@ for (const theme of ['light', 'dark'] as const) {
       test('has no violations', async ({ page }) => {
         await openWithErrors(page, theme);
 
-        const results = await new AxeBuilder({ page }).withTags(WCAG_TAGS).analyze();
-
-        expect(results.violations).toEqual([]);
+        expect(await violationsOf(page)).toEqual([]);
       });
     });
   }
