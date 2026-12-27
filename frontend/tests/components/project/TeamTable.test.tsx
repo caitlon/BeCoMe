@@ -107,11 +107,12 @@ describe('TeamTable - Pending Invitations', () => {
     expect(screen.getByText('Cher')).toBeInTheDocument();
   });
 
-  it('dims the data cells of an invitation row but not the revoke button cell', () => {
+  it('draws an invitation row in the muted colour, with nothing faded', () => {
     const invitations = [
       createProjectInvitation({
         invitee_first_name: 'Sophie',
         invitee_last_name: 'Wagner',
+        invitee_email: 'sophie@example.com',
       }),
     ];
 
@@ -124,11 +125,16 @@ describe('TeamTable - Pending Invitations', () => {
       />,
     );
 
-    const row = screen.getByText('Sophie Wagner').closest('tr');
-    expect(row).not.toHaveClass('opacity-50');
-    expect(screen.getByText('Sophie Wagner').closest('td')).toHaveClass('opacity-50');
-    const revokeButton = screen.getByRole('button', { name: /revoke the invitation for sophie wagner/i });
-    expect(revokeButton.closest('td')).not.toHaveClass('opacity-50');
+    const row = screen.getByText('Sophie Wagner').closest('tr')!;
+    // The button's own disabled state is a variant class, which fades nothing by itself.
+    const faded = [row, ...row.querySelectorAll('*')].filter((element) =>
+      [...element.classList].some((name) => name.startsWith('opacity-')),
+    );
+    expect(faded).toEqual([]);
+    expect(screen.getByText('Sophie Wagner').closest('th')).toHaveClass('text-muted-foreground');
+    expect(screen.getByText('sophie@example.com')).toHaveClass('text-muted-foreground');
+    expect(screen.getByText('Invited')).toHaveClass('text-muted-foreground');
+    expect(screen.getByText('Invited')).not.toHaveClass('text-foreground');
   });
 });
 
@@ -139,7 +145,7 @@ describe('TeamTable - Revoke Invitation', () => {
     invitee_last_name: 'Wagner',
   });
 
-  it('calls onRevokeInvitation with the invitation id when the admin clicks revoke', async () => {
+  it('calls onRevokeInvitation with the invitation when the admin clicks revoke', async () => {
     const user = userEvent.setup();
     const onRevokeInvitation = vi.fn();
 
@@ -157,7 +163,7 @@ describe('TeamTable - Revoke Invitation', () => {
     );
 
     expect(onRevokeInvitation).toHaveBeenCalledTimes(1);
-    expect(onRevokeInvitation).toHaveBeenCalledWith('inv-7');
+    expect(onRevokeInvitation).toHaveBeenCalledWith(invitation);
   });
 
   it('shows no revoke button to a non-admin', () => {
@@ -204,6 +210,34 @@ describe('TeamTable - Row Semantics', () => {
     }
   });
 
+  it('heads each row with the name of the person alone', () => {
+    render(
+      <TeamTable
+        {...baseProps}
+        members={members}
+        pendingInvitations={[createProjectInvitation({ invitee_first_name: 'Sophie', invitee_last_name: 'Wagner' })]}
+      />
+    );
+
+    expect(screen.getAllByRole('rowheader').map((header) => header.textContent)).toEqual([
+      expect.stringMatching(/^JS\s*Jane Smith$/),
+      expect.stringMatching(/^SW\s*Sophie Wagner$/),
+    ]);
+    expect(screen.getByRole('rowheader', { name: 'Jane Smith' })).toBeInTheDocument();
+    expect(screen.getByRole('rowheader', { name: 'Sophie Wagner' })).toBeInTheDocument();
+  });
+
+  it.each([
+    ['en', 'View profile'],
+    ['cs', 'Zobrazit profil'],
+  ] as const)('describes what the name button does, in %s', async (language, description) => {
+    await setLanguage(language);
+    render(<TeamTable {...baseProps} members={members} pendingInvitations={[]} />);
+
+    expect(screen.getByRole('button', { name: 'Jane Smith' })).toHaveAccessibleDescription(description);
+    expect(screen.getByText(description)).not.toBeVisible();
+  });
+
   it('gives the actions column header an accessible name', () => {
     render(<TeamTable {...baseProps} members={members} pendingInvitations={[]} />);
 
@@ -226,7 +260,7 @@ describe('TeamTable - Row Semantics', () => {
       />
     );
 
-    expect(screen.getByRole('button', { name: /view profile of jane smith/i })).toHaveAttribute(
+    expect(screen.getByRole('button', { name: 'Jane Smith' })).toHaveAttribute(
       'aria-current',
       'true'
     );
@@ -243,7 +277,7 @@ describe('TeamTable - Member Row Interaction', () => {
 
     render(<TeamTable {...baseProps} members={members} pendingInvitations={[]} onMemberClick={onMemberClick} />);
 
-    await user.click(screen.getByRole('button', { name: /view profile of jane smith/i }));
+    await user.click(screen.getByRole('button', { name: 'Jane Smith' }));
 
     expect(onMemberClick).toHaveBeenCalledTimes(1);
     expect(onMemberClick).toHaveBeenCalledWith(members[0]);
@@ -280,7 +314,7 @@ describe('TeamTable - Member Row Interaction', () => {
     render(<TeamTable {...baseProps} members={members} pendingInvitations={[]} onMemberClick={onMemberClick} />);
 
     await user.tab();
-    expect(screen.getByRole('button', { name: /view profile of jane smith/i })).toHaveFocus();
+    expect(screen.getByRole('button', { name: 'Jane Smith' })).toHaveFocus();
 
     await user.keyboard('{Enter}');
 
@@ -313,7 +347,7 @@ describe('TeamTable - Member Row Interaction', () => {
     render(<TeamTable {...baseProps} members={members} pendingInvitations={[]} />);
 
     await user.tab();
-    expect(screen.getByRole('button', { name: /view profile of jane smith/i })).toHaveFocus();
+    expect(screen.getByRole('button', { name: 'Jane Smith' })).toHaveFocus();
     await user.tab();
     expect(screen.getByRole('button', { name: /make jane smith the owner/i })).toHaveFocus();
     await user.tab();
@@ -340,7 +374,7 @@ describe('TeamTable - Member Row Interaction', () => {
 
     await user.click(screen.getByRole('button', { name: /remove jane smith from team/i }));
 
-    expect(onRemove).toHaveBeenCalledWith('user-2');
+    expect(onRemove).toHaveBeenCalledWith(members[0]);
     expect(onMemberClick).not.toHaveBeenCalled();
   });
 });
@@ -370,7 +404,7 @@ describe('TeamTable - E-mail column', () => {
     expect(screen.queryByRole('columnheader', { name: 'Email' })).not.toBeInTheDocument();
     expect(screen.getAllByRole('columnheader')).toHaveLength(3);
     for (const row of screen.getAllByRole('row').slice(1)) {
-      expect(row.querySelectorAll('td')).toHaveLength(3);
+      expect(row.querySelectorAll('th, td')).toHaveLength(3);
     }
   });
 

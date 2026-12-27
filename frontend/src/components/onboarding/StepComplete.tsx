@@ -17,12 +17,12 @@ export function StepComplete() {
   );
 
   return (
-    <div className="flex flex-col items-center justify-center text-center px-6 py-12">
+    <div className="flex flex-col items-center justify-center text-center px-6 py-12 low:py-2">
       <motion.div
         initial={{ scale: 0 }}
         animate={{ scale: 1 }}
         transition={{ type: "spring", duration: 0.8, bounce: 0.5 }}
-        className="mb-8"
+        className="mb-8 low:hidden"
       >
         <div className="w-16 h-16 rounded-full bg-success/10 flex items-center justify-center">
           <CheckCircle2 className="icon-lg text-success" role="img" aria-label={t("steps.complete.iconLabel")} />

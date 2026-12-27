@@ -1,9 +1,15 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { screen } from '@testing-library/react';
+import { act, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { render, framerMotionMock } from '@tests/utils';
 import Onboarding from '@/pages/Onboarding';
 import { slideVariants } from '@/pages/onboarding-utils';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
 
 const { mockNavigate, mockPathname } = vi.hoisted(() => ({
   mockNavigate: vi.fn(),
@@ -33,11 +39,22 @@ describe('Onboarding', () => {
     expect(screen.getByText('Welcome to BeCoMe')).toBeInTheDocument();
   });
 
-  it('Previous button is disabled on step 1', () => {
+  it('Previous button ignores a press on step 1', async () => {
+    const user = userEvent.setup();
     render(<Onboarding />, { initialEntries: ['/onboarding'] });
-
     const prevButton = screen.getByRole('button', { name: /previous/i });
-    expect(prevButton).toBeDisabled();
+    expect(prevButton).toHaveAttribute('aria-disabled', 'true');
+
+    // What a press handler throws reaches only the window.
+    const onError = vi.fn();
+    globalThis.addEventListener('error', onError);
+
+    act(() => prevButton.focus());
+    await user.keyboard('{Enter}');
+
+    globalThis.removeEventListener('error', onError);
+    expect(onError).not.toHaveBeenCalled();
+    expect(screen.getByText('Welcome to BeCoMe')).toBeInTheDocument();
   });
 
   it('Next button advances to step 2', async () => {
@@ -61,6 +78,67 @@ describe('Onboarding', () => {
     // Go back
     await user.click(screen.getByRole('button', { name: /previous/i }));
     expect(screen.getByText('Welcome to BeCoMe')).toBeInTheDocument();
+  });
+
+  // A browser drops the focus of a button that turns disabled, happy-dom does not.
+  it('Previous button keeps the focus when it leads to step 1', async () => {
+    const user = userEvent.setup();
+    render(<Onboarding />, { initialEntries: ['/onboarding'] });
+    await user.click(screen.getByRole('button', { name: /get started/i }));
+    const prevButton = screen.getByRole('button', { name: /previous/i });
+    expect(prevButton).not.toHaveAttribute('aria-disabled');
+
+    act(() => prevButton.focus());
+    await user.keyboard('{Enter}');
+
+    expect(screen.getByText('Welcome to BeCoMe')).toBeInTheDocument();
+    expect(prevButton).toHaveFocus();
+    expect(prevButton).toBeEnabled();
+  });
+
+  it('the last step keeps the focus on the button that led to it', async () => {
+    const user = userEvent.setup();
+    render(<Onboarding />, { initialEntries: ['/onboarding'] });
+    act(() => screen.getByRole('button', { name: /get started/i }).focus());
+
+    await user.keyboard('{Enter}{Enter}{Enter}{Enter}{Enter}');
+
+    expect(screen.getByRole('button', { name: 'Go to Projects' })).toHaveFocus();
+  });
+
+  it.each(['{ArrowRight}', '{ArrowLeft}'])('%s pressed on a control of the step keeps the focus on the page', async (arrow) => {
+    const user = userEvent.setup();
+    render(<Onboarding />, { initialEntries: ['/onboarding'] });
+    await user.click(screen.getByRole('button', { name: /go to step 3/i }));
+    act(() => within(screen.getByRole('main')).getAllByRole('button')[0].focus());
+
+    await user.keyboard(arrow);
+
+    expect(screen.getByRole('main')).toHaveFocus();
+    expect(screen.getByRole('main')).toHaveAttribute('tabindex', '-1');
+  });
+
+  it('an arrow pressed on the bar below the step moves no focus', async () => {
+    const user = userEvent.setup();
+    render(<Onboarding />, { initialEntries: ['/onboarding'] });
+    const next = screen.getByRole('button', { name: /get started/i });
+    act(() => next.focus());
+
+    await user.keyboard('{ArrowRight}');
+
+    expect(next).toHaveFocus();
+  });
+
+  it('starts a new step at the top of the page and leaves the first load where it is', async () => {
+    const scrollTo = vi.spyOn(globalThis, 'scrollTo').mockImplementation(() => {});
+    const user = userEvent.setup();
+    render(<Onboarding />, { initialEntries: ['/onboarding'] });
+    expect(scrollTo).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole('button', { name: /get started/i }));
+
+    expect(scrollTo).toHaveBeenCalledExactlyOnceWith(0, 0);
+    scrollTo.mockRestore();
   });
 
   it('clicking step dot navigates to that step', async () => {
@@ -123,11 +201,11 @@ describe('Onboarding', () => {
     const user = userEvent.setup();
     render(<Onboarding />, { initialEntries: ['/onboarding'] });
 
-    expect(screen.getByText(/step 1 of 6/i)).toBeInTheDocument();
+    expect(screen.getByText('Step 1 of 6')).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: /go to step 4/i }));
 
-    expect(screen.getByText(/step 4 of 6/i)).toBeInTheDocument();
+    expect(screen.getByText('Step 4 of 6')).toBeInTheDocument();
   });
 
   it('renders progress bar element', () => {
@@ -205,6 +283,17 @@ describe('Onboarding - Keyboard Navigation', () => {
     expect(mockNavigate).toHaveBeenCalledWith('/projects');
   });
 
+  it('keeps Escape in a field a person can type into', async () => {
+    const user = userEvent.setup();
+    render(<Onboarding />, { initialEntries: ['/onboarding'] });
+    await user.click(screen.getByRole('button', { name: /go to step 4/i }));
+
+    await user.click(screen.getByLabelText('Lower Bound'));
+    await user.keyboard('{Escape}');
+
+    expect(mockNavigate).not.toHaveBeenCalled();
+  });
+
   it('keyboard events are ignored when focus is in an input', async () => {
     const user = userEvent.setup();
     render(<Onboarding />, { initialEntries: ['/onboarding'] });
@@ -220,6 +309,85 @@ describe('Onboarding - Keyboard Navigation', () => {
 
     // Should still be on step 2 (keyboard nav skipped)
     expect(screen.getByText('Create a Project')).toBeInTheDocument();
+
+    // A click on a label puts the focus there too, and Escape still leaves the tour
+    await user.click(screen.getByText('Project Name'));
+    expect(inputs[0]).toHaveFocus();
+    await user.keyboard('{Escape}');
+    expect(mockNavigate).toHaveBeenCalledWith('/projects');
+  });
+
+  it('an Escape that an open menu has used does not leave the tour', async () => {
+    const user = userEvent.setup();
+    render(
+      <>
+        <DropdownMenu defaultOpen>
+          <DropdownMenuTrigger>Account</DropdownMenuTrigger>
+          <DropdownMenuContent>
+            <DropdownMenuItem>Profile</DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+        <Onboarding />
+      </>,
+      { initialEntries: ['/onboarding'] },
+    );
+
+    await user.keyboard('{Escape}');
+
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+    expect(mockNavigate).not.toHaveBeenCalled();
+
+    await user.keyboard('{Escape}');
+
+    expect(mockNavigate).toHaveBeenCalledWith('/projects');
+  });
+
+  it.each([
+    ['a menu', { role: 'menu' }],
+    ['a dialog', { role: 'dialog' }],
+    ['an alert dialog', { role: 'alertdialog' }],
+  ])('an arrow pressed inside %s does not turn the step', async (_, layer) => {
+    const user = userEvent.setup();
+    render(
+      <>
+        <div {...layer}>
+          <button type="button">Inside</button>
+        </div>
+        <Onboarding />
+      </>,
+      { initialEntries: ['/onboarding'] },
+    );
+    await user.click(screen.getByRole('button', { name: /go to step 2/i }));
+    act(() => screen.getByRole('button', { name: 'Inside' }).focus());
+
+    await user.keyboard('{ArrowRight}{ArrowLeft}{ArrowLeft}');
+
+    expect(screen.getByText('Step 2 of 6')).toBeInTheDocument();
+  });
+
+  it('an arrow does not turn the step while the phone menu is open, wherever the focus is', async () => {
+    const user = userEvent.setup();
+    render(
+      <>
+        <div id="mobile-menu" />
+        <Onboarding />
+      </>,
+      { initialEntries: ['/onboarding'] },
+    );
+
+    await user.keyboard('{ArrowRight}');
+
+    expect(screen.getByText('Step 1 of 6')).toBeInTheDocument();
+  });
+
+  it.each(['Alt', 'Control', 'Meta', 'Shift'])('an arrow with %s is left to the browser', async (modifier) => {
+    const user = userEvent.setup();
+    render(<Onboarding />, { initialEntries: ['/onboarding'] });
+    await user.click(screen.getByRole('button', { name: /go to step 2/i }));
+
+    await user.keyboard(`{${modifier}>}{ArrowLeft}{/${modifier}}`);
+
+    expect(screen.getByText('Step 2 of 6')).toBeInTheDocument();
   });
 
   it('clicking step dot backward sets negative direction', async () => {
@@ -233,6 +401,32 @@ describe('Onboarding - Keyboard Navigation', () => {
     // Go backward to step 1 via step dot
     await user.click(screen.getByRole('button', { name: /go to step 1/i }));
     expect(screen.getByText('Welcome to BeCoMe')).toBeInTheDocument();
+  });
+});
+
+describe('Onboarding - Announcements', () => {
+  it('says each new step once, in a region that stays, and nothing on the first load', async () => {
+    const user = userEvent.setup();
+    render(<Onboarding />, { initialEntries: ['/onboarding'] });
+    const region = screen.getByRole('status');
+    expect(region).toBeEmptyDOMElement();
+    const said: string[] = [];
+    const watch = new MutationObserver(() => said.push(region.textContent ?? ''));
+    watch.observe(region, { childList: true, characterData: true, subtree: true });
+
+    for (const name of [/get started/i, /previous/i, /get started/i]) {
+      await user.click(screen.getByRole('button', { name }));
+    }
+
+    expect(screen.getByRole('status')).toBe(region);
+    await vi.waitFor(() =>
+      expect(said).toEqual([
+        'Step 2 of 6: Create a Project',
+        'Step 1 of 6: Welcome to BeCoMe',
+        'Step 2 of 6: Create a Project',
+      ]),
+    );
+    watch.disconnect();
   });
 });
 

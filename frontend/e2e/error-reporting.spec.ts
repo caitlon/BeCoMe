@@ -36,15 +36,15 @@ test('an error from before the tracker has loaded is reported', async ({ page })
   // hand, because WebKit hides the error of a script that Playwright adds.
   await page.addInitScript(() => {
     document.addEventListener('DOMContentLoaded', () => {
-      const error = new Error('an early error');
+      const error = new Error('Load failed');
       window.dispatchEvent(new ErrorEvent('error', { error, message: error.message }));
     });
   });
 
   await page.goto(`${app.origin}/about`);
 
-  await expect.poll(() => reports.filter((report) => report.includes('an early error'))).toHaveLength(1);
-  expect(reports.find((report) => report.includes('an early error'))).toContain('"handled":false');
+  await expect.poll(() => reports.filter((report) => report.includes('Load failed'))).toHaveLength(1);
+  expect(reports.find((report) => report.includes('Load failed'))).toContain('"handled":false');
   await expect(page.getByRole('heading', { level: 1, name: 'About BeCoMe' })).toBeVisible();
 });
 
@@ -63,8 +63,8 @@ test('the tracker loads after the page and reports what comes later', async ({ p
 
   await page.evaluate(() => {
     setTimeout(() => {
-      throw new Error('a late error');
+      throw new Error('Network request failed');
     });
   });
-  await expect.poll(() => reports.filter((report) => report.includes('a late error'))).toHaveLength(1);
+  await expect.poll(() => reports.filter((report) => report.includes('Network request failed'))).toHaveLength(1);
 });

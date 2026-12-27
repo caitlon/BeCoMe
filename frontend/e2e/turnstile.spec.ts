@@ -28,6 +28,24 @@ const FAKE_TURNSTILE = `
   };
 `;
 
+/** The widget's frame as Cloudflare draws it: of another origin, inside a closed shadow root. */
+const FRAMED_TURNSTILE = `
+  window.turnstile = {
+    render: (container) => {
+      container.dataset.testid = 'bot-check';
+      const frame = document.createElement('iframe');
+      frame.style.cssText = 'display:block;width:300px;height:65px;border:0';
+      frame.onload = () => { window.widgetFrameLoaded = true; };
+      frame.src = 'https://bot-check.invalid/widget';
+      const host = container.appendChild(document.createElement('div'));
+      host.attachShadow({ mode: 'closed' }).append(frame);
+      return 'widget-1';
+    },
+    reset: () => {},
+    remove: () => {},
+  };
+`;
+
 type FakeWidgetWindow = Window & {
   turnstileWidget: { callback: (token: string) => void; 'error-callback': () => void };
 };
@@ -57,6 +75,29 @@ const failWidget = (page: Page) =>
   page.evaluate(() => (window as unknown as FakeWidgetWindow).turnstileWidget['error-callback']());
 const signInButton = (page: Page) => page.getByRole('button', { name: 'Sign In' });
 
+/**
+ * Opens the sign-in form under the framed widget, on a window too low to centre the card, with an
+ * address that will not pass still in its field. Leaving the field then moves the button down by the
+ * whole height of the error line, and a release near the button's old upper edge lands on the frame.
+ * Scroll anchoring, switched off here, would keep the button under the pointer in Chromium and Firefox.
+ */
+async function openFramedForm(page: Page) {
+  await page.setViewportSize({ width: 667, height: 375 });
+  await page.route('**/api/v1/**', (route) => route.fulfill({ status: 401, json: { detail: 'Not signed in' } }));
+  await page.route('https://bot-check.invalid/**', (route) => route.fulfill({ contentType: 'text/html', body: '' }));
+  await page.route('https://challenges.cloudflare.com/turnstile/v0/api.js*', (route) =>
+    route.fulfill({ contentType: 'application/javascript', body: FRAMED_TURNSTILE }),
+  );
+  await page.goto(`${app.origin}/login`);
+  await page.waitForFunction(() => 'widgetFrameLoaded' in window);
+  await page.addStyleTag({ content: '* { overflow-anchor: none !important; }' });
+  const email = page.getByPlaceholder('you@example.com');
+  await email.fill('anna@');
+  return email;
+}
+
+const unsent = (page: Page) => page.getByText("This form can't be sent yet. Check the 2 fields marked above.");
+
 test.describe('The sign-in form with the bot check', () => {
   test('sends one request with the token once there is one', async ({ page }) => {
     const tokens = await openFilledForm(page);
@@ -72,6 +113,41 @@ test.describe('The sign-in form with the bot check', () => {
     expect(tokens).toEqual(['e2e-token']);
   });
 
+  test("judges the first press though the left field's error moves the button under the check's frame", async ({
+    page,
+  }) => {
+    const email = await openFramedForm(page);
+
+    await signInButton(page).hover({ position: { x: 40, y: 4 } });
+    const pressed = (await signInButton(page).boundingBox())!;
+    await page.mouse.down();
+    await page.waitForTimeout(100);
+    const held = (await page.getByTestId('bot-check').boundingBox())!;
+    expect(held.y + held.height - pressed.y).toBeGreaterThan(4);
+    await page.mouse.up();
+
+    await expect(unsent(page)).toBeVisible();
+    await expect(email).toBeFocused();
+  });
+
+  test.describe('by touch', () => {
+    // Firefox's emulated tap keeps its click without any help, and of the three only WebKit's reaches the frame.
+    test.use({ hasTouch: true });
+
+    test("judges the first tap though the left field's error moves the button under the check's frame", async ({
+      page,
+    }) => {
+      const email = await openFramedForm(page);
+      await signInButton(page).scrollIntoViewIfNeeded();
+      const button = (await signInButton(page).boundingBox())!;
+
+      await page.touchscreen.tap(button.x + 40, button.y + 4);
+
+      await expect(unsent(page)).toBeVisible();
+      await expect(email).toBeFocused();
+    });
+  });
+
   test('says so and sends nothing when the check fails', async ({ page }) => {
     const tokens = await openFilledForm(page);
 
@@ -80,10 +156,13 @@ test.describe('The sign-in form with the bot check', () => {
 
     await failWidget(page);
 
-    // The widget's own line says the same, so the toast is looked for among the list items.
+    // Told once, by the widget's own line: an alert, and no toast beside it.
+    await expect(page.getByRole('alert')).toHaveText(
+      "We couldn't confirm you are human. Try again, and reload the page if it keeps failing.",
+    );
     await expect(
-      page.getByRole('listitem').filter({ hasText: "We couldn't confirm you are human. Try again" }),
-    ).toBeVisible();
+      page.getByRole('listitem').filter({ hasText: "We couldn't confirm you are human" }),
+    ).toHaveCount(0);
     await expect(signInButton(page)).toBeEnabled();
     expect(tokens).toEqual([]);
   });

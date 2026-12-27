@@ -130,7 +130,7 @@ test.describe('documentation screenshots', () => {
     // promises; the second says the frame stopped at the card, because an ancestor that
     // is too high still screenshots happily and just quietly includes the neighbours.
     await expect(resultCard.getByText('14.31', { exact: true })).toBeVisible();
-    await expect(resultCard.getByTestId('landscape-best-label')).toHaveCount(0);
+    await expect(resultCard.getByTestId('best-label')).toHaveCount(0);
     await resultCard.screenshot({ path: `${IMG}/project-results.png` });
 
     const triangleTab = page.getByRole('tab', { name: 'Triangle' });
@@ -140,7 +140,7 @@ test.describe('documentation screenshots', () => {
     await page.waitForTimeout(600);
 
     // The card rather than the window: a viewport shot cuts the chart off at the fold,
-    // and the guide points at the legend, which is the part that gets cut. Two levels
+    // and the part that gets cut is the foot of it, with the checkbox. Two levels
     // up, because the title sits in a header inside the card; one level produced a
     // 2.5 KB strip of the heading and nothing else, and it produced it silently.
     const viz = page.getByRole('heading', { name: 'Visualization' }).locator('../..');

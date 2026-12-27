@@ -7,7 +7,9 @@
   "buttons": {
     "newProject": "Nový projekt",
     "decline": "Odmítnout",
+    "declineNamed": "Odmítnout: {{name}}",
     "accept": "Přijmout pozvánku",
+    "acceptNamed": "Přijmout pozvánku: {{name}}",
     "loadMore": "Načíst další"
   },
   "empty": {
@@ -20,7 +22,7 @@
     "description": "Při načítání došlo k chybě. Zkontrolujte připojení a zkuste to znovu."
   },
   "dropdown": {
-    "openMenu": "Možnosti projektu",
+    "openMenuFor": "Možnosti projektu: {{name}}",
     "viewProject": "Zobrazit projekt",
     "inviteExpert": "Pozvat experta",
     "deleteProject": "Smazat projekt"
@@ -65,8 +67,6 @@
   "toast": {
     "error": "Chyba",
     "loadProjectFailed": "Nepodařilo se načíst projekt",
-    "invalidNumbers": "Zadejte prosím platná čísla",
-    "lowerPeakUpper": "Hodnoty musí splňovat: dolní ≤ vrchol ≤ horní",
     "scaleRange": "Hodnoty musí být v rozsahu škály: {{min}}–{{max}}",
     "opinionSaved": "Názor uložen",
     "saveFailed": "Nepodařilo se uložit",
@@ -145,7 +145,8 @@
     "deleteOpinion": "Smazat můj názor",
     "hintPositionRequired": "Vyplňte pozici pro uložení",
     "hintPositionTooLong": "Pozice může mít nejvýše {{max}} znaků",
-    "hintFieldsRequired": "Vyplňte všechna pole odhadu",
+    "lowerAbovePeak": "Dolní mez nesmí být nad vrcholem",
+    "upperBelowPeak": "Horní mez nesmí být pod vrcholem",
     "hintNoChanges": "Žádné změny k uložení",
     "otherOpinions": "Ostatní názory",
     "noOtherOpinions": "Zatím žádné další názory",
@@ -189,6 +190,25 @@
     "confirm": "Opustit projekt",
     "leaving": "Opouštění..."
   },
+  "deleteOpinion": {
+    "title": "Smazat váš názor?",
+    "description": "Vaše pozice a odhad budou odstraněny a výsledek se přepočítá bez nich. Nový názor můžete zadat později.",
+    "confirm": "Smazat názor",
+    "deleting": "Mazání..."
+  },
+  "revokeInvitation": {
+    "title": "Zrušit pozvánku?",
+    "description": "Uživatel {{name}} se přes ni už nebude moci připojit k projektu. Můžete ho pozvat znovu.",
+    "confirm": "Zrušit pozvánku",
+    "keep": "Ponechat pozvánku",
+    "revoking": "Rušení..."
+  },
+  "removeMember": {
+    "title": "Odebrat z projektu?",
+    "description": "Uživatel {{name}} ztratí přístup k projektu. Jeho názor, pokud ho zadal, se odstraní a výsledek se přepočítá bez něj.",
+    "confirm": "Odebrat člena",
+    "removing": "Odebírání..."
+  },
   "transferOwnership": {
     "title": "Předat vlastnictví?",
     "description": "{{name}} se stane správcem projektu a vy se stanete expertem. Projekt už nebudete moci spravovat.",
@@ -200,7 +220,7 @@
     "opinion": "Názor",
     "noOpinion": "Názor zatím neodevzdán",
     "joined": "Přidal/a se",
-    "viewProfile": "Zobrazit profil {{name}}",
+    "viewProfile": "Zobrazit profil",
     "dialogDescription": "Profil člena týmu a expertní názor"
   },
   "create": {
@@ -222,13 +242,11 @@
     "creating": "Vytváření...",
     "dialogDescription": "Nastavte nový projekt s názvem, popisem a škálou",
     "successTitle": "Projekt vytvořen",
-    "errorTitle": "Chyba",
     "validation": {
       "nameRequired": "Název je povinný",
       "nameMaxLength": "Název může mít maximálně 255 znaků",
       "descriptionMaxLength": "Popis může mít maximálně {{max}} znaků",
       "unitMaxLength": "Jednotka může mít maximálně 50 znaků",
-      "numberRequired": "Zadejte číslo",
       "numberOutOfRange": "Zadejte číslo od -10¹⁵ do 10¹⁵",
       "maxGreaterMin": "Maximum musí být větší než minimum"
     }
@@ -246,7 +264,6 @@
     "done": "Hotovo",
     "successTitle": "Pozvánka vytvořena",
     "successDescription": "Pozvánka se neposílá e-mailem. Expert ji uvidí v záložce \"Pozvánky\".",
-    "errorTitle": "Pozvání selhalo",
     "errorMessage": "Nepodařilo se vytvořit pozvánku",
     "validation": {
       "emailInvalid": "Neplatná e-mailová adresa",

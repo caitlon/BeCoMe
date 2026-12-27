@@ -1,7 +1,7 @@
 import "@/i18n/english/caseStudies";
 import { useParams, Link } from "react-router";
 import { m as motion } from "framer-motion";
-import { useTranslation } from "react-i18next";
+import { Trans, useTranslation } from "react-i18next";
 import {
   ArrowLeft,
   Users,
@@ -19,9 +19,11 @@ import {
   TableHead,
   TableHeader,
   TableRow,
+  TableRowHeader,
 } from "@/components/ui/table";
 import { PageShell } from "@/components/layout/PageShell";
 import { NotFoundState } from "@/components/NotFoundState";
+import { ScaleUnit } from "@/components/ScaleUnit";
 import {
   useLocalizedCaseStudyById,
   useLocalizedLikertLabel,
@@ -100,7 +102,7 @@ const CaseStudy = () => {
               <motion.div {...fadeInUpAfter(0.1)}>
                 <Card>
                   <CardHeader>
-                    <CardTitle className="flex items-center gap-2 text-lg">
+                    <CardTitle as="h2" className="flex items-center gap-2 text-lg">
                       <Target className="icon-md" />
                       {t("common.question")}
                     </CardTitle>
@@ -112,7 +114,7 @@ const CaseStudy = () => {
                     <div className="mt-4 flex items-center gap-4 text-sm">
                       <span className="px-3 py-1 bg-secondary rounded-full">
                         {t("common.scale")}: {caseStudy.scaleMin}-{caseStudy.scaleMax}{" "}
-                        {caseStudy.scaleUnit}
+                        <ScaleUnit unit={caseStudy.scaleUnit} />
                       </span>
                     </div>
                   </CardContent>
@@ -123,7 +125,7 @@ const CaseStudy = () => {
               <motion.div {...fadeInUpAfter(0.2)}>
                 <Card>
                   <CardHeader>
-                    <CardTitle className="flex items-center gap-2 text-lg">
+                    <CardTitle as="h2" className="flex items-center gap-2 text-lg">
                       <Info className="icon-md" />
                       {t("common.context")}
                     </CardTitle>
@@ -146,7 +148,7 @@ const CaseStudy = () => {
               <motion.div {...fadeInUpAfter(0.3)}>
                 <Card>
                   <CardHeader>
-                    <CardTitle className="flex items-center gap-2 text-lg">
+                    <CardTitle as="h2" className="flex items-center gap-2 text-lg">
                       <Users className="icon-md" />
                       {t("common.expertOpinions")}
                     </CardTitle>
@@ -177,7 +179,7 @@ const CaseStudy = () => {
                         {caseStudy.dataType === "interval"
                           ? caseStudy.opinions.map((opinion, index) => (
                               <TableRow key={`${opinion.role}-${index}`}>
-                                <TableCell>{opinion.role}</TableCell>
+                                <TableRowHeader lang="en">{opinion.role}</TableRowHeader>
                                 <TableCell className="text-right font-mono">
                                   {opinion.lowerLimit}
                                 </TableCell>
@@ -213,7 +215,7 @@ const CaseStudy = () => {
               >
                 <Card className="bg-inverse text-inverse-foreground">
                   <CardHeader>
-                    <CardTitle className="flex items-center gap-2 text-lg">
+                    <CardTitle as="h2" className="flex items-center gap-2 text-lg">
                       <BarChart3 className="icon-md" />
                       {t("common.results")}
                     </CardTitle>
@@ -225,9 +227,7 @@ const CaseStudy = () => {
                       </div>
                       <div className="text-4xl font-mono font-bold">
                         {caseStudy.result.bestCompromise}
-                        <span className="text-lg ml-1 opacity-80">
-                          {caseStudy.scaleUnit}
-                        </span>
+                        <ScaleUnit unit={caseStudy.scaleUnit} className="text-lg ml-1 opacity-80" />
                       </div>
                     </div>
 
@@ -237,9 +237,7 @@ const CaseStudy = () => {
                       </div>
                       <div className="text-2xl font-mono">
                         ±{caseStudy.result.maxError}
-                        <span className="text-sm ml-1 opacity-80">
-                          {caseStudy.scaleUnit}
-                        </span>
+                        <ScaleUnit unit={caseStudy.scaleUnit} className="text-sm ml-1 opacity-80" />
                       </div>
                     </div>
 
@@ -253,7 +251,7 @@ const CaseStudy = () => {
 
                 <Card className="mt-6">
                   <CardHeader>
-                    <CardTitle className="text-lg">
+                    <CardTitle as="h2" className="text-lg">
                       {t("common.interpretation")}
                     </CardTitle>
                   </CardHeader>
@@ -268,7 +266,7 @@ const CaseStudy = () => {
                 {caseStudy.dataType === "interval" && (
                   <Card className="mt-6">
                     <CardHeader>
-                      <CardTitle className="text-lg">
+                      <CardTitle as="h2" className="text-lg">
                         {t("common.opinionDistribution")}
                       </CardTitle>
                     </CardHeader>
@@ -311,18 +309,23 @@ function OpinionDistribution({ caseStudy }: { readonly caseStudy: IntervalCaseSt
   return (
     <figure>
       <figcaption className="sr-only">
-        {t("common.opinionDistributionCaption", { min: scaleMin, max: scaleMax, unit: scaleUnit })}
+        <Trans
+          t={t}
+          i18nKey="common.opinionDistributionCaption"
+          values={{ min: scaleMin, max: scaleMax }}
+          components={{ unit: <ScaleUnit unit={scaleUnit} /> }}
+        />
       </figcaption>
       <div
         className="flex flex-wrap gap-x-4 gap-y-1 mb-4 text-xs text-muted-foreground"
         aria-hidden="true"
       >
         <div className="flex items-center gap-1.5">
-          <div className="w-2 h-2 rounded-full bg-primary" />
+          <div className="solid-mark w-2 h-2 rounded-full bg-primary" />
           <span>{t("common.bestProposal")}</span>
         </div>
         <div className="flex items-center gap-1.5">
-          <div className="w-4 h-2 rounded-full bg-primary/50" />
+          <div className="outlined-mark w-4 h-2 rounded-full bg-primary/50" />
           <span>{t("common.opinionRange")}</span>
         </div>
       </div>
@@ -330,27 +333,33 @@ function OpinionDistribution({ caseStudy }: { readonly caseStudy: IntervalCaseSt
         {opinions.map((opinion, index) => (
           <div key={`${opinion.role}-${index}`} data-testid="opinion-bar">
             <span className="sr-only">
-              {t("common.opinionBarDescription", {
-                role: opinion.role,
-                lower: opinion.lowerLimit,
-                upper: opinion.upperLimit,
-                unit: scaleUnit,
-                peak: opinion.bestProposal,
-              })}
+              <Trans
+                t={t}
+                i18nKey="common.opinionBarDescription"
+                values={{
+                  lower: opinion.lowerLimit,
+                  upper: opinion.upperLimit,
+                  peak: opinion.bestProposal,
+                }}
+                components={{
+                  role: <span lang="en">{opinion.role}</span>,
+                  unit: <ScaleUnit unit={scaleUnit} />,
+                }}
+              />
             </span>
-            <div className="text-xs mb-1" aria-hidden="true">
+            <div className="text-xs mb-1" aria-hidden="true" lang="en">
               {opinion.role}
             </div>
             <div className="relative h-2 rounded-full bg-primary/10">
               <div
-                className="absolute h-2 bg-primary/50 rounded-full"
+                className="outlined-mark absolute h-2 bg-primary/50 rounded-full"
                 style={{
                   left: `${percent(opinion.lowerLimit)}%`,
                   width: `${percent(opinion.upperLimit) - percent(opinion.lowerLimit)}%`,
                 }}
               />
               <div
-                className="absolute w-2 h-2 -translate-x-1/2 bg-primary rounded-full"
+                className="solid-mark absolute w-2 h-2 -translate-x-1/2 bg-primary rounded-full"
                 style={{ left: `${percent(opinion.bestProposal)}%` }}
               />
             </div>
@@ -359,10 +368,10 @@ function OpinionDistribution({ caseStudy }: { readonly caseStudy: IntervalCaseSt
       </div>
       <div className="flex justify-between text-xs text-muted-foreground mt-3 pt-2 border-t border-muted-foreground">
         <span>
-          {scaleMin} {scaleUnit}
+          {scaleMin} <ScaleUnit unit={scaleUnit} />
         </span>
         <span>
-          {scaleMax} {scaleUnit}
+          {scaleMax} <ScaleUnit unit={scaleUnit} />
         </span>
       </div>
     </figure>
@@ -373,7 +382,7 @@ function LikertRow({ role, value }: { readonly role: string; readonly value: num
   const label = useLocalizedLikertLabel(value);
   return (
     <TableRow>
-      <TableCell>{role}</TableCell>
+      <TableRowHeader lang="en">{role}</TableRowHeader>
       <TableCell className="text-right font-mono font-medium">{value}</TableCell>
       <TableCell className="text-muted-foreground">{label}</TableCell>
     </TableRow>

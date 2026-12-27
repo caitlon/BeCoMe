@@ -1,11 +1,13 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { act, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { render, framerMotionMock } from '@tests/utils';
 import i18n from '@/i18n';
 import Profile from '@/pages/Profile';
 import { createUser } from '@tests/factories/user';
-import { HttpError } from '@/lib/errors';
+import { deferred } from '@tests/support/deferred';
+import { listenToTheFocus } from '@tests/support/focus';
+import { HttpError, RateLimitError, ServerError } from '@/lib/errors';
 
 // Mock useNavigate
 const mockNavigate = vi.fn();
@@ -62,6 +64,7 @@ vi.mock('@/hooks/use-toast', () => ({
 const mockUser = createUser({ first_name: 'John', last_name: 'Doe', email: 'john@example.com' });
 const mockRefreshUser = vi.fn();
 const mockLogout = vi.fn();
+const mockSetCurrentUser = vi.fn();
 
 vi.mock('@/contexts/AuthContext', () => ({
   useAuth: () => ({
@@ -69,6 +72,7 @@ vi.mock('@/contexts/AuthContext', () => ({
     isLoading: false,
     isAuthenticated: true,
     refreshUser: mockRefreshUser,
+    setCurrentUser: mockSetCurrentUser,
     logout: mockLogout,
   }),
 }));
@@ -105,7 +109,7 @@ describe('Profile', () => {
     render(<Profile />);
 
     expect(screen.getByText('Edit Profile')).toBeInTheDocument();
-    expect(screen.getByLabelText('First Name')).toBeInTheDocument();
+    expect(screen.getByLabelText('First Name *')).toBeInTheDocument();
     expect(screen.getByLabelText('Last Name')).toBeInTheDocument();
   });
 
@@ -128,7 +132,7 @@ describe('Profile', () => {
   it('pre-fills first name and last name inputs', () => {
     render(<Profile />);
 
-    const firstNameInput = screen.getByLabelText('First Name') as HTMLInputElement;
+    const firstNameInput = screen.getByLabelText('First Name *') as HTMLInputElement;
     const lastNameInput = screen.getByLabelText('Last Name') as HTMLInputElement;
 
     expect(firstNameInput.value).toBe('John');
@@ -143,11 +147,11 @@ describe('Profile - Edit Profile', () => {
 
   it('calls api.updateCurrentUser on save', async () => {
     const user = userEvent.setup();
-    mockApi.updateCurrentUser.mockResolvedValueOnce({});
+    mockApi.updateCurrentUser.mockResolvedValueOnce({ ...mockUser, first_name: 'Jane' });
 
     render(<Profile />);
 
-    const firstNameInput = screen.getByLabelText('First Name');
+    const firstNameInput = screen.getByLabelText('First Name *');
     await user.clear(firstNameInput);
     await user.type(firstNameInput, 'Jane');
 
@@ -163,7 +167,7 @@ describe('Profile - Edit Profile', () => {
 
   it('shows success toast on profile update', async () => {
     const user = userEvent.setup();
-    mockApi.updateCurrentUser.mockResolvedValueOnce({});
+    mockApi.updateCurrentUser.mockResolvedValueOnce(mockUser);
 
     render(<Profile />);
 
@@ -176,11 +180,31 @@ describe('Profile - Edit Profile', () => {
     });
   });
 
+  it('hands the saved user to the session and shows the names the server kept', async () => {
+    const user = userEvent.setup();
+    const saved = { ...mockUser, first_name: 'Jane', last_name: 'Novak' };
+    mockApi.updateCurrentUser.mockResolvedValueOnce(saved);
+    render(<Profile />);
+    await user.clear(screen.getByLabelText('First Name *'));
+    await user.type(screen.getByLabelText('First Name *'), 'jane');
+
+    await user.click(screen.getByRole('button', { name: 'Save Changes' }));
+
+    await waitFor(() => expect(screen.getByLabelText('First Name *')).toHaveValue('Jane'));
+    expect(screen.getByLabelText('Last Name')).toHaveValue('Novak');
+    expect(mockSetCurrentUser).toHaveBeenCalledExactlyOnceWith({
+      id: saved.id,
+      first_name: saved.first_name,
+      last_name: saved.last_name,
+    });
+    expect(mockRefreshUser).not.toHaveBeenCalled();
+  });
+
   it('shows error for invalid name format', async () => {
     const user = userEvent.setup();
     render(<Profile />);
 
-    const firstNameInput = screen.getByLabelText('First Name');
+    const firstNameInput = screen.getByLabelText('First Name *');
     await user.clear(firstNameInput);
     await user.type(firstNameInput, 'John123');
     await user.tab();
@@ -188,15 +212,6 @@ describe('Profile - Edit Profile', () => {
     expect(await screen.findByText(/can only contain letters/i)).toBeInTheDocument();
   });
 
-  it('disables save button when first name is empty', async () => {
-    const user = userEvent.setup();
-    render(<Profile />);
-
-    const firstNameInput = screen.getByLabelText('First Name');
-    await user.clear(firstNameInput);
-
-    expect(screen.getByRole('button', { name: 'Save Changes' })).toBeDisabled();
-  });
 });
 
 describe('Profile - Change Password', () => {
@@ -253,11 +268,8 @@ describe('Profile - Change Password', () => {
     render(<Profile />);
 
     const input = screen.getByLabelText('New Password');
-    expect(input).toHaveAttribute('aria-required', 'true');
-    expect(screen.getByLabelText('Confirm New Password')).toHaveAttribute(
-      'aria-required',
-      'true'
-    );
+    expect(input).toBeRequired();
+    expect(screen.getByLabelText('Confirm New Password')).toBeRequired();
     expect(input).not.toHaveAttribute('aria-describedby');
 
     await user.type(input, 'Password');
@@ -270,12 +282,6 @@ describe('Profile - Change Password', () => {
     await user.type(input, 'NewPassword1!@#');
 
     expect(input).not.toHaveAttribute('aria-describedby');
-  });
-
-  it('disables update button when fields are empty', () => {
-    render(<Profile />);
-
-    expect(screen.getByRole('button', { name: 'Update Password' })).toBeDisabled();
   });
 });
 
@@ -323,6 +329,20 @@ describe('Profile - Delete Account', () => {
     });
   });
 
+  it('gives focus back to Delete Account when the modal is closed by Escape', async () => {
+    const user = userEvent.setup();
+    render(<Profile />);
+    const opener = screen.getByRole('button', { name: 'Delete Account' });
+
+    opener.focus();
+    await user.keyboard('{Enter}');
+    await screen.findByRole('alertdialog');
+    await user.keyboard('{Escape}');
+
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
+    await waitFor(() => expect(opener).toHaveFocus());
+  });
+
   it('calls api.deleteAccount and navigates to home on confirm', async () => {
     const user = userEvent.setup();
     mockApi.deleteAccount.mockResolvedValueOnce(undefined);
@@ -331,7 +351,7 @@ describe('Profile - Delete Account', () => {
 
     await user.click(screen.getByRole('button', { name: 'Delete Account' }));
 
-    const dialog = await screen.findByRole('dialog');
+    const dialog = await screen.findByRole('alertdialog');
     await user.type(await within(dialog).findByLabelText('Current Password'), 'my-password');
     const confirm = screen.getByRole('button', { name: 'Delete My Account' });
     await waitFor(() => expect(confirm).toBeEnabled());
@@ -356,7 +376,7 @@ describe('Profile - Delete Account', () => {
 
     await user.click(screen.getByRole('button', { name: 'Delete Account' }));
 
-    const dialog = await screen.findByRole('dialog');
+    const dialog = await screen.findByRole('alertdialog');
     await user.type(await within(dialog).findByLabelText('Current Password'), 'my-password');
     const confirm = screen.getByRole('button', { name: 'Delete My Account' });
     await waitFor(() => expect(confirm).toBeEnabled());
@@ -401,8 +421,8 @@ describe('Profile - Photo Upload', () => {
 
   it('uploads photo successfully and shows success toast', async () => {
     const user = userEvent.setup();
-    mockApi.uploadPhoto.mockResolvedValueOnce({});
-    mockRefreshUser.mockResolvedValueOnce(undefined);
+    const saved = { ...mockUser, photo_url: 'https://example.com/new.jpg' };
+    mockApi.uploadPhoto.mockResolvedValueOnce(saved);
 
     render(<Profile />);
 
@@ -413,11 +433,15 @@ describe('Profile - Photo Upload', () => {
 
     await waitFor(() => {
       expect(mockApi.uploadPhoto).toHaveBeenCalledWith(validFile);
-      expect(mockRefreshUser).toHaveBeenCalled();
+      expect(mockSetCurrentUser).toHaveBeenCalledExactlyOnceWith({
+        id: saved.id,
+        photo_url: saved.photo_url,
+      });
       expect(mockToast).toHaveBeenCalledWith(
         expect.objectContaining({ title: 'Profile photo updated' })
       );
     });
+    expect(mockRefreshUser).not.toHaveBeenCalled();
   });
 
   it('shows error toast when upload API fails with Error', async () => {
@@ -515,37 +539,99 @@ describe('Profile - Photo Delete', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockUser.photo_url = 'https://example.com/photo.jpg';
+    mockApi.deletePhoto.mockResolvedValue(undefined);
+    // The page reads the user anew when it renders next, as it does from the context.
+    mockSetCurrentUser.mockImplementation((next: typeof mockUser) => {
+      mockUser.photo_url = next.photo_url;
+    });
   });
 
   afterEach(() => {
     mockUser.photo_url = originalPhotoUrl;
+    mockSetCurrentUser.mockReset();
   });
 
-  it('deletes photo successfully and shows success toast', async () => {
-    const user = userEvent.setup();
-    mockApi.deletePhoto.mockResolvedValueOnce({});
-    mockRefreshUser.mockResolvedValueOnce(undefined);
+  const press = async (user: ReturnType<typeof userEvent.setup>, button: HTMLElement) => {
+    button.focus();
+    await user.keyboard('{Enter}');
+  };
 
+  const askToDelete = async (user: ReturnType<typeof userEvent.setup>) => {
+    const opener = screen.getByRole('button', { name: 'Delete photo' });
+    await press(user, opener);
+    return { opener, question: await screen.findByRole('alertdialog') };
+  };
+
+  it('asks before deleting anything', async () => {
+    const user = userEvent.setup();
     render(<Profile />);
 
-    await user.click(screen.getByRole('button', { name: /delete photo/i }));
+    const { question } = await askToDelete(user);
 
-    await waitFor(() => {
-      expect(mockApi.deletePhoto).toHaveBeenCalled();
-      expect(mockRefreshUser).toHaveBeenCalled();
-      expect(mockToast).toHaveBeenCalledWith(
-        expect.objectContaining({ title: 'Profile photo removed' })
-      );
-    });
+    expect(question).toHaveAccessibleName('Delete your photo?');
+    expect(question).toHaveAccessibleDescription(
+      'Your initials will be shown instead. You can upload another photo at any time. This action cannot be undone.',
+    );
+    expect(mockApi.deletePhoto).not.toHaveBeenCalled();
   });
 
-  it('shows error toast when delete photo fails', async () => {
+  it.each([
+    ['Escape', (user: ReturnType<typeof userEvent.setup>) => user.keyboard('{Escape}')],
+    [
+      'Cancel',
+      (user: ReturnType<typeof userEvent.setup>) =>
+        press(user, screen.getByRole('button', { name: /cancel/i })),
+    ],
+  ])('deletes nothing on %s and gives the focus back to the button', async (_case, close) => {
     const user = userEvent.setup();
-    mockApi.deletePhoto.mockRejectedValueOnce(new Error('Delete failed'));
-
     render(<Profile />);
+    const { opener } = await askToDelete(user);
 
-    await user.click(screen.getByRole('button', { name: /delete photo/i }));
+    await close(user);
+
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
+    await waitFor(() => expect(opener).toHaveFocus());
+    expect(mockApi.deletePhoto).not.toHaveBeenCalled();
+  });
+
+  it('deletes the photo once confirmed and moves the focus to the upload button', async () => {
+    const user = userEvent.setup();
+    render(<Profile />);
+    await askToDelete(user);
+
+    await press(user, screen.getByRole('button', { name: 'Delete' }));
+
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Upload photo' })).toHaveFocus(),
+    );
+    expect(screen.queryByRole('button', { name: 'Delete photo' })).not.toBeInTheDocument();
+    expect(mockApi.deletePhoto).toHaveBeenCalledTimes(1);
+    expect(mockSetCurrentUser).toHaveBeenCalledExactlyOnceWith({ id: mockUser.id, photo_url: null });
+    // Its loading status would swap the whole page for a loader.
+    expect(mockRefreshUser).not.toHaveBeenCalled();
+    expect(mockToast).toHaveBeenCalledWith({ title: 'Profile photo removed' });
+  });
+
+  it('keeps a password typed into the other form', async () => {
+    const user = userEvent.setup();
+    render(<Profile />);
+    await user.type(screen.getByLabelText('Current Password'), 'Secret123!');
+    await askToDelete(user);
+
+    await press(user, screen.getByRole('button', { name: 'Delete' }));
+
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
+    expect(screen.getByLabelText('Current Password')).toHaveValue('Secret123!');
+  });
+
+  it('keeps the question open and says why when the deletion is refused', async () => {
+    const user = userEvent.setup();
+    mockApi.deletePhoto.mockRejectedValue(new Error('Delete failed'));
+    render(<Profile />);
+    await askToDelete(user);
+
+    await press(user, screen.getByRole('button', { name: 'Delete' }));
 
     await waitFor(() => {
       expect(mockToast).toHaveBeenCalledWith(
@@ -556,6 +642,8 @@ describe('Profile - Photo Delete', () => {
         })
       );
     });
+    expect(screen.getByRole('alertdialog')).toHaveAccessibleName('Delete your photo?');
+    expect(mockSetCurrentUser).not.toHaveBeenCalled();
   });
 });
 
@@ -568,7 +656,7 @@ describe('Profile - Name Validation', () => {
     const user = userEvent.setup();
     render(<Profile />);
 
-    const firstNameInput = screen.getByLabelText('First Name');
+    const firstNameInput = screen.getByLabelText('First Name *');
     await user.clear(firstNameInput);
     await user.type(firstNameInput, 'John123');
     // Validation runs onTouched, so the field has to be blurred once before
@@ -599,7 +687,7 @@ describe('Profile - Name Validation', () => {
     // Assert on this field's own message: tabbing lands in the password form
     // below, which touches its first field and raises an unrelated alert.
     const error = await screen.findByText(/can only contain letters/i);
-    expect(error).toHaveAttribute('role', 'alert');
+    expect(error.closest('p')).toHaveAttribute('role', 'alert');
     expect(lastNameInput).toHaveAttribute('aria-invalid', 'true');
 
     await user.clear(lastNameInput);
@@ -614,8 +702,8 @@ describe('Profile - Name Validation', () => {
   // zod's own length text is English whatever the interface language, so a rule
   // without a message of its own shows it in the Czech interface too.
   it.each([
-    ['en', 'First Name', 'First name must be at most 100 characters'],
-    ['cs', 'First Name', 'Jméno může mít maximálně 100 znaků'],
+    ['en', 'First Name *', 'First name must be at most 100 characters'],
+    ['cs', 'First Name *', 'Jméno může mít maximálně 100 znaků'],
     ['en', 'Last Name', 'Last name must be at most 100 characters'],
     ['cs', 'Last Name', 'Příjmení může mít maximálně 100 znaků'],
   ])(
@@ -643,17 +731,6 @@ describe('Profile - Name Validation', () => {
       }
     }
   );
-
-  it('disables save button when name has validation errors', async () => {
-    const user = userEvent.setup();
-    render(<Profile />);
-
-    const firstNameInput = screen.getByLabelText('First Name');
-    await user.clear(firstNameInput);
-    await user.type(firstNameInput, 'Invalid123');
-
-    expect(screen.getByRole('button', { name: 'Save Changes' })).toBeDisabled();
-  });
 });
 
 describe('Profile - Password Change Success/Error', () => {
@@ -731,124 +808,6 @@ describe('Profile - Password Change Success/Error', () => {
     expect(mockLogout).not.toHaveBeenCalled();
   });
 
-  it('shows error toast when password change API fails with Error', async () => {
-    const user = userEvent.setup();
-    mockApi.changePassword.mockRejectedValueOnce(new Error('Wrong password'));
-
-    render(<Profile />);
-
-    await user.type(screen.getByLabelText('Current Password'), 'OldPassword1!@#');
-    await user.type(screen.getByLabelText('New Password'), 'NewPassword1!@#');
-    await user.type(screen.getByLabelText('Confirm New Password'), 'NewPassword1!@#');
-
-    await user.click(screen.getByRole('button', { name: 'Update Password' }));
-
-    await waitFor(() => {
-      expect(mockToast).toHaveBeenCalledWith(
-        expect.objectContaining({
-          title: 'Error',
-          description: 'Wrong password',
-          variant: 'destructive',
-        })
-      );
-    });
-  });
-
-  it('shows fallback error toast when password change throws non-Error', async () => {
-    const user = userEvent.setup();
-    mockApi.changePassword.mockRejectedValueOnce('unknown');
-
-    render(<Profile />);
-
-    await user.type(screen.getByLabelText('Current Password'), 'OldPassword1!@#');
-    await user.type(screen.getByLabelText('New Password'), 'NewPassword1!@#');
-    await user.type(screen.getByLabelText('Confirm New Password'), 'NewPassword1!@#');
-
-    await user.click(screen.getByRole('button', { name: 'Update Password' }));
-
-    await waitFor(() => {
-      expect(mockToast).toHaveBeenCalledWith(
-        expect.objectContaining({
-          title: 'Error',
-          description: 'Failed to change password',
-          variant: 'destructive',
-        })
-      );
-    });
-  });
-
-  it('shows error toast when password requirements are not met', async () => {
-    const user = userEvent.setup();
-    render(<Profile />);
-
-    // Type weak password that doesn't meet all requirements
-    await user.type(screen.getByLabelText('Current Password'), 'old');
-    await user.type(screen.getByLabelText('New Password'), 'weak');
-    await user.type(screen.getByLabelText('Confirm New Password'), 'weak');
-
-    // Button should be disabled because requirements aren't met
-    expect(screen.getByRole('button', { name: 'Update Password' })).toBeDisabled();
-  });
-
-  it('blocks submission when passwords do not match but requirements are met', async () => {
-    const user = userEvent.setup();
-    render(<Profile />);
-
-    await user.type(screen.getByLabelText('Current Password'), 'OldPassword1!@#');
-    await user.type(screen.getByLabelText('New Password'), 'NewPassword1!@#');
-    await user.type(screen.getByLabelText('Confirm New Password'), 'DiffPassword1!@#');
-    await user.tab();
-
-    // The mismatch is a schema error now, so the form never submits and the
-    // message sits under the field rather than in a toast.
-    expect(await screen.findByText('Passwords must match')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Update Password' })).toBeDisabled();
-    expect(mockApi.changePassword).not.toHaveBeenCalled();
-  });
-});
-
-describe('Profile - Profile Update Error', () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-  });
-
-  it('shows error toast when profile update fails with Error', async () => {
-    const user = userEvent.setup();
-    mockApi.updateCurrentUser.mockRejectedValueOnce(new Error('Network error'));
-
-    render(<Profile />);
-
-    await user.click(screen.getByRole('button', { name: 'Save Changes' }));
-
-    await waitFor(() => {
-      expect(mockToast).toHaveBeenCalledWith(
-        expect.objectContaining({
-          title: 'Error',
-          description: 'Network error',
-          variant: 'destructive',
-        })
-      );
-    });
-  });
-
-  it('shows fallback error toast when profile update throws non-Error', async () => {
-    const user = userEvent.setup();
-    mockApi.updateCurrentUser.mockRejectedValueOnce('unknown');
-
-    render(<Profile />);
-
-    await user.click(screen.getByRole('button', { name: 'Save Changes' }));
-
-    await waitFor(() => {
-      expect(mockToast).toHaveBeenCalledWith(
-        expect.objectContaining({
-          title: 'Error',
-          description: 'Failed to update profile',
-          variant: 'destructive',
-        })
-      );
-    });
-  });
 });
 
 describe('Profile - Data Export', () => {
@@ -882,6 +841,26 @@ describe('Profile - Data Export', () => {
         expect.objectContaining({ title: 'Your data has been downloaded' })
       );
     });
+  });
+
+  it('keeps the focus while the data is on its way and asks for it once', async () => {
+    const user = userEvent.setup();
+    const answer = deferred<object>();
+    mockApi.exportData.mockReturnValueOnce(answer.promise);
+    render(<Profile />);
+    const button = screen.getByRole('button', { name: /download data/i });
+
+    button.focus();
+    await user.keyboard('{Enter}');
+    await user.keyboard('{Enter}');
+
+    expect(button).toHaveAttribute('aria-disabled', 'true');
+    expect(button).toBeEnabled();
+    expect(button).toHaveFocus();
+    expect(mockApi.exportData).toHaveBeenCalledTimes(1);
+    await act(async () => answer.resolve({}));
+    expect(button).not.toHaveAttribute('aria-disabled');
+    expect(button).toHaveFocus();
   });
 
   it('shows error toast and skips download when export fails with Error', async () => {
@@ -922,4 +901,301 @@ describe('Profile - Data Export', () => {
       );
     });
   });
+});
+
+const STOPPED = (fields: string) => `This form can't be sent yet. Check the ${fields} marked above.`;
+
+const getFirstName = () => screen.getByLabelText('First Name *');
+const getSave = () => screen.getByRole('button', { name: 'Save Changes' });
+const getUpdate = () => screen.getByRole('button', { name: 'Update Password' });
+
+async function fillPasswords(
+  user: ReturnType<typeof userEvent.setup>,
+  [current, next, again]: string[] = ['OldPassword1!@#', 'NewPassword1!@#', 'NewPassword1!@#']
+) {
+  await user.type(screen.getByLabelText('Current Password'), current);
+  await user.type(screen.getByLabelText('New Password'), next);
+  await user.type(screen.getByLabelText('Confirm New Password'), again);
+}
+
+describe('Profile - a name sent wrongly', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('marks the first name as required, says what the star means and leaves the surname free', () => {
+    render(<Profile />);
+
+    expect(getFirstName()).toBeRequired();
+    expect(screen.getByLabelText('Last Name')).not.toBeRequired();
+    expect(screen.getByText('Fields marked * are required.')).toBeInTheDocument();
+  });
+
+  it('keeps the button on and shows the missing first name on a press', async () => {
+    const user = userEvent.setup();
+    render(<Profile />);
+    await user.clear(getFirstName());
+    const heard = listenToTheFocus();
+
+    expect(getSave()).toBeEnabled();
+    await user.click(getSave());
+
+    await waitFor(() => expect(getFirstName()).toHaveFocus());
+    expect(heard[heard.length - 1]).toBe('First name is required');
+    expect(screen.getByText(STOPPED('field'))).toBeInTheDocument();
+    expect(mockApi.updateCurrentUser).not.toHaveBeenCalled();
+  });
+
+  it('counts both fields of a name with the wrong letters and sends nothing', async () => {
+    const user = userEvent.setup();
+    render(<Profile />);
+    await user.type(getFirstName(), '1');
+    await user.type(screen.getByLabelText('Last Name'), '2');
+
+    await user.click(getSave());
+
+    expect(await screen.findByText(STOPPED('2 fields'))).toBeInTheDocument();
+    expect(getFirstName()).toHaveFocus();
+    expect(mockApi.updateCurrentUser).not.toHaveBeenCalled();
+  });
+
+  // Submitted through the form, not the button: the button ignores clicks while it is loading.
+  it('sends one save when the form is submitted twice in a row', async () => {
+    mockApi.updateCurrentUser.mockReturnValue(new Promise(() => {}));
+    render(<Profile />);
+
+    const form = getSave().closest('form')!;
+    fireEvent.submit(form);
+    fireEvent.submit(form);
+
+    await waitFor(() => expect(mockApi.updateCurrentUser).toHaveBeenCalled());
+    expect(mockApi.updateCurrentUser).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    ['an error with words of its own', new Error('Network error'), 'Network error'],
+    ['a value that is no error', 'unknown', 'Failed to update profile'],
+    ['a refusal of the API', new HttpError('Refused', 409), 'Failed to update profile'],
+  ])('says %s above the button and keeps the name and the focus', async (_case, error, text) => {
+    const user = userEvent.setup();
+    mockApi.updateCurrentUser.mockRejectedValueOnce(error);
+    render(<Profile />);
+    await user.clear(getFirstName());
+    await user.type(getFirstName(), 'Jane');
+
+    getSave().focus();
+    await user.keyboard('{Enter}');
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(text);
+    expect(getFirstName()).toHaveValue('Jane');
+    expect(getSave()).toHaveFocus();
+    expect(mockToast).not.toHaveBeenCalled();
+    expect(mockSetCurrentUser).not.toHaveBeenCalled();
+  });
+
+  it('drops a refusal of the name once the name is changed, and keeps an outage', async () => {
+    const user = userEvent.setup();
+    mockApi.updateCurrentUser
+      .mockRejectedValueOnce(new HttpError('Refused', 409))
+      .mockRejectedValueOnce(new ServerError());
+    render(<Profile />);
+
+    await user.click(getSave());
+    expect(await screen.findByRole('alert')).toBeInTheDocument();
+    await user.type(getFirstName(), 'a');
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+
+    await user.click(getSave());
+    const outage = await screen.findByRole('alert');
+    await user.type(getFirstName(), 'a');
+    expect(outage).toBeInTheDocument();
+  });
+
+  it('tells a failure that comes after the person left the page in a toast', async () => {
+    const user = userEvent.setup();
+    const answer = deferred<never>();
+    mockApi.updateCurrentUser.mockReturnValueOnce(answer.promise);
+    const { unmount } = render(<Profile />);
+    await user.click(getSave());
+
+    unmount();
+    await act(async () => answer.reject(new ServerError()));
+
+    expect(mockToast).toHaveBeenCalledExactlyOnceWith({
+      description: 'The service is temporarily unavailable. Please try again in a moment.',
+      variant: 'destructive',
+    });
+  });
+});
+
+describe('Profile - a password change sent wrongly', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('requires all three fields, with no star to explain', () => {
+    render(<Profile />);
+
+    for (const label of ['Current Password', 'New Password', 'Confirm New Password']) {
+      expect(screen.getByLabelText(label)).toBeRequired();
+    }
+    // The one note on the page is the name's.
+    expect(screen.getAllByText(/fields marked/i)).toHaveLength(1);
+  });
+
+  it('shows all three missing passwords on a press of the empty form and starts at the first', async () => {
+    const user = userEvent.setup();
+    render(<Profile />);
+    const heard = listenToTheFocus();
+
+    expect(getUpdate()).toBeEnabled();
+    await user.click(getUpdate());
+
+    await waitFor(() => expect(screen.getByLabelText('Current Password')).toHaveFocus());
+    expect(heard[heard.length - 1]).toBe('Password is required');
+    expect(screen.getByText(STOPPED('3 fields'))).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(mockApi.changePassword).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['a weak new password', ['old', 'weak', 'weak'], 'At least 12 characters'],
+    [
+      'two passwords that differ',
+      ['OldPassword1!@#', 'NewPassword1!@#', 'DiffPassword1!@#'],
+      'Passwords must match',
+    ],
+  ])('sends nothing for %s and says so at its field', async (_case, typed, message) => {
+    const user = userEvent.setup();
+    render(<Profile />);
+    await fillPasswords(user, typed);
+
+    await user.click(getUpdate());
+
+    expect(await screen.findByText(STOPPED('field'))).toBeInTheDocument();
+    expect(screen.getByText(message, { selector: 'p[id$="-error"] span' })).toBeInTheDocument();
+    expect(mockApi.changePassword).not.toHaveBeenCalled();
+  });
+
+  it('sends one change when the form is submitted twice in a row', async () => {
+    const user = userEvent.setup();
+    mockApi.changePassword.mockReturnValue(new Promise(() => {}));
+    render(<Profile />);
+    await fillPasswords(user);
+
+    const form = getUpdate().closest('form')!;
+    fireEvent.submit(form);
+    fireEvent.submit(form);
+
+    await waitFor(() => expect(mockApi.changePassword).toHaveBeenCalled());
+    expect(mockApi.changePassword).toHaveBeenCalledOnce();
+  });
+
+  it('judges the confirmation anew when the new password is repaired', async () => {
+    const user = userEvent.setup();
+    render(<Profile />);
+    const next = screen.getByLabelText('New Password');
+    const again = screen.getByLabelText('Confirm New Password');
+    await user.type(screen.getByLabelText('Current Password'), 'OldPassword1!@#');
+    await user.type(next, 'BrandNewPass456!x');
+    await user.type(again, 'BrandNewPass456!');
+    await user.type(next, '{Backspace}');
+    await waitFor(() => expect(again).toHaveAttribute('aria-invalid', 'false'));
+    await user.type(next, 'x');
+    await user.click(getUpdate());
+    const mismatch = await screen.findByText('Passwords must match');
+    await user.type(next, 'y');
+    expect(screen.getByText('Passwords must match')).toBe(mismatch);
+    await user.type(next, '{Backspace}{Backspace}');
+    await waitFor(() => expect(mismatch).not.toBeInTheDocument());
+    expect(screen.queryByText(/can't be sent yet/)).not.toBeInTheDocument();
+  });
+
+  it('tells a wrong current password at its field alone', async () => {
+    const user = userEvent.setup();
+    mockApi.changePassword.mockRejectedValueOnce(
+      new HttpError('Current password is incorrect', 400, 'current_password_incorrect')
+    );
+    render(<Profile />);
+    await fillPasswords(user);
+
+    await user.click(getUpdate());
+
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('Current password is incorrect');
+    expect(screen.getByLabelText('Current Password')).toHaveAccessibleDescription(
+      'Current password is incorrect'
+    );
+    expect(screen.queryByText(/this form can't be sent/i)).not.toBeInTheDocument();
+    expect(mockToast).not.toHaveBeenCalled();
+  });
+
+  it('says the wrong current password in the other language once the page is switched to it', async () => {
+    const user = userEvent.setup();
+    mockApi.changePassword.mockRejectedValueOnce(
+      new HttpError('Refused', 400, 'current_password_incorrect')
+    );
+    render(<Profile />);
+    await fillPasswords(user);
+    await user.click(getUpdate());
+    await screen.findByRole('alert');
+
+    try {
+      await act(async () => {
+        await i18n.changeLanguage('cs');
+      });
+
+      expect(screen.getByRole('alert')).toHaveTextContent('Současné heslo není správné');
+      expect(screen.getByRole('alert')).not.toHaveTextContent('Current password is incorrect');
+    } finally {
+      await act(async () => {
+        await i18n.changeLanguage('en');
+      });
+    }
+  });
+
+  it.each([
+    ['an error with words of its own', new Error('Wrong password'), 'Wrong password'],
+    ['a value that is no error', 'unknown', 'Failed to change password'],
+    [
+      'a rate limit',
+      new RateLimitError('Too many requests', 30),
+      'Too many attempts. Please try again in 30s.',
+    ],
+  ])('says %s above the button, without a toast', async (_case, error, text) => {
+    const user = userEvent.setup();
+    mockApi.changePassword.mockRejectedValueOnce(error);
+    render(<Profile />);
+    await fillPasswords(user);
+
+    await user.click(getUpdate());
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(text);
+    expect(mockToast).not.toHaveBeenCalled();
+    expect(screen.getByLabelText('Current Password')).toHaveValue('OldPassword1!@#');
+  });
+
+  it.each([
+    [
+      'a wrong current password',
+      new HttpError('Refused', 400, 'current_password_incorrect'),
+      'Current password is incorrect.',
+    ],
+    ['a failure', 'unknown', 'Failed to change password'],
+  ])(
+    'tells %s that comes after the person left the page in a toast',
+    async (_case, error, description) => {
+      const user = userEvent.setup();
+      const answer = deferred<never>();
+      mockApi.changePassword.mockReturnValueOnce(answer.promise);
+      const { unmount } = render(<Profile />);
+      await fillPasswords(user);
+      await user.click(getUpdate());
+
+      unmount();
+      await act(async () => answer.reject(error));
+
+      expect(mockToast).toHaveBeenCalledExactlyOnceWith({ description, variant: 'destructive' });
+    }
+  );
 });

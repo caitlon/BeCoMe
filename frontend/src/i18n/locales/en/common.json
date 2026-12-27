@@ -4,7 +4,7 @@
   },
   "cancel": "Cancel",
   "send": "Send",
-  "switchToLanguage": "{{code}}, switch to {{language}}",
+  "switchToLanguage": "{{code}}, switch to Czech",
   "deleteModal": {
     "permanentlyDelete": "This will permanently delete:",
     "cannotUndo": "This action cannot be undone.",
@@ -96,12 +96,11 @@
     "mainNavigation": "Main navigation",
     "stepNavigation": "Step navigation",
     "noDataAvailable": "No data yet",
-    "pendingMemberRow": "{{name}}: awaiting response, no opinion submitted yet",
-    "pendingInvitationRow": "{{name}}: invitation pending, not yet joined",
     "centroidChartDesc": "Bar chart showing expert opinion centroids sorted by value with reference lines for mean, median, and best compromise",
     "landscapeChartDesc": "Number line showing individual expert opinion centroids with mean, median, and best compromise markers",
     "opensInNewTab": "opens in new tab",
     "skipToContent": "Skip to main content",
+    "previewPicture": "BeCoMe: many expert estimates combined into one best compromise",
     "close": "Close",
     "notifications": "Notifications ({hotkey})",
     "requirementMet": "met",
@@ -148,6 +147,7 @@
   },
   "errors": {
     "serviceUnavailable": "The service is temporarily unavailable. Please try again in a moment.",
+    "serviceStillUnavailable": "The service is still unavailable. Please try again in a moment.",
     "languageNotLoaded": "The page could not be switched to this language. Reload it to try again.",
     "sessionExpired": "Your session has expired. Please sign in again.",
     "sessionExpiredTitle": "Session expired",
@@ -178,7 +178,18 @@
     "currentPasswordIncorrect": "Current password is incorrect.",
     "accountHasOwnedProjects": "Your projects changed while this dialog was open. Close it and try again.",
     "retry": "Try again",
+    "retrying": "Trying again...",
     "logoutFailedTitle": "Sign-out failed",
     "logoutFailed": "Sign-out did not go through. Your session may still be active. Please try again."
+  },
+  "number": {
+    "required": "Enter a number",
+    "notANumber": "This is not a number. Enter one such as 12.5.",
+    "maybeThousands": "A comma can stand for thousands or for decimals. Write 1234 or 1.234."
+  },
+  "form": {
+    "requiredNote": "Fields marked * are required.",
+    "stopped_one": "This form can't be sent yet. Check the field marked above.",
+    "stopped_other": "This form can't be sent yet. Check the {{count}} fields marked above."
   }
 }

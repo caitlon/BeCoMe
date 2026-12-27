@@ -22,12 +22,18 @@ describe('StepCreateProject', () => {
     render(<StepCreateProject />);
 
     const inputs = screen.getAllByRole('textbox');
-    const numberInputs = screen.getAllByRole('spinbutton');
-    const allInputs = [...inputs, ...numberInputs];
 
-    expect(allInputs).toHaveLength(5);
-    for (const input of allInputs) {
+    expect(inputs).toHaveLength(5);
+    for (const input of inputs) {
       expect(input).toHaveAttribute('readonly');
+    }
+  });
+
+  it('ties every sample field to its label', () => {
+    render(<StepCreateProject />);
+
+    for (const label of ['Project Name', 'Description', 'Scale Min', 'Scale Max', 'Unit']) {
+      expect(screen.getByLabelText(label)).toHaveAttribute('readonly');
     }
   });
 

@@ -4,8 +4,9 @@ import { useTranslation } from "react-i18next";
 import { MessageSquare } from "lucide-react";
 import { useAuth } from "@/contexts/AuthContext";
 
+// The padding makes a link at least 24 px high to a press. An inline box takes no more room for it.
 const LINK_CLASS =
-  "text-sm text-muted-foreground hover:text-foreground transition-colors";
+  "py-1 text-sm text-muted-foreground hover:text-foreground transition-colors";
 
 function FooterLink({
   to,
@@ -59,7 +60,7 @@ export function Footer() {
 
         <div className="grid grid-cols-1 md:grid-cols-3 md:justify-items-center gap-8 mb-8">
           <div>
-            <h4 className="font-medium text-sm mb-4">{t("footer.product")}</h4>
+            <h2 className="font-sans font-medium text-sm mb-4">{t("footer.product")}</h2>
             <ul className="space-y-2">
               <li>
                 <FooterLink to={isAuthenticated ? "/projects" : "/register"}>
@@ -81,9 +82,9 @@ export function Footer() {
           </div>
 
           <div>
-            <h4 className="font-medium text-sm mb-4">
+            <h2 className="font-sans font-medium text-sm mb-4">
               {t("footer.methodAuthors")}
-            </h4>
+            </h2>
             <ul className="space-y-2">
               <li>
                 <span className="text-sm text-muted-foreground">
@@ -101,7 +102,7 @@ export function Footer() {
                 </span>
               </li>
               <li>
-                <FooterLink to="https://www.czu.cz" className={`${LINK_CLASS} mt-2 block`}>
+                <FooterLink to="https://www.czu.cz" className={`${LINK_CLASS} -my-1 block`}>
                   {t("footer.czuPrague")}
                 </FooterLink>
               </li>
@@ -109,9 +110,9 @@ export function Footer() {
           </div>
 
           <div>
-            <h4 className="font-medium text-sm mb-4">
+            <h2 className="font-sans font-medium text-sm mb-4">
               {t("footer.resources")}
-            </h4>
+            </h2>
             <ul className="space-y-2">
               <li>
                 <FooterLink to="https://github.com/caitlon/BeCoMe">
@@ -137,7 +138,7 @@ export function Footer() {
         <div className="text-center mb-8 pb-8 border-b border-border">
           <div className="flex items-center justify-center gap-2 mb-2">
             <MessageSquare className="icon-sm text-muted-foreground" />
-            <h4 className="font-medium text-sm">{t("footer.feedback")}</h4>
+            <h2 className="font-sans font-medium text-sm">{t("footer.feedback")}</h2>
           </div>
           <p className="text-sm text-muted-foreground">
             {t("footer.feedbackText")}{" "}

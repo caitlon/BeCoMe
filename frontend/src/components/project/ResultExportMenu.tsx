@@ -27,6 +27,7 @@ export const ResultExportMenu = ({ project }: ResultExportMenuProps) => {
   const { toast } = useToast();
   const showError = useErrorToast();
   const [exporting, setExporting] = useState<"pdf" | "csv" | null>(null);
+  const [menuOpen, setMenuOpen] = useState(false);
 
   const handleExport = async (format: "pdf" | "csv") => {
     setExporting(format);
@@ -52,9 +53,15 @@ export const ResultExportMenu = ({ project }: ResultExportMenuProps) => {
   };
 
   return (
-    <DropdownMenu>
+    <DropdownMenu open={menuOpen} onOpenChange={(open) => setMenuOpen(open && exporting === null)}>
       <DropdownMenuTrigger asChild>
-        <Button variant="outline" size="sm" disabled={exporting !== null}>
+        {/* Not disabled while exporting, which would drop the focus. */}
+        <Button
+          variant="outline"
+          size="sm"
+          aria-disabled={exporting !== null || undefined}
+          className="aria-disabled:pointer-events-none aria-disabled:opacity-50"
+        >
           {exporting === null ? (
             <Download className="mr-2 icon-sm" />
           ) : (

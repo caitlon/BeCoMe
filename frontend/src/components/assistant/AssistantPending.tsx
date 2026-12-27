@@ -43,20 +43,23 @@ export function AssistantPending({ mode, seconds, hasProject }: AssistantPending
 
 export interface AssistantPendingStatusProps extends AssistantPendingProps {
   readonly active: boolean;
+  /** How the turn that ran while the conversation was open has ended. */
+  readonly ended?: "done" | "cancelled";
 }
 
 /**
  * The same phase for a screen reader. The conversation is marked busy while a turn
  * runs, so the visible indicator inside it is not read out; this one lives outside it
  * and its text changes only when the phase does, which is when it is announced. The
- * closing ellipsis is left off: some screen readers say it aloud.
+ * closing ellipsis is left off: some screen readers say it aloud. The end of the turn is
+ * told here too: what came while the conversation was busy may never be read out.
  */
-export function AssistantPendingStatus({ active, mode, seconds, hasProject }: AssistantPendingStatusProps) {
+export function AssistantPendingStatus({ active, ended, mode, seconds, hasProject }: AssistantPendingStatusProps) {
   const { t } = useTranslation("assistant");
+  let text = "";
+  if (active) text = t(`message.pending.${pendingLabel(mode, seconds, hasProject)}`).replace(/…$/, "");
+  else if (ended === "done") text = t("message.ready");
+  else if (ended === "cancelled") text = t("message.stopped");
 
-  return (
-    <output className="sr-only">
-      {active ? t(`message.pending.${pendingLabel(mode, seconds, hasProject)}`).replace(/…$/, "") : ""}
-    </output>
-  );
+  return <output className="sr-only">{text}</output>;
 }

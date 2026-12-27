@@ -38,15 +38,19 @@
     ]
   },
   "composer": {
+    "label": "Vaše otázka",
     "placeholder": "Napište otázku…",
     "hint": "Enter odešle · Shift+Enter nový řádek",
-    "stop": "Zastavit"
+    "stop": "Zastavit",
+    "tooLong": "Otázka je příliš dlouhá. Zkraťte ji nejvýše na {{max}} znaků, pak ji půjde odeslat."
   },
   "feed": {
     "label": "Konverzace",
     "older": "Starší zprávy se k novým otázkám už neposílají."
   },
   "message": {
+    "you": "Vy",
+    "ready": "Odpověď je hotová",
     "sources": "Zdroje",
     "localCopy": "Místní kopie",
     "localHint": "Z diplomové práce a článků, které nemají veřejnou stránku.",

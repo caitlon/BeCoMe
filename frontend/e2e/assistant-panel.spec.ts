@@ -1,6 +1,8 @@
-import AxeBuilder from '@axe-core/playwright';
 import { test, expect, type Page, type Request, type Route } from '@playwright/test';
 import { mockApp, openPanel, QUESTION, sse, STREAM, USER } from './assistant-app';
+import { faded, headingOrderViolations, settle, violationsOf } from './axe';
+import { expectDialogOpened } from './helpers';
+import { tabKey } from './tab-key';
 
 // The panel exists only in a build made with VITE_ASSISTANT_ENABLED=true. In CI only the
 // `chromium-assistant` shard of the E2E job sets it, so the file runs there and skips in
@@ -46,8 +48,6 @@ const PROJECT = {
   role: 'admin',
 };
 
-const WCAG_TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'];
-
 const streamed = (route: Route) =>
   route.fulfill({
     status: 200,
@@ -72,7 +72,7 @@ async function mockProject(page: Page) {
   }
 }
 
-const box = (page: Page) => page.getByRole('textbox', { name: 'Ask a question…' });
+const box = (page: Page) => page.getByRole('textbox', { name: 'Your question' });
 
 async function ask(page: Page) {
   await box(page).fill(QUESTION);
@@ -80,9 +80,7 @@ async function ask(page: Page) {
 }
 
 /** The WCAG violations inside the open panel. */
-async function auditDialog(page: Page) {
-  return (await new AxeBuilder({ page }).include('[role="dialog"]').withTags(WCAG_TAGS).analyze()).violations;
-}
+const auditDialog = (page: Page) => violationsOf(page, '[role="dialog"]');
 
 test.describe('Assistant panel', () => {
   test('streams an answer and shows its source', async ({ page }) => {
@@ -99,6 +97,12 @@ test.describe('Assistant panel', () => {
     await expect(feed).toContainText('The best compromise is the midpoint of the mean and the median');
     await expect(feed.getByRole('button', { name: /Reading the result/ })).toBeVisible();
     await expect(box(page)).toHaveValue('');
+    await expect(feed).toMatchAriaSnapshot(`
+      - log "Conversation":
+        - text: "/^You: ${QUESTION.replace('?', '\\\\?')} Assistant:$/"
+        - paragraph: /The best compromise is the midpoint/
+    `);
+    await expect(page.getByRole('dialog').getByRole('status')).toHaveText('Answer ready');
 
     await feed.getByRole('button', { name: /Reading the result/ }).click();
     await expect(feed.getByText(SOURCE.snippet)).toBeVisible();
@@ -127,14 +131,92 @@ test.describe('Assistant panel', () => {
     await expect(stop).toBeVisible();
 
     await stop.click();
-    expect((await aborted).failure()?.errorText).toMatch(/abort/i);
-    await expect(page.getByText('Stopped')).toBeVisible();
+    expect((await aborted).failure()?.errorText).toMatch(/abort|cancel/i);
+    await expect(page.getByRole('log').getByText('Stopped')).toBeVisible();
+    await expect(dialog.getByRole('status')).toHaveText('Stopped');
     await expect(page.getByRole('button', { name: 'Send' })).toBeVisible();
 
     // With nothing running the same key closes the panel, so it is one the panel acts on.
     await page.keyboard.press('Escape');
     await expect(dialog).toBeHidden();
   });
+
+  for (const viewport of [{ width: 1280, height: 800 }, { width: 390, height: 844 }]) {
+    test(`the focus stays on the button after Send and after the answer, at ${viewport.width} px`, async ({ page }, testInfo) => {
+      await page.setViewportSize(viewport);
+      let answer: () => void = () => undefined;
+      const held = new Promise<void>((resolve) => (answer = resolve));
+      await mockApp(page, async (route) => {
+        await held;
+        await streamed(route);
+      });
+      await page.goto('/about');
+      if (viewport.width < 1280) await page.getByRole('button', { name: 'Open menu' }).click();
+      await page.getByRole('button', { name: 'Assistant' }).first().click();
+      const dialog = page.getByRole('dialog', { name: 'Assistant' });
+      const send = dialog.getByRole('button', { name: 'Send' });
+
+      await box(page).fill(QUESTION);
+      await box(page).press(tabKey(testInfo));
+      await expect(send).toBeFocused();
+      await page.keyboard.press('Enter');
+      await expect(dialog.getByRole('button', { name: 'Stop' })).toBeFocused();
+      answer();
+
+      await expect(page.getByRole('log')).toContainText('is the midpoint of the mean and the median');
+      await expect(send).toHaveAttribute('aria-disabled', 'true');
+      await expect(send).toBeFocused();
+    });
+  }
+
+  for (const theme of ['light', 'dark'] as const) {
+    test(`a pasted question over the limit is kept whole, explained and sent once it is shortened, ${theme} theme`, async ({ page }) => {
+      const long = `${'abcd '.repeat(900).slice(0, 4499)}?`;
+      const tooLong = 'This question is too long. Shorten it to 4000 characters or fewer to send it.';
+      const sent: string[] = [];
+      page.on('request', (request) => {
+        if (request.url().includes('/assistant/chat/stream')) sent.push(questionOf(request));
+      });
+      await page.addInitScript((value) => localStorage.setItem('become-theme', value), theme);
+      await mockApp(page, streamed);
+      await openPanel(page);
+      await expect(page.locator('html')).toHaveClass(new RegExp(theme));
+      const dialog = page.getByRole('dialog', { name: 'Assistant' });
+      const send = dialog.getByRole('button', { name: 'Send' });
+      const alert = dialog.getByRole('alert');
+
+      // The whole text at once, as a paste arrives, without touching the system clipboard.
+      await box(page).focus();
+      await page.keyboard.insertText(long);
+
+      await expect(box(page)).toHaveValue(long);
+      await expect(alert).toHaveText(tooLong);
+      await expect(box(page)).toHaveAttribute('aria-invalid', 'true');
+      await expect(box(page)).toHaveAccessibleDescription(tooLong);
+      await expect(dialog.getByText('4500 / 4000')).toBeVisible();
+      // The sheet slides in: the audit and the forced click below need it in place.
+      await expect(send).toBeInViewport({ ratio: 1 });
+      expect(await auditDialog(page)).toEqual([]);
+
+      const first = await alert.elementHandle();
+      await box(page).press('Enter');
+      await expect.poll(() => first?.evaluate((node) => node.isConnected)).toBe(false);
+      const second = await alert.elementHandle();
+      // Playwright takes aria-disabled for disabled, so the click is forced. It still lands where a
+      // person's would.
+      await send.click({ force: true });
+      await expect.poll(() => second?.evaluate((node) => node.isConnected)).toBe(false);
+      await expect(box(page)).toHaveValue(long);
+
+      const shortened = long.slice(-4000);
+      await box(page).fill(shortened);
+      await expect(alert).toHaveCount(0);
+      await box(page).press('Enter');
+
+      await expect(page.getByRole('log')).toContainText('is the midpoint of the mean and the median');
+      expect(sent).toEqual([shortened.trim()]);
+    });
+  }
 
   test('a rate limit names the wait and puts the question back in the box', async ({ page }) => {
     await mockApp(page, refused(429, { 'Retry-After': '2520' }));
@@ -303,28 +385,68 @@ test.describe('Assistant panel', () => {
     await expect(dialog.getByText('Zeptejte se na metodu nebo aplikaci')).toBeVisible();
 
     const requestSent = page.waitForRequest(STREAM);
-    const field = dialog.getByRole('textbox', { name: 'Napište otázku…' });
+    const field = dialog.getByRole('textbox', { name: 'Vaše otázka' });
     await field.fill(QUESTION);
     await field.press('Enter');
 
     expect((await requestSent).postDataJSON()).toMatchObject({ locale: 'cs' });
     await expect(dialog.getByRole('log', { name: 'Konverzace' })).toContainText('is the midpoint of the mean and the median');
     await expect(dialog.getByRole('button', { name: /Reading the result/ })).toBeVisible();
+    await expect(dialog.getByRole('log')).toMatchAriaSnapshot(`
+      - log:
+        - text: "/^Vy: ${QUESTION.replace('?', '\\\\?')} Asistent:$/"
+    `);
+    await expect(dialog.getByRole('status')).toHaveText('Odpověď je hotová');
   });
 
-  test('draws the whole conversation in the dark theme', async ({ page }) => {
-    await page.addInitScript(() => localStorage.setItem('become-theme', 'dark'));
-    await mockApp(page, streamed);
-    await openPanel(page);
-    await expect(page.locator('html')).toHaveClass(/dark/);
+  for (const { theme, width } of [
+    { theme: 'dark', width: 1280 },
+    { theme: 'light', width: 390 },
+    { theme: 'dark', width: 390 },
+  ]) {
+    test(`an answer and its open source pass the WCAG audit, ${theme} theme, ${width} px`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 844 });
+      await page.addInitScript((value) => localStorage.setItem('become-theme', value), theme);
+      await mockApp(page, streamed);
+      await page.goto('/about');
+      await expect(page.locator('html')).toHaveClass(theme);
+      if (width < 1280) await page.getByRole('button', { name: 'Open menu' }).click();
+      await page.getByRole('button', { name: 'Assistant' }).first().click();
+      const dialog = page.getByRole('dialog', { name: 'Assistant' });
+      await expectDialogOpened(dialog);
 
-    await ask(page);
+      await ask(page);
 
-    const feed = page.getByRole('log', { name: 'Conversation' });
-    await expect(feed).toContainText('is the midpoint of the mean and the median');
-    await expect(feed.getByRole('button', { name: /Reading the result/ })).toBeVisible();
-    expect(await auditDialog(page)).toEqual([]);
-  });
+      const feed = page.getByRole('log', { name: 'Conversation' });
+      await expect(feed).toContainText('is the midpoint of the mean and the median');
+      await feed.getByRole('button', { name: /Reading the result/ }).click();
+      await expect(feed.getByText(SOURCE.snippet)).toBeVisible();
+      await expect(dialog.getByRole('status')).toHaveText('Answer ready');
+      expect(await auditDialog(page)).toEqual([]);
+    });
+  }
+
+  for (const theme of ['light', 'dark'] as const) {
+    test(`the privacy card and the tour step of the assistant pass the WCAG audit, ${theme} theme`, async ({ page }) => {
+      await page.addInitScript((value) => localStorage.setItem('become-theme', value), theme);
+      await mockApp(page, streamed);
+      await page.goto('/profile');
+      await expect(page.locator('html')).toHaveClass(theme);
+      await expect(page.getByRole('heading', { level: 2, name: 'Assistant Privacy' })).toBeVisible();
+      await settle(page);
+      expect.soft(await violationsOf(page), 'the profile').toEqual([]);
+      expect.soft(await headingOrderViolations(page), 'headings of the profile').toEqual([]);
+
+      await page.goto('/onboarding');
+      // The assistant's step joins once its part has loaded. Until then there are six steps and the sixth is the last.
+      await expect(page.getByText('Step 1 of 7', { exact: true })).toBeVisible();
+      await page.getByRole('button', { name: 'Go to step 6' }).click();
+      await expect(page.getByRole('heading', { level: 2, name: 'Ask the assistant' })).toBeVisible();
+      await faded(page);
+      expect.soft(await violationsOf(page), 'the step of the tour').toEqual([]);
+      expect.soft(await headingOrderViolations(page), 'headings of the step').toEqual([]);
+    });
+  }
 
   test('clearing asks first and then empties the conversation', async ({ page }) => {
     await mockApp(page, streamed);

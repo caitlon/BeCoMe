@@ -325,14 +325,13 @@ describe('TurnstileField', () => {
     });
   });
 
-  it('shows the error when the Turnstile script itself fails to load', async () => {
+  it('shows the error, with its icon, when the Turnstile script itself fails to load', async () => {
     mockLoadTurnstileScript.mockRejectedValue(new Error('network down'));
 
     render(<TurnstileField action="login" />);
 
-    await waitFor(() => {
-      expect(screen.getByRole('alert')).toBeInTheDocument();
-    });
+    const alert = await screen.findByRole('alert');
+    expect(alert.querySelector('svg')).toHaveAttribute('aria-hidden', 'true');
   });
 
   it('does not draw a widget into a container that unmounted while the script was still loading', async () => {

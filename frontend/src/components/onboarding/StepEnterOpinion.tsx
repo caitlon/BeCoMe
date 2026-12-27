@@ -1,51 +1,129 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 import { m as motion } from "framer-motion";
 import { useTranslation } from "react-i18next";
 import { PenLine } from "lucide-react";
+import { FieldMessage } from "@/components/forms/FieldMessage";
+import { FieldIcon } from "@/components/forms/FormField";
+import { NumberField } from "@/components/forms/NumberField";
+import { NUMBER_FAULT_TEXTS } from "@/components/forms/numberFaultTexts";
+import { useNumberReader } from "@/components/forms/useNumberReader";
 import { useMotionLoaded } from "@/components/Motion";
 import { Card, CardContent } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { scaleToX, trianglePoints, type TriangleScale } from "@/components/project/triangle-geometry";
+import { ESTIMATE_FIELDS, judgeEstimate, type EstimateField } from "@/components/project/estimate";
+import {
+  centreWithin,
+  numberWidth,
+  placeFootLabels,
+  scaleToX,
+  trianglePoints,
+  type TriangleScale,
+} from "@/components/project/triangle-geometry";
+import { useElementWidth } from "@/hooks/use-element-width";
 import { fadeInUpAfter } from "@/lib/motion";
+import type { NumberFault } from "@/lib/readNumber";
+import { cn } from "@/lib/utils";
 import { StepHeader } from "./StepHeader";
 
-const SCALE: TriangleScale = { scaleMin: 0, scaleMax: 100, x0: 20, width: 260 };
+/** The scale of the preview, which the three fields share. */
+const RANGE = { scaleMin: 0, scaleMax: 100 };
 
-const parseOrFallback = (value: string, fallback: number) => {
-  const parsed = Number.parseFloat(value);
-  return Number.isNaN(parsed) ? fallback : parsed;
-};
+/** What is wrong with a field: its text is no number, or its number breaks the rule under the fields. */
+type Faults = Partial<Record<EstimateField, NumberFault | "rule">>;
+
+/** What an empty field stands for. The three make a triangle with each other. */
+const IF_EMPTY = { lower: 0, peak: 50, upper: 100 };
+
+// The preview is drawn at its width in pixels, as the result charts are, so its letters keep
+// their size. The least height holds the triangle and the two lines of text under its axis.
+const MIN_HEIGHT = 120;
+const NAME_SIZE = 11;
+const VALUE_SIZE = 13;
+const PEAK_Y = 24;
+/** Where the name that runs up the axis ends: no number starts left of it. */
+const NAME_EDGE = 18;
+
+// Two longer numbers do not fit side by side in the drawing of a narrow screen.
+const asDrawn = (value: number) => Math.round(value * 100) / 100;
 
 export function StepEnterOpinion() {
   const { t } = useTranslation("onboarding");
-  const [lower, setLower] = useState("30");
-  const [peak, setPeak] = useState("50");
-  const [upper, setUpper] = useState("70");
+  const [texts, setTexts] = useState({ lower: "30", peak: "50", upper: "70" });
+  // The faults on the page. One is told only when a field is left, never at a keystroke: "100" is
+  // not wrong at its first digit.
+  const [told, setTold] = useState<Faults>({});
+  const id = useId();
+  const ruleId = `${id}-rule`;
 
-  // Fallback values form a valid triangle (0, 50, 100) when inputs are empty or not numeric
-  const lowerNum = parseOrFallback(lower, 0);
-  const peakNum = parseOrFallback(peak, 50);
-  const upperNum = parseOrFallback(upper, 100);
+  const read = useNumberReader();
+  const judge = (typed: typeof texts) => {
+    const numbers = { ...IF_EMPTY };
+    const faults: Faults = {};
+    for (const name of ESTIMATE_FIELDS) {
+      const { value, fault } = read(typed[name]);
+      if (fault === "empty") continue;
+      // NaN for a text that is no number, and no triangle is drawn then.
+      numbers[name] = value;
+      faults[name] = fault;
+    }
+    const broken = judgeEstimate(numbers, RANGE.scaleMin, RANGE.scaleMax);
+    for (const name of ESTIMATE_FIELDS) if (broken[name]) faults[name] = "rule";
+    return { numbers, faults };
+  };
 
-  const isValid = lowerNum <= peakNum && peakNum <= upperNum;
+  const { numbers, faults } = judge(texts);
+  const { lower: lowerNum, peak: peakNum, upper: upperNum } = numbers;
+  const isValid = !ESTIMATE_FIELDS.some((name) => faults[name]);
 
-  const lowerX = scaleToX(lowerNum, SCALE);
-  const peakX = scaleToX(peakNum, SCALE);
-  const upperX = scaleToX(upperNum, SCALE);
+  // The same text may be a number in one language and not in the other.
+  const [judgedBy, setJudgedBy] = useState(() => read);
+  if (judgedBy !== read) {
+    setJudgedBy(() => read);
+    setTold(faults);
+  }
 
-  const points = trianglePoints(lowerNum, peakNum, upperNum, 100, 25, SCALE);
+  const isTold = (fault: NumberFault | "rule") => ESTIMATE_FIELDS.some((name) => told[name] === fault);
+  // One message for each different text, however many fields it is about.
+  const unreadShown = (["notANumber", "maybeThousands"] as const).filter(isTold);
+  const rule = t("steps.enterOpinion.rule");
+
+  const change = (name: EstimateField, text: string) => {
+    const next = { ...texts, [name]: text };
+    const now = judge(next).faults;
+    setTexts(next);
+    // A fault that has become another one waits until the field is left, as a new one does.
+    const kept: Faults = {};
+    for (const field of ESTIMATE_FIELDS) if (told[field] === now[field]) kept[field] = told[field];
+    setTold(kept);
+  };
+
+  const [previewRef, width] = useElementWidth<HTMLDivElement>(300);
+  const height = Math.max(MIN_HEIGHT, Math.round((width * 13) / 30));
+  const baseY = height - 38;
+  const margin = Math.max(28, Math.round(width / 15));
+  const scale: TriangleScale = { ...RANGE, x0: margin, width: width - 2 * margin };
+
+  const lowerX = scaleToX(lowerNum, scale);
+  const peakX = scaleToX(peakNum, scale);
+  const upperX = scaleToX(upperNum, scale);
+
+  const points = trianglePoints(lowerNum, peakNum, upperNum, baseY, PEAK_Y, scale);
+
+  const bounds = [NAME_EDGE, width - 2] as const;
+  const [lowerLabelX, upperLabelX] = placeFootLabels(
+    [lowerX, upperX],
+    [numberWidth(asDrawn(lowerNum), VALUE_SIZE), numberWidth(asDrawn(upperNum), VALUE_SIZE)],
+    bounds,
+    VALUE_SIZE / 2,
+  );
+  const peakLabelX = centreWithin(peakX, numberWidth(asDrawn(peakNum), VALUE_SIZE), bounds);
+  const nameY = (16 + baseY) / 2;
+
   // As it is when the step opens: the preview is not drawn anew when the animations come.
   const [canMove] = useState(useMotionLoaded());
 
-  const fields = [
-    { name: "lower", value: lower, onChange: setLower },
-    { name: "peak", value: peak, onChange: setPeak },
-    { name: "upper", value: upper, onChange: setUpper },
-  ];
-
   return (
-    <div className="flex flex-col items-center px-6 py-8">
+    <div className="flex flex-col items-center px-6 py-8 low:py-2">
       <StepHeader
         icon={PenLine}
         titleKey="steps.enterOpinion.title"
@@ -61,179 +139,197 @@ export function StepEnterOpinion() {
             <fieldset>
             <legend className="text-sm font-medium mb-2">{t("steps.enterOpinion.tryIt")}</legend>
 
-            <div className="grid grid-cols-3 gap-4">
-              {fields.map(({ name, value, onChange }) => (
-                <div key={name}>
-                  <Label htmlFor={`${name}-input`} className="text-xs">
-                    {t(`steps.enterOpinion.fields.${name}`)}
-                  </Label>
-                  <Input
-                    id={`${name}-input`}
-                    type="number"
-                    value={value}
-                    onChange={(e) => onChange(e.target.value)}
-                    className="mt-1 font-mono"
-                    min={SCALE.scaleMin}
-                    max={SCALE.scaleMax}
-                  />
-                  <p className="text-xs text-muted-foreground mt-1">
-                    {t(`steps.enterOpinion.fields.${name}Hint`)}
-                  </p>
-                </div>
-              ))}
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+              {ESTIMATE_FIELDS.map((name) => {
+                const fault = told[name];
+                return (
+                  <div key={name}>
+                    <Label htmlFor={`${name}-input`} className="text-xs">
+                      {t(`steps.enterOpinion.fields.${name}`)}
+                    </Label>
+                    <div className="relative mt-1">
+                      <NumberField
+                        id={`${name}-input`}
+                        mayBeNegative={false}
+                        value={texts[name]}
+                        onChange={(e) => change(name, e.target.value)}
+                        onBlur={() => setTold(faults)}
+                        className={cn("font-mono", fault && "border-destructive pr-8")}
+                        aria-invalid={!!fault}
+                        aria-describedby={[fault && fault !== "rule" && `${id}-${fault}`, ruleId].filter(Boolean).join(" ")}
+                      />
+                      {fault && <FieldIcon className="right-2" />}
+                    </div>
+                    <p className="text-xs text-muted-foreground mt-1">
+                      {t(`steps.enterOpinion.fields.${name}Hint`)}
+                    </p>
+                  </div>
+                );
+              })}
             </div>
 
-            <p className="text-xs text-muted-foreground italic">
-              {t("steps.enterOpinion.rule")}
-            </p>
+            {unreadShown.length > 0 && (
+              <div className="mt-2 space-y-1">
+                {unreadShown.map((fault) => (
+                  <FieldMessage
+                    key={fault}
+                    id={`${id}-${fault}`}
+                    error={{ message: t(NUMBER_FAULT_TEXTS[fault]) }}
+                  />
+                ))}
+              </div>
+            )}
+            {isTold("rule") ? (
+              <FieldMessage id={ruleId} error={{ message: rule }} />
+            ) : (
+              <p id={ruleId} className="text-xs text-muted-foreground italic">
+                {rule}
+              </p>
+            )}
             </fieldset>
 
             {/* Triangle Preview */}
             <div className="bg-muted rounded-lg p-4">
-              <svg
-                viewBox="0 0 300 130"
-                className="w-full"
-                aria-labelledby="triangle-preview-title"
-              >
-                <title id="triangle-preview-title">
-                  {t("steps.enterOpinion.previewTitle")}
-                </title>
-                {/* Axes */}
-                <line
-                  x1="20"
-                  y1="100"
-                  x2="280"
-                  y2="100"
-                  stroke="currentColor"
-                  strokeOpacity="0.2"
-                />
-                <line
-                  x1="20"
-                  y1="100"
-                  x2="20"
-                  y2="20"
-                  stroke="currentColor"
-                  strokeOpacity="0.2"
-                />
-
-                {/* Y axis label */}
-                <text
-                  x="10"
-                  y="60"
-                  className="fill-muted-foreground"
-                  fontSize="8"
-                  textAnchor="middle"
-                  transform="rotate(-90, 10, 60)"
+              <div ref={previewRef} className="relative">
+                <svg
+                  viewBox={`0 0 ${width} ${height}`}
+                  className="w-full"
+                  aria-labelledby="triangle-preview-title"
                 >
-                  {t("steps.enterOpinion.yAxisLabel")}
-                </text>
+                  <title id="triangle-preview-title">
+                    {t("steps.enterOpinion.previewTitle")}
+                  </title>
+                  {/* Axes */}
+                  <line
+                    x1={margin}
+                    y1={baseY}
+                    x2={width - margin}
+                    y2={baseY}
+                    stroke="currentColor"
+                    strokeOpacity="0.2"
+                  />
+                  <line
+                    x1={margin}
+                    y1={baseY}
+                    x2={margin}
+                    y2="16"
+                    stroke="currentColor"
+                    strokeOpacity="0.2"
+                  />
 
-                {/* X axis label */}
-                <text
-                  x="150"
-                  y="126"
-                  className="fill-muted-foreground"
-                  fontSize="8"
-                  textAnchor="middle"
-                >
-                  {t("steps.enterOpinion.xAxisLabel")}
-                </text>
-
-                {isValid && (
-                  <>
-                    {/* Triangle */}
-                    <motion.polygon
-                      // An element that cannot move keeps its first shape, so each shape gets its own.
-                      key={canMove ? undefined : points}
-                      initial={canMove && { opacity: 0 }}
-                      animate={{
-                        opacity: 1,
-                        points,
-                      }}
-                      transition={{ duration: 0.3 }}
-                      fill="currentColor"
-                      fillOpacity="0.1"
-                      stroke="hsl(var(--primary))"
-                      strokeWidth="2"
-                    />
-
-                    {/* Peak marker */}
-                    <motion.circle
-                      cx={peakX}
-                      cy={25}
-                      r="4"
-                      fill="hsl(var(--primary))"
-                      initial={{ scale: 0 }}
-                      animate={{ scale: 1 }}
-                      transition={{ delay: 0.2 }}
-                    />
-
-                    {/* Base markers: where the triangle sits on the axis */}
-                    <motion.circle
-                      cx={lowerX}
-                      cy={100}
-                      r="4"
-                      fill="hsl(var(--primary))"
-                      initial={{ scale: 0 }}
-                      animate={{ scale: 1 }}
-                      transition={{ delay: 0.2 }}
-                    />
-                    <motion.circle
-                      cx={upperX}
-                      cy={100}
-                      r="4"
-                      fill="hsl(var(--primary))"
-                      initial={{ scale: 0 }}
-                      animate={{ scale: 1 }}
-                      transition={{ delay: 0.2 }}
-                    />
-
-                    {/* Value labels */}
-                    <text
-                      x={lowerX}
-                      y="113"
-                      className="fill-foreground"
-                      fontSize="9"
-                      fontWeight="bold"
-                      textAnchor="middle"
-                    >
-                      {lowerNum}
-                    </text>
-                    <text
-                      x={peakX}
-                      y="18"
-                      className="fill-primary"
-                      fontSize="9"
-                      fontWeight="bold"
-                      textAnchor="middle"
-                    >
-                      {peakNum}
-                    </text>
-                    <text
-                      x={upperX}
-                      y="113"
-                      className="fill-foreground"
-                      fontSize="9"
-                      fontWeight="bold"
-                      textAnchor="middle"
-                    >
-                      {upperNum}
-                    </text>
-                  </>
-                )}
-
-                {!isValid && (
+                  {/* Y axis label */}
                   <text
-                    x="150"
-                    y="60"
-                    className="fill-destructive"
-                    fontSize="12"
+                    x="12"
+                    y={nameY}
+                    className="fill-muted-foreground"
+                    fontSize={NAME_SIZE}
+                    textAnchor="middle"
+                    transform={`rotate(-90, 12, ${nameY})`}
+                  >
+                    {t("steps.enterOpinion.yAxisLabel")}
+                  </text>
+
+                  {/* X axis label */}
+                  <text
+                    x={width / 2}
+                    y={height - 4}
+                    className="fill-muted-foreground"
+                    fontSize={NAME_SIZE}
                     textAnchor="middle"
                   >
-                    {t("steps.enterOpinion.preview")}
+                    {t("steps.enterOpinion.xAxisLabel")}
                   </text>
+
+                  {isValid && (
+                    <>
+                      {/* Triangle */}
+                      <motion.polygon
+                        // An element that cannot move keeps its first shape, so each shape gets its own.
+                        key={canMove ? undefined : points}
+                        initial={canMove && { opacity: 0 }}
+                        animate={{
+                          opacity: 1,
+                          points,
+                        }}
+                        transition={{ duration: 0.3 }}
+                        fill="currentColor"
+                        fillOpacity="0.1"
+                        stroke="hsl(var(--primary))"
+                        strokeWidth="2.5"
+                      />
+
+                      {/* Peak marker */}
+                      <motion.circle
+                        cx={peakX}
+                        cy={PEAK_Y}
+                        r="5"
+                        fill="hsl(var(--primary))"
+                        initial={{ scale: 0 }}
+                        animate={{ scale: 1 }}
+                        transition={{ delay: 0.2 }}
+                      />
+
+                      {/* Base markers: where the triangle sits on the axis */}
+                      <motion.circle
+                        cx={lowerX}
+                        cy={baseY}
+                        r="5"
+                        fill="hsl(var(--primary))"
+                        initial={{ scale: 0 }}
+                        animate={{ scale: 1 }}
+                        transition={{ delay: 0.2 }}
+                      />
+                      <motion.circle
+                        cx={upperX}
+                        cy={baseY}
+                        r="5"
+                        fill="hsl(var(--primary))"
+                        initial={{ scale: 0 }}
+                        animate={{ scale: 1 }}
+                        transition={{ delay: 0.2 }}
+                      />
+
+                      {/* Value labels */}
+                      <text
+                        x={lowerLabelX}
+                        y={height - 21}
+                        className="fill-foreground"
+                        fontSize={VALUE_SIZE}
+                        fontWeight="bold"
+                        textAnchor="middle"
+                      >
+                        {asDrawn(lowerNum)}
+                      </text>
+                      <text
+                        x={peakLabelX}
+                        y="15"
+                        className="fill-primary"
+                        fontSize={VALUE_SIZE}
+                        fontWeight="bold"
+                        textAnchor="middle"
+                      >
+                        {asDrawn(peakNum)}
+                      </text>
+                      <text
+                        x={upperLabelX}
+                        y={height - 21}
+                        className="fill-foreground"
+                        fontSize={VALUE_SIZE}
+                        fontWeight="bold"
+                        textAnchor="middle"
+                      >
+                        {asDrawn(upperNum)}
+                      </text>
+                    </>
+                  )}
+                </svg>
+                {/* Not in the drawing: on a narrow screen the sentence needs more than one line. */}
+                {!isValid && (
+                  <p className="absolute inset-x-0 top-1/4 pl-6 text-center text-xs sm:text-base text-destructive">
+                    {t("steps.enterOpinion.preview")}
+                  </p>
                 )}
-              </svg>
+              </div>
             </div>
           </CardContent>
         </Card>

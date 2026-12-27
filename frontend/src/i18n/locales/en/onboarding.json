@@ -1,5 +1,7 @@
 {
+  "title": "Product tour",
   "progress": "Step {{current}} of {{total}}",
+  "progressRegion": "Tour progress",
   "buttons": {
     "next": "Next",
     "previous": "Previous",
@@ -66,7 +68,7 @@
         "upperHint": "Optimistic estimate"
       },
       "tryIt": "Try it yourself:",
-      "rule": "Values must satisfy: Lower ≤ Peak ≤ Upper",
+      "rule": "Values must satisfy: 0 ≤ Lower ≤ Peak ≤ Upper ≤ 100",
       "preview": "Your triangle will appear here",
       "previewTitle": "Triangle preview",
       "yAxisLabel": "membership",

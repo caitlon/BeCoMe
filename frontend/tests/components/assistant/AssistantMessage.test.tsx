@@ -5,6 +5,7 @@ import i18n from '@/i18n';
 import { AssistantMessage } from '@/components/assistant/AssistantMessage';
 import type { AssistantMessage as Message } from '@/components/assistant/useAssistantChat';
 import '@/components/assistant/i18n';
+import { setLanguage } from '@tests/support/reader-settings';
 
 // The Czech texts hold the assistant's only in a build that has it.
 vi.stubEnv('VITE_ASSISTANT_ENABLED', 'true');
@@ -55,6 +56,21 @@ describe('AssistantMessage', () => {
       expect(container.querySelector('h1')).toBeNull();
       expect(container.firstElementChild).toHaveClass('whitespace-pre-wrap');
       expect(container).toHaveTextContent('**not bold**');
+    });
+
+    it.each([
+      ['en', 'You', 'Assistant'],
+      ['cs', 'Vy', 'Asistent'],
+    ] as const)('says in %s who wrote a message', async (language, person, assistant) => {
+      await setLanguage(language);
+
+      const question = renderMessage({ role: 'user', content: 'Why 42?' }).container;
+      const reply = renderMessage({ content: 'Because.' }).container;
+      const stopped = renderMessage({ content: '', status: 'cancelled' }).container;
+
+      expect(question).toHaveTextContent(new RegExp(`^${person}: Why 42\\?$`));
+      expect(reply).toHaveTextContent(new RegExp(`^${assistant}: Because\\.$`));
+      expect(stopped).toHaveTextContent(new RegExp(`^${assistant}: `));
     });
 
     it('renders an assistant answer through markdown', () => {

@@ -16,21 +16,33 @@ import { PageSpinner } from "@/components/PageSpinner";
 import { PageShell } from "@/components/layout/PageShell";
 import { AssistantProfileSlot } from "@/components/assistant";
 import { DeleteAccountDialog } from "@/components/modals/DeleteAccountDialog";
+import { DeleteConfirmModal } from "@/components/modals/DeleteConfirmModal";
 import {
+  Form,
   FormField,
+  FormProblem,
   PasswordInput,
+  RequiredNote,
   SubmitButton,
+  useRefusal,
   ValidationChecklist,
 } from "@/components/forms";
 import { useAuth } from "@/contexts/AuthContext";
 import { api } from "@/lib/api";
 import { isCurrentPasswordIncorrect } from "@/lib/errors";
+import { describeError } from "@/lib/errorMessages";
 import { downloadJson } from "@/lib/download";
 import { useErrorToast } from "@/hooks/use-error-toast";
 import { useToast } from "@/hooks/use-toast";
 import { useDocumentTitle } from "@/hooks/useDocumentTitle";
 import { usePasswordChecklist } from "@/hooks/usePasswordChecklist";
-import { buildPasswordSchema, NAME_REGEX, requireMatchingPasswords } from "@/lib/validation";
+import { useSubmitOnce } from "@/hooks/use-submit-once";
+import {
+  buildPasswordSchema,
+  NAME_REGEX,
+  rejudgeConfirmation,
+  requireMatchingPasswords,
+} from "@/lib/validation";
 import { fullName, initials } from "@/lib/names";
 
 interface ProfileFormData {
@@ -48,15 +60,13 @@ const Profile = () => {
   const { t } = useTranslation("profile");
   const { t: tCommon } = useTranslation();
   const { t: tAuth } = useTranslation("auth");
-  const { user, refreshUser, logout } = useAuth();
+  const { user, refreshUser, setCurrentUser, logout } = useAuth();
   useDocumentTitle(tCommon("pageTitle.profile"));
   const { toast } = useToast();
   const showError = useErrorToast();
   const navigate = useNavigate();
 
   // Profile form
-  const [isSavingProfile, setIsSavingProfile] = useState(false);
-
   const profileSchema = useMemo(
     () =>
       z.object({
@@ -78,15 +88,18 @@ const Profile = () => {
   const profileForm = useForm<ProfileFormData>({
     resolver: zodResolver(profileSchema),
     mode: "onTouched",
+    shouldFocusError: false,
     defaultValues: {
       firstName: user?.first_name ?? "",
       lastName: user?.last_name ?? "",
     },
   });
 
-  // Password form
-  const [isChangingPassword, setIsChangingPassword] = useState(false);
+  const profileRefusal = useRefusal((error) =>
+    describeError(error, tCommon, t("toast.updateFailed"))
+  );
 
+  // Password form
   const passwordSchema = useMemo(
     () =>
       requireMatchingPasswords(
@@ -104,8 +117,13 @@ const Profile = () => {
   const passwordForm = useForm<PasswordFormData>({
     resolver: zodResolver(passwordSchema),
     mode: "onTouched",
+    shouldFocusError: false,
     defaultValues: { currentPassword: "", newPassword: "", confirmPassword: "" },
   });
+
+  const passwordRefusal = useRefusal((error) =>
+    describeError(error, tCommon, t("toast.passwordFailed"))
+  );
 
   const newPassword = useWatch({
     control: passwordForm.control,
@@ -123,6 +141,8 @@ const Profile = () => {
   // Photo upload
   const [isUploadingPhoto, setIsUploadingPhoto] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const uploadButtonRef = useRef<HTMLButtonElement>(null);
+  const [photoModalOpen, setPhotoModalOpen] = useState(false);
 
   const MAX_FILE_SIZE = 5 * 1024 * 1024; // 5 MB
 
@@ -145,8 +165,8 @@ const Profile = () => {
 
     setIsUploadingPhoto(true);
     try {
-      await api.uploadPhoto(file);
-      await refreshUser();
+      const { id, photo_url } = await api.uploadPhoto(file);
+      setCurrentUser({ id, photo_url });
       toast({ title: t("toast.photoUpdated") });
     } catch (error) {
       showError(error, t("toast.error"), t("toast.photoFailed"));
@@ -158,9 +178,12 @@ const Profile = () => {
   };
 
   const handleDeletePhoto = async () => {
+    /* v8 ignore next -- defensive guard: only a signed-in page asks */
+    if (!user) return;
     try {
       await api.deletePhoto();
-      await refreshUser();
+      setCurrentUser({ id: user.id, photo_url: null });
+      setPhotoModalOpen(false);
       toast({ title: t("toast.photoDeleted") });
     } catch {
       toast({
@@ -171,50 +194,56 @@ const Profile = () => {
     }
   };
 
-  const handleSaveProfile = async (data: ProfileFormData) => {
-    setIsSavingProfile(true);
-    try {
-      await api.updateCurrentUser({
-        first_name: data.firstName,
-        last_name: data.lastName || undefined,
-      });
-      await refreshUser();
-      toast({ title: t("toast.profileUpdated") });
-    } catch (error) {
-      showError(error, t("toast.error"), t("toast.updateFailed"));
-    } finally {
-      setIsSavingProfile(false);
-    }
-  };
-
-  const handleChangePassword = async (data: PasswordFormData) => {
-    setIsChangingPassword(true);
-    try {
-      await api.changePassword({
-        current_password: data.currentPassword,
-        new_password: data.newPassword,
-      });
-      passwordForm.reset();
-      toast({
-        title: t("toast.passwordUpdated"),
-        description: t("toast.passwordUpdatedSignedOut"),
-      });
-      // The change revoked every session, this one included. Probing it now sends the
-      // user to sign in quietly, instead of on their next request with "Session expired".
-      await refreshUser();
-    } catch (error) {
-      if (isCurrentPasswordIncorrect(error)) {
-        passwordForm.setError("currentPassword", {
-          type: "server",
-          message: t("changePassword.currentIncorrect"),
+  const { isLoading: isSavingProfile, run: saveProfile } = useSubmitOnce(
+    async (data: ProfileFormData) => {
+      try {
+        const saved = await api.updateCurrentUser({
+          first_name: data.firstName,
+          last_name: data.lastName || undefined,
         });
-        return;
+        // Only what this form writes: the answer can be older than a photo changed meanwhile.
+        setCurrentUser({ id: saved.id, first_name: saved.first_name, last_name: saved.last_name });
+        // The page is not mounted anew, so the form has to be given what the server kept. A field
+        // edited since the save was pressed keeps the newer text.
+        const kept = { firstName: saved.first_name, lastName: saved.last_name ?? "" };
+        for (const field of ["firstName", "lastName"] as const) {
+          if (profileForm.getValues(field) === data[field]) {
+            profileForm.resetField(field, { defaultValue: kept[field] });
+          }
+        }
+        toast({ title: t("toast.profileUpdated") });
+      } catch (error) {
+        profileRefusal.refuse(error);
       }
-      showError(error, t("toast.error"), t("toast.passwordFailed"));
-    } finally {
-      setIsChangingPassword(false);
     }
-  };
+  );
+
+  const { isLoading: isChangingPassword, run: changePassword } = useSubmitOnce(
+    async (data: PasswordFormData) => {
+      try {
+        await api.changePassword({
+          current_password: data.currentPassword,
+          new_password: data.newPassword,
+        });
+        passwordForm.reset();
+        toast({
+          title: t("toast.passwordUpdated"),
+          description: t("toast.passwordUpdatedSignedOut"),
+        });
+        // The change revoked every session, this one included. Probing it now sends the
+        // user to sign in quietly, instead of on their next request with "Session expired".
+        await refreshUser();
+      } catch (error) {
+        // A wrong current password stands at its field, which a page that has gone cannot show.
+        if (passwordRefusal.tellIfGone(error)) return;
+        if (isCurrentPasswordIncorrect(error)) {
+          passwordForm.setError("currentPassword", { type: "server" });
+        } else {
+          passwordRefusal.refuse(error);
+        }
+      }
+    }
+  );
 
   const handleExportData = async () => {
     setIsExporting(true);
@@ -251,6 +280,12 @@ const Profile = () => {
     );
   }
 
+  const refusedPassword = passwordForm.formState.errors.currentPassword;
+  const currentPasswordError =
+    refusedPassword?.type === "server"
+      ? { ...refusedPassword, message: t("changePassword.currentIncorrect") }
+      : refusedPassword;
+
   return (
     <PageShell>
         <motion.div
@@ -275,11 +310,15 @@ const Profile = () => {
               />
               <div className="absolute -bottom-2 left-1/2 -translate-x-1/2 flex gap-1">
                 <Button
+                  ref={uploadButtonRef}
                   size="icon"
                   variant="secondary"
-                  className="h-8 w-8 rounded-full"
-                  onClick={() => fileInputRef.current?.click()}
-                  disabled={isUploadingPhoto}
+                  // Not disabled while uploading, which would drop the focus.
+                  className="h-8 w-8 rounded-full aria-disabled:pointer-events-none aria-disabled:opacity-50"
+                  onClick={() => {
+                    if (!isUploadingPhoto) fileInputRef.current?.click();
+                  }}
+                  aria-disabled={isUploadingPhoto || undefined}
                   aria-label={t("photo.upload")}
                 >
                   {isUploadingPhoto ? (
@@ -292,8 +331,13 @@ const Profile = () => {
                   <Button
                     size="icon"
                     variant="destructive"
-                    className="h-8 w-8 rounded-full"
-                    onClick={handleDeletePhoto}
+                    className="h-8 w-8 rounded-full aria-disabled:pointer-events-none aria-disabled:opacity-50"
+                    // A deletion can be answered before an upload that the server took first,
+                    // and the page would then show a photo the server no longer holds.
+                    onClick={() => {
+                      if (!isUploadingPhoto) setPhotoModalOpen(true);
+                    }}
+                    aria-disabled={isUploadingPhoto || undefined}
                     aria-label={t("photo.delete")}
                   >
                     <Trash2 className="icon-sm" />
@@ -301,27 +345,32 @@ const Profile = () => {
                 )}
               </div>
             </div>
-            <h1 className="text-app-title">
+            <h1 className="text-app-title wrap-anywhere">
               {fullName(user.first_name, user.last_name)}
             </h1>
-            <p className="text-muted-foreground">{user.email}</p>
+            <p className="text-muted-foreground wrap-anywhere">{user.email}</p>
           </div>
 
           {/* Edit Profile */}
           <Card>
             <CardHeader>
-              <CardTitle>{t("editProfile.title")}</CardTitle>
+              <CardTitle as="h2">{t("editProfile.title")}</CardTitle>
             </CardHeader>
             <CardContent>
-              <form
-                onSubmit={profileForm.handleSubmit(handleSaveProfile)}
+              <Form
+                state={profileForm.formState}
+                refusal={profileRefusal}
+                onSubmit={profileForm.handleSubmit(saveProfile)}
                 className="space-y-4"
               >
+                <RequiredNote />
+
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <FormField
-                    label={t("editProfile.firstName")}
+                    label={`${t("editProfile.firstName")} *`}
                     autoComplete="given-name"
                     error={profileForm.formState.errors.firstName}
+                    required
                     {...profileForm.register("firstName")}
                   />
                   <FormField
@@ -332,32 +381,36 @@ const Profile = () => {
                   />
                 </div>
 
+                <FormProblem />
+
                 <SubmitButton
                   className="w-full"
                   isLoading={isSavingProfile}
                   loadingText={t("editProfile.saving")}
-                  disabled={!profileForm.formState.isValid}
                 >
                   {t("editProfile.save")}
                 </SubmitButton>
-              </form>
+              </Form>
             </CardContent>
           </Card>
 
           {/* Change Password */}
           <Card>
             <CardHeader>
-              <CardTitle>{t("changePassword.title")}</CardTitle>
+              <CardTitle as="h2">{t("changePassword.title")}</CardTitle>
             </CardHeader>
             <CardContent>
-              <form
-                onSubmit={passwordForm.handleSubmit(handleChangePassword)}
+              <Form
+                state={passwordForm.formState}
+                refusal={passwordRefusal}
+                onSubmit={passwordForm.handleSubmit(changePassword)}
                 className="space-y-4"
               >
                 <PasswordInput
                   label={t("changePassword.currentPassword")}
                   autoComplete="current-password"
-                  error={passwordForm.formState.errors.currentPassword}
+                  error={currentPasswordError}
+                  required
                   {...passwordForm.register("currentPassword")}
                 />
 
@@ -367,7 +420,8 @@ const Profile = () => {
                     autoComplete="new-password"
                     error={passwordForm.formState.errors.newPassword}
                     aria-describedby={passwordChecklist.shown ? passwordChecklist.id : undefined}
-                    {...passwordForm.register("newPassword")}
+                    required
+                    {...passwordForm.register("newPassword", rejudgeConfirmation(passwordForm))}
                   />
                   <ValidationChecklist
                     id={passwordChecklist.id}
@@ -382,19 +436,20 @@ const Profile = () => {
                   type="password"
                   autoComplete="new-password"
                   error={passwordForm.formState.errors.confirmPassword}
-                  aria-required="true"
+                  required
                   {...passwordForm.register("confirmPassword")}
                 />
+
+                <FormProblem />
 
                 <SubmitButton
                   className="w-full"
                   isLoading={isChangingPassword}
                   loadingText={t("changePassword.updating")}
-                  disabled={!passwordForm.formState.isValid}
                 >
                   {t("changePassword.update")}
                 </SubmitButton>
-              </form>
+              </Form>
             </CardContent>
           </Card>
 
@@ -404,36 +459,29 @@ const Profile = () => {
           {/* Data Export (GDPR Article 20) */}
           <Card>
             <CardHeader>
-              <CardTitle>{t("dataExport.title")}</CardTitle>
+              <CardTitle as="h2">{t("dataExport.title")}</CardTitle>
             </CardHeader>
             <CardContent>
               <p className="text-sm text-muted-foreground mb-4">
                 {t("dataExport.description")}
               </p>
-              <Button
+              <SubmitButton
+                type="button"
                 variant="outline"
+                isLoading={isExporting}
+                loadingText={t("dataExport.downloading")}
                 onClick={handleExportData}
-                disabled={isExporting}
               >
-                {isExporting ? (
-                  <>
-                    <Loader2 className="mr-2 icon-sm animate-spin" />
-                    {t("dataExport.downloading")}
-                  </>
-                ) : (
-                  <>
-                    <Download className="mr-2 icon-sm" />
-                    {t("dataExport.button")}
-                  </>
-                )}
-              </Button>
+                <Download className="mr-2 icon-sm" />
+                {t("dataExport.button")}
+              </SubmitButton>
             </CardContent>
           </Card>
 
           {/* Danger Zone */}
           <Card className="border-destructive/50">
             <CardHeader>
-              <CardTitle className="flex items-center gap-2 text-destructive">
+              <CardTitle as="h2" className="flex items-center gap-2 text-destructive">
                 <AlertTriangle className="icon-md" />
                 {t("dangerZone.title")}
               </CardTitle>
@@ -451,6 +499,15 @@ const Profile = () => {
             </CardContent>
           </Card>
         </motion.div>
+
+      <DeleteConfirmModal
+        open={photoModalOpen}
+        onOpenChange={setPhotoModalOpen}
+        title={t("photo.deleteQuestion.title")}
+        description={t("photo.deleteQuestion.description")}
+        onConfirm={handleDeletePhoto}
+        focusAfter={() => uploadButtonRef.current}
+      />
 
       <DeleteAccountDialog
         open={deleteModalOpen}

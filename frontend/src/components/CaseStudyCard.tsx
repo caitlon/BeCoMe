@@ -1,15 +1,17 @@
 import { Link } from "react-router";
 import { useTranslation } from "react-i18next";
 import { Users } from "lucide-react";
+import { ScaleUnit } from "@/components/ScaleUnit";
 import { Card, CardContent } from "@/components/ui/card";
 import { LocalizedCaseStudy } from "@/hooks/useLocalizedCaseStudies";
 
 interface CaseStudyCardProps {
   readonly study: LocalizedCaseStudy;
   readonly showScale?: boolean;
+  readonly as?: "h2" | "h3";
 }
 
-export function CaseStudyCard({ study, showScale = false }: CaseStudyCardProps) {
+export function CaseStudyCard({ study, showScale = false, as: Title = "h3" }: CaseStudyCardProps) {
   const { t } = useTranslation("caseStudies");
   const IconComponent = study.icon;
 
@@ -22,9 +24,9 @@ export function CaseStudyCard({ study, showScale = false }: CaseStudyCardProps) 
               <IconComponent className="icon-md text-muted-foreground group-hover:text-primary transition-colors" aria-hidden="true" />
             </div>
             <div>
-              <h3 className="font-display font-medium text-lg mb-1 group-hover:text-primary transition-colors">
+              <Title className="font-display font-medium text-lg mb-1 group-hover:text-primary transition-colors">
                 {study.title}
-              </h3>
+              </Title>
               <p className="text-sm text-muted-foreground mb-3">
                 {study.description}
               </p>
@@ -37,7 +39,7 @@ export function CaseStudyCard({ study, showScale = false }: CaseStudyCardProps) 
                 </span>
                 {showScale && (
                   <span className="font-mono bg-muted px-2 py-0.5 rounded">
-                    {study.scaleMin}-{study.scaleMax} {study.scaleUnit}
+                    {study.scaleMin}-{study.scaleMax} <ScaleUnit unit={study.scaleUnit} />
                   </span>
                 )}
               </div>

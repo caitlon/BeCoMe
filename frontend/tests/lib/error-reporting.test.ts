@@ -156,10 +156,10 @@ describe('an early error with the real tracker', () => {
     window.history.pushState({}, '', '/reset-password?token=live-single-use-token');
     await load();
 
-    uncaught(new Error('an early error'));
-    unhandledRejection(new Error('an early rejection'));
+    uncaught(new Error('Load failed'));
+    unhandledRejection(new Error('Network request failed'));
 
-    for (const message of ['an early error', 'an early rejection']) {
+    for (const message of ['Load failed', 'Network request failed']) {
       await vi.waitFor(() => expect(sent.join()).toContain(message));
       const event = sent.find((envelope) => envelope.includes(message));
       expect(event).toContain('"handled":false');

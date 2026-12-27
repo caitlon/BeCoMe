@@ -1,7 +1,9 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { screen, waitFor } from '@testing-library/react';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { render } from '@tests/utils';
+import { deferred } from '@tests/support/deferred';
+import { listenToTheFocus } from '@tests/support/focus';
 import ResetPassword from '@/pages/ResetPassword';
 import { HttpError, NetworkError, RateLimitError, ServerError } from '@/lib/errors';
 
@@ -95,12 +97,11 @@ describe('ResetPassword', () => {
     render(<ResetPassword />);
 
     const input = getPasswordInput();
-    expect(input).toHaveAttribute('aria-required', 'true');
-    expect(getConfirmInput()).toHaveAttribute('aria-required', 'true');
     expect(input).not.toHaveAttribute('aria-describedby');
 
     await user.type(input, 'Password');
 
+    expect(getConfirmInput()).toHaveAttribute('aria-invalid', 'false');
     const checklist = document.getElementById(input.getAttribute('aria-describedby') ?? '');
     expect(checklist).toHaveTextContent('At least 12 characters not met');
     expect(checklist).toHaveTextContent('An uppercase letter (A-Z) met');
@@ -124,10 +125,66 @@ describe('ResetPassword', () => {
     });
   });
 
-  it('disables submit until the form is valid', () => {
+  it('judges the confirmation anew when the first password is repaired', async () => {
+    const user = userEvent.setup();
+    render(<ResetPassword />);
+    await user.type(getPasswordInput(), 'BrandNewPass456!x');
+    await user.type(getConfirmInput(), 'BrandNewPass456!');
+    await user.type(getPasswordInput(), '{Backspace}');
+    await waitFor(() => expect(getConfirmInput()).toHaveAttribute('aria-invalid', 'false'));
+    await user.type(getPasswordInput(), 'x');
+    await user.click(getSubmitButton());
+    const mismatch = await screen.findByText('Passwords must match');
+    await user.type(getPasswordInput(), 'y');
+    expect(screen.getByText('Passwords must match')).toBe(mismatch);
+    await user.type(getPasswordInput(), '{Backspace}{Backspace}');
+    await waitFor(() => expect(mismatch).not.toBeInTheDocument());
+    expect(screen.queryByText(/can't be sent yet/)).not.toBeInTheDocument();
+  });
+
+  it('marks both fields as required, with no star to explain', () => {
     render(<ResetPassword />);
 
-    expect(getSubmitButton()).toBeDisabled();
+    expect(getPasswordInput()).toHaveAttribute('required');
+    expect(getConfirmInput()).toHaveAttribute('required');
+    expect(screen.queryByText(/fields marked/i)).not.toBeInTheDocument();
+  });
+
+  it('shows what is missing on an empty press, and judges a confirmation filled first', async () => {
+    const user = userEvent.setup();
+    render(<ResetPassword />);
+    const heard = listenToTheFocus();
+
+    await user.click(getSubmitButton());
+
+    expect(
+      await screen.findByText("This form can't be sent yet. Check the 2 fields marked above.")
+    ).toBeInTheDocument();
+    expect(getPasswordInput()).toHaveFocus();
+    expect(heard[heard.length - 1]).toBe('At least 12 characters');
+    expect(screen.getByText('Password is required')).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(mockResetPassword).not.toHaveBeenCalled();
+    // As a password manager fills it: the field never has the focus.
+    fireEvent.change(getConfirmInput(), { target: { value: 'BrandNewPass456!' } });
+    await user.type(getPasswordInput(), 'BrandNewPass456!');
+    await waitFor(() => expect(screen.queryByText(/can't be sent/)).not.toBeInTheDocument());
+  });
+
+  // Submitted through the form, not the button: the button ignores clicks while it is loading.
+  it('sends one reset when the form is submitted twice in a row', async () => {
+    const user = userEvent.setup();
+    mockResetPassword.mockImplementation(() => new Promise(() => {}));
+    render(<ResetPassword />);
+    await user.type(getPasswordInput(), 'BrandNewPass456!');
+    await user.type(getConfirmInput(), 'BrandNewPass456!');
+
+    const form = getSubmitButton().closest('form')!;
+    fireEvent.submit(form);
+    fireEvent.submit(form);
+
+    await waitFor(() => expect(mockResetPassword).toHaveBeenCalled());
+    expect(mockResetPassword).toHaveBeenCalledOnce();
   });
 
   it('resets the password, shows success, and navigates to login', async () => {
@@ -137,7 +194,6 @@ describe('ResetPassword', () => {
 
     await user.type(getPasswordInput(), 'BrandNewPass456!');
     await user.type(getConfirmInput(), 'BrandNewPass456!');
-    await waitFor(() => expect(getSubmitButton()).not.toBeDisabled());
     await user.click(getSubmitButton());
 
     await waitFor(() => {
@@ -163,7 +219,6 @@ describe('ResetPassword', () => {
 
     await user.type(getPasswordInput(), 'BrandNewPass456!');
     await user.type(getConfirmInput(), 'BrandNewPass456!');
-    await waitFor(() => expect(getSubmitButton()).not.toBeDisabled());
     await user.click(getSubmitButton());
 
     await waitFor(() => expect(mockRefreshUser).toHaveBeenCalledTimes(1));
@@ -176,28 +231,30 @@ describe('ResetPassword', () => {
     await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith('/login'));
   });
 
-  it('shows an error toast when the reset fails', async () => {
+  it('says a bad link in a toast when the answer comes after the page has gone', async () => {
     const user = userEvent.setup();
-    mockResetPassword.mockRejectedValueOnce(new Error('Invalid or expired reset token'));
-    render(<ResetPassword />);
-
+    const answer = deferred<void>();
+    mockResetPassword.mockReturnValueOnce(answer.promise);
+    const { unmount } = render(<ResetPassword />);
     await user.type(getPasswordInput(), 'BrandNewPass456!');
     await user.type(getConfirmInput(), 'BrandNewPass456!');
-    await waitFor(() => expect(getSubmitButton()).not.toBeDisabled());
     await user.click(getSubmitButton());
+    await waitFor(() => expect(mockResetPassword).toHaveBeenCalled());
 
-    await waitFor(() => {
-      expect(mockToast).toHaveBeenCalledWith(
-        expect.objectContaining({ variant: 'destructive' })
-      );
+    unmount();
+    await act(async () => answer.reject(new HttpError('Invalid or expired reset token', 400)));
+
+    expect(mockToast).toHaveBeenCalledExactlyOnceWith({
+      description: 'This reset link is invalid or has expired.',
+      variant: 'destructive',
     });
-    expect(mockRefreshUser).not.toHaveBeenCalled();
-    expect(mockNavigate).not.toHaveBeenCalled();
   });
 
   describe('when the reset is refused', () => {
     const INVALID_TOKEN = 'This reset link is invalid or has expired.';
     const UNAVAILABLE = 'The service is temporarily unavailable. Please try again in a moment.';
+    const FAILED = 'Your password could not be reset. Please try again.';
+    const NEW_LINK = 'Request a new link';
 
     const submitWith = async (error: unknown) => {
       const user = userEvent.setup();
@@ -206,59 +263,69 @@ describe('ResetPassword', () => {
 
       await user.type(getPasswordInput(), 'BrandNewPass456!');
       await user.type(getConfirmInput(), 'BrandNewPass456!');
-      await waitFor(() => expect(getSubmitButton()).not.toBeDisabled());
       await user.click(getSubmitButton());
 
-      await waitFor(() => expect(mockToast).toHaveBeenCalled());
+      return { user, alert: await screen.findByRole('alert') };
     };
 
+    afterEach(() => {
+      expect(mockToast).not.toHaveBeenCalled();
+      expect(mockRefreshUser).not.toHaveBeenCalled();
+      expect(mockNavigate).not.toHaveBeenCalled();
+    });
+
     it.each([
-      ['a network failure', new NetworkError()],
-      ['a 5xx response', new ServerError('Service Unavailable', 503)],
-    ])('says the service is unavailable, not that the link is bad, on %s', async (_label, error) => {
-      await submitWith(error);
+      ['a network failure', new NetworkError(), UNAVAILABLE],
+      ['a 500', new ServerError(), UNAVAILABLE],
+      [
+        'a 429 with a delay',
+        new RateLimitError('Too many requests', 30),
+        'Too many attempts. Please try again in 30s.',
+      ],
+      [
+        'a 429 without one',
+        new RateLimitError(),
+        'Too many attempts. Please wait a moment and try again.',
+      ],
+    ])('keeps the answer to %s while the person types', async (_case, error, text) => {
+      const { user, alert } = await submitWith(error);
 
-      expect(mockToast).toHaveBeenCalledWith({
-        title: 'Reset failed',
-        description: UNAVAILABLE,
-        variant: 'destructive',
-      });
-      expect(mockToast).not.toHaveBeenCalledWith(
-        expect.objectContaining({ description: INVALID_TOKEN })
+      expect(alert).toHaveTextContent(text);
+      expect(screen.queryByRole('link', { name: NEW_LINK })).not.toBeInTheDocument();
+      await user.type(getPasswordInput(), 'x');
+      expect(alert).toBeInTheDocument();
+    });
+
+    it('keeps the invalid-link answer to a 400 until the next submit', async () => {
+      const { user, alert } = await submitWith(new HttpError('Invalid or expired reset token', 400));
+
+      expect(alert).toHaveTextContent(INVALID_TOKEN);
+      expect(within(alert).getByRole('link', { name: NEW_LINK })).toHaveAttribute(
+        'href',
+        '/forgot-password'
       );
+      await user.type(getPasswordInput(), 'x');
+      await user.type(getConfirmInput(), 'x');
+      expect(screen.getByRole('alert')).toHaveTextContent(INVALID_TOKEN);
+
+      mockResetPassword.mockImplementation(() => new Promise(() => {}));
+      await user.click(getSubmitButton());
+
+      await waitFor(() => expect(mockResetPassword).toHaveBeenCalledTimes(2));
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     });
 
-    it('says to wait, with the delay, on a 429 that carries one', async () => {
-      await submitWith(new RateLimitError('Too many requests', 30));
+    it.each([409, 422])(
+      'says that the reset failed, not that the link is bad, on a %s',
+      async (status) => {
+        const { user, alert } = await submitWith(new HttpError('Refused', status));
 
-      expect(mockToast).toHaveBeenCalledWith({
-        title: 'Reset failed',
-        description: 'Too many attempts. Please try again in 30s.',
-        variant: 'destructive',
-      });
-      expect(mockToast).not.toHaveBeenCalledWith(
-        expect.objectContaining({ description: INVALID_TOKEN })
-      );
-    });
-
-    it('says to wait, without a delay, on a 429 that carries none', async () => {
-      await submitWith(new RateLimitError());
-
-      expect(mockToast).toHaveBeenCalledWith({
-        title: 'Reset failed',
-        description: 'Too many attempts. Please wait a moment and try again.',
-        variant: 'destructive',
-      });
-    });
-
-    it('keeps the invalid-link message for the API 400 on a bad, expired or used token', async () => {
-      await submitWith(new HttpError('Invalid or expired reset token', 400));
-
-      expect(mockToast).toHaveBeenCalledWith({
-        title: 'Reset failed',
-        description: INVALID_TOKEN,
-        variant: 'destructive',
-      });
-    });
+        expect(alert).toHaveTextContent(FAILED);
+        expect(screen.queryByText(INVALID_TOKEN)).not.toBeInTheDocument();
+        expect(screen.queryByRole('link', { name: NEW_LINK })).not.toBeInTheDocument();
+        await user.type(getPasswordInput(), 'x');
+        expect(alert).not.toBeInTheDocument();
+      }
+    );
   });
 });

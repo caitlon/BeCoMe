@@ -92,6 +92,22 @@ describe('Onboarding assistant step', () => {
       expect(guideChunk.loads).toBe(1);
     });
 
+    it('drops the spoken step when the assistant step changes the count', async () => {
+      vi.stubEnv('VITE_ASSISTANT_ENABLED', 'true');
+      guide.gate = new Promise((resolve) => {
+        guide.release = resolve;
+      });
+      const user = await renderOnboarding();
+      await next(user, 1);
+      expect(screen.getByRole('status')).toHaveTextContent('Step 2 of 6: Create a Project');
+
+      guide.release?.();
+      await guideChunk.settle();
+
+      expect(screen.getByText('Step 2 of 7')).toBeInTheDocument();
+      expect(screen.getByRole('status')).toBeEmptyDOMElement();
+    });
+
     it('puts the assistant step right before "complete"', async () => {
       vi.stubEnv('VITE_ASSISTANT_ENABLED', 'true');
       const user = await renderOnboarding();
@@ -100,6 +116,7 @@ describe('Onboarding assistant step', () => {
       await next(user, 5);
       expect(screen.getByText('Step 6 of 7')).toBeInTheDocument();
       expect(screen.getByRole('heading', { name: 'Ask the assistant' })).toBeInTheDocument();
+      expect(screen.getByRole('status')).toHaveTextContent('Step 6 of 7: Ask the assistant');
       expect(screen.getByRole('link', { name: /documentation/i })).toHaveAttribute('href', '/docs');
       expect(screen.getByRole('link', { name: /documentation/i })).toHaveAttribute('target', '_blank');
       expect(screen.getByText(/opens in new tab/)).toHaveClass('sr-only');

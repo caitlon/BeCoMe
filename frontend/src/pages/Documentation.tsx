@@ -15,6 +15,7 @@ import { HeroSection } from "@/components/layout/HeroSection";
 import { PageShell } from "@/components/layout/PageShell";
 import { SidebarNav, type SidebarNavItem } from "@/components/layout/SidebarNav";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
+import { MEASURE_STROKES } from "@/components/visualizations/measure-labels";
 import { useAssistantGuide } from "@/components/assistant";
 import { useDocumentTitle } from "@/hooks/useDocumentTitle";
 import { useScrollSpy } from "@/hooks/useScrollSpy";
@@ -338,21 +339,20 @@ const Documentation = () => {
                   <CardContent className="pt-6">
                     <ul className="space-y-3">
                       {[
-                        { key: "xAxis", color: null },
-                        { key: "yAxis", color: null },
-                        { key: "gray", color: "bg-muted-foreground/30" },
-                        { key: "blue", color: "bg-chart-mean" },
-                        { key: "green", color: "bg-chart-median" },
-                        { key: "black", color: "bg-foreground" },
+                        { key: "xAxis", line: null },
+                        { key: "yAxis", line: null },
+                        { key: "opinions", line: { stroke: "hsl(var(--muted-foreground))", strokeWidth: 1 } },
+                        { key: "mean", line: MEASURE_STROKES.mean },
+                        { key: "median", line: MEASURE_STROKES.median },
+                        { key: "best", line: MEASURE_STROKES.best },
                       ].map((item) => (
                         <li
                           key={item.key}
                           className="flex items-center gap-3 text-muted-foreground"
                         >
-                          {item.color && (
-                            <div className={`w-6 h-0.5 ${item.color}`} />
-                          )}
-                          {!item.color && <div className="w-6" />}
+                          <svg className="w-6 h-1 shrink-0" viewBox="0 0 24 4" aria-hidden="true">
+                            {item.line && <line x1="0" x2="24" y1="2" y2="2" {...item.line} />}
+                          </svg>
                           {t(`visualization.elements.${item.key}`)}
                         </li>
                       ))}

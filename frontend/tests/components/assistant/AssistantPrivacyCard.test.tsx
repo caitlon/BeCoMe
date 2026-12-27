@@ -23,7 +23,8 @@ vi.mock('@/hooks/use-toast', () => ({
   useToast: () => ({ toast: mockToast }),
 }));
 
-// The card must hand the PUT response to setCurrentUser and never re-fetch with
+// The card must hand what it wrote to setCurrentUser, and nothing else of the PUT response,
+// which can be older than another write of the page. It must never re-fetch with
 // refreshUser, which would flip the auth status to "loading" and remount the page.
 const auth = vi.hoisted(() => ({
   user: null as unknown as User | null,
@@ -41,9 +42,9 @@ vi.mock('@/contexts/AuthContext', async () => {
         isLoading: false,
         isAuthenticated: true,
         refreshUser: auth.refreshUser,
-        setCurrentUser: (next: User) => {
-          auth.setCurrentUser(next);
-          setUser(next);
+        setCurrentUser: (written: Partial<User>) => {
+          auth.setCurrentUser(written);
+          setUser((held) => held && { ...held, ...written });
         },
         logout: vi.fn(),
       };
@@ -68,6 +69,12 @@ describe('AssistantPrivacyCard', () => {
     const checkbox = screen.getByRole('checkbox', { name: LABEL });
     expect(checkbox).not.toBeChecked();
     expect(checkbox).toHaveAccessibleDescription(/does not show your opinions/);
+  });
+
+  it('titles the card with a heading of level 2', () => {
+    renderCard(createUser());
+
+    expect(screen.getByRole('heading', { level: 2, name: 'Assistant Privacy' })).toBeInTheDocument();
   });
 
   it('shows the control checked for a user who already objects', () => {
@@ -96,7 +103,10 @@ describe('AssistantPrivacyCard', () => {
     await waitFor(() => {
       expect(screen.getByRole('checkbox', { name: LABEL })).toBeChecked();
     });
-    expect(auth.setCurrentUser).toHaveBeenCalledWith(saved);
+    expect(auth.setCurrentUser).toHaveBeenCalledExactlyOnceWith({
+      id: saved.id,
+      assistant_objection: saved.assistant_objection,
+    });
     expect(auth.refreshUser).not.toHaveBeenCalled();
     expect(mockToast).toHaveBeenCalledWith({
       title: "Your opinions are now hidden from other members' assistant",
@@ -117,7 +127,10 @@ describe('AssistantPrivacyCard', () => {
     await waitFor(() => {
       expect(screen.getByRole('checkbox', { name: LABEL })).not.toBeChecked();
     });
-    expect(auth.setCurrentUser).toHaveBeenCalledWith(saved);
+    expect(auth.setCurrentUser).toHaveBeenCalledExactlyOnceWith({
+      id: saved.id,
+      assistant_objection: saved.assistant_objection,
+    });
     expect(auth.refreshUser).not.toHaveBeenCalled();
     expect(mockToast).toHaveBeenCalledWith({
       title: "Other members' assistant can show your opinions again",

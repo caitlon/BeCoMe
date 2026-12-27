@@ -57,7 +57,7 @@ const RESPONSE = createAssistantResponse();
 const USER_A = { id: 'user-a', email: 'a@example.com', first_name: 'A' };
 const USER_B = { id: 'user-b', email: 'b@example.com', first_name: 'B' };
 
-// What Profile (photo, name, password) and ServiceUnavailable's retry do after a write:
+// What Profile (password) and ServiceUnavailable's retry do after a write:
 // re-read the session cookie. Another tab that signed A out and B in has swapped it.
 function Harness() {
   const { refreshUser, login, logout, user } = useAuth();
@@ -93,11 +93,11 @@ function Tree() {
 
 const STORED_A = `${STORAGE_PREFIX}:user-a:project-of-a`;
 const STORED_B_GENERAL = `${STORAGE_PREFIX}:user-b:general`;
-const BOX = { name: 'Ask a question…' };
+const BOX = { name: 'Your question' };
 
 async function openWithDraft() {
   await userEvent.click(await screen.findByRole('button', { name: 'open' }));
-  const composer = await screen.findByRole('textbox', { name: 'Ask a question…' });
+  const composer = await screen.findByRole('textbox', { name: 'Your question' });
   await userEvent.type(composer, 'a private draft of A');
   expect(composer).toHaveValue('a private draft of A');
   expect(screen.getByTestId('ui')).toHaveTextContent('"projectId":"project-of-a"');
@@ -147,7 +147,7 @@ describe('AssistantRoot when the session turns out to be another account', () =>
 
     expect(screen.getByTestId('ui')).toHaveTextContent('"isOpen":true');
     expect(screen.getByTestId('ui')).toHaveTextContent('"projectId":"project-of-a"');
-    expect(screen.getByRole('textbox', { name: 'Ask a question…' })).toHaveValue('a private draft of A');
+    expect(screen.getByRole('textbox', { name: 'Your question' })).toHaveValue('a private draft of A');
     expect(window.sessionStorage.getItem(STORED_A)).not.toBeNull();
   });
   it("stores B's general conversation after the swap", async () => {

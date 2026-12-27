@@ -7,7 +7,9 @@
   "buttons": {
     "newProject": "New Project",
     "decline": "Decline",
+    "declineNamed": "Decline: {{name}}",
     "accept": "Accept Invitation",
+    "acceptNamed": "Accept Invitation: {{name}}",
     "loadMore": "Load more"
   },
   "empty": {
@@ -20,7 +22,7 @@
     "description": "Something went wrong while loading. Check your connection and try again."
   },
   "dropdown": {
-    "openMenu": "Project options",
+    "openMenuFor": "Project options: {{name}}",
     "viewProject": "View Project",
     "inviteExpert": "Invite Expert",
     "deleteProject": "Delete Project"
@@ -61,8 +63,6 @@
   "toast": {
     "error": "Error",
     "loadProjectFailed": "Failed to load project",
-    "invalidNumbers": "Please enter valid numbers",
-    "lowerPeakUpper": "Values must satisfy: lower ≤ peak ≤ upper",
     "scaleRange": "Values must be within scale range: {{min}}-{{max}}",
     "opinionSaved": "Opinion saved",
     "saveFailed": "Failed to save",
@@ -139,7 +139,8 @@
     "deleteOpinion": "Delete my opinion",
     "hintPositionRequired": "Enter your position to save",
     "hintPositionTooLong": "Position must be at most {{max}} characters",
-    "hintFieldsRequired": "Fill in all estimate fields",
+    "lowerAbovePeak": "Lower must not be above the peak",
+    "upperBelowPeak": "Upper must not be below the peak",
     "hintNoChanges": "No changes to save",
     "otherOpinions": "Other Opinions",
     "noOtherOpinions": "No other opinions yet",
@@ -183,6 +184,25 @@
     "confirm": "Leave project",
     "leaving": "Leaving..."
   },
+  "deleteOpinion": {
+    "title": "Delete your opinion?",
+    "description": "Your position and estimate will be removed and the result recalculated without them. You can enter a new opinion later.",
+    "confirm": "Delete opinion",
+    "deleting": "Deleting..."
+  },
+  "revokeInvitation": {
+    "title": "Revoke the invitation?",
+    "description": "{{name}} will no longer be able to join the project with it. You can invite them again.",
+    "confirm": "Revoke invitation",
+    "keep": "Keep invitation",
+    "revoking": "Revoking..."
+  },
+  "removeMember": {
+    "title": "Remove from the project?",
+    "description": "{{name}} will lose access to the project. If they submitted an opinion, it will be removed and the result recalculated without it.",
+    "confirm": "Remove member",
+    "removing": "Removing..."
+  },
   "transferOwnership": {
     "title": "Transfer ownership?",
     "description": "{{name}} will become the project admin and you will become an expert. You will no longer be able to manage the project.",
@@ -194,7 +214,7 @@
     "opinion": "Opinion",
     "noOpinion": "No opinion submitted yet",
     "joined": "Joined",
-    "viewProfile": "View profile of {{name}}",
+    "viewProfile": "View profile",
     "dialogDescription": "Team member profile and expert opinion"
   },
   "create": {
@@ -216,13 +236,11 @@
     "creating": "Creating...",
     "dialogDescription": "Set up a new project with name, description, and scale settings",
     "successTitle": "Project created",
-    "errorTitle": "Error",
     "validation": {
       "nameRequired": "Name is required",
       "nameMaxLength": "Name must be at most 255 characters",
       "descriptionMaxLength": "Description must be at most {{max}} characters",
       "unitMaxLength": "Unit must be at most 50 characters",
-      "numberRequired": "Enter a number",
       "numberOutOfRange": "Enter a number between -10¹⁵ and 10¹⁵",
       "maxGreaterMin": "Max must be greater than min"
     }
@@ -240,7 +258,6 @@
     "done": "Done",
     "successTitle": "Invitation created",
     "successDescription": "The invitation is not sent by email. The expert will see it in their \"Invitations\" tab.",
-    "errorTitle": "Invitation failed",
     "errorMessage": "Failed to create the invitation",
     "validation": {
       "emailInvalid": "Invalid email address",

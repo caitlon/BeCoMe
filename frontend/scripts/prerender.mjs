@@ -62,7 +62,7 @@ function addToHead(html, tags) {
   return html.replace(closing, (_match, indent) => `${tags.map((tag) => `${indent}  ${tag}\n`).join("")}${indent}</head>`);
 }
 
-// The template with the rendered HTML inside the root and the page's own title and description.
+// The template with the rendered HTML inside the root and the page's own texts.
 function fillTemplate(template, rootAttributes, html, meta) {
   const rootTag = '<div id="root"></div>';
   if (!template.includes(rootTag)) fail(`the template has no ${rootTag}`);
@@ -72,6 +72,7 @@ function fillTemplate(template, rootAttributes, html, meta) {
   page = setMeta(page, "name", "description", meta.description);
   page = setMeta(page, "property", "og:title", meta.title);
   page = setMeta(page, "property", "og:description", meta.description);
+  page = setMeta(page, "property", "og:image:alt", meta.imageAlt);
   page = setMeta(page, "name", "twitter:title", meta.title);
   page = setMeta(page, "name", "twitter:description", meta.description);
   page = replaceTag(
@@ -83,10 +84,16 @@ function fillTemplate(template, rootAttributes, html, meta) {
   return page;
 }
 
+// The text of a closed box is searched by the browser from the first byte: a link to it opens it before
+// the app is there. React cannot write the value (src/components/ui/accordion.tsx marks the box).
+function hideUntilFound(html) {
+  return html.replaceAll('data-until-found=""', 'hidden="until-found"');
+}
+
 function renderPage(template, route, language, html, meta) {
   const canonical = `${origin}${route}`;
   const inLanguage = replaceTag(template, /<html lang="en"/, `<html lang="${language}" data-page-language="${language}"`, "<html> tag");
-  return addToHead(fillTemplate(inLanguage, ` data-route="${escapeHtml(route)}"`, html, meta), [
+  return addToHead(fillTemplate(inLanguage, ` data-route="${escapeHtml(route)}"`, hideUntilFound(html), meta), [
     `<link rel="canonical" href="${escapeHtml(canonical)}" />`,
     `<meta property="og:url" content="${escapeHtml(canonical)}" />`,
   ]);

@@ -18,7 +18,7 @@ export function StepHeader({ icon: Icon, titleKey, descriptionKey }: StepHeaderP
         initial={{ scale: 0 }}
         animate={{ scale: 1 }}
         transition={{ type: "spring", duration: 0.6 }}
-        className="w-16 h-16 rounded-full bg-primary/10 flex items-center justify-center mb-6"
+        className="w-16 h-16 rounded-full bg-primary/10 flex items-center justify-center mb-6 low:hidden"
       >
         <Icon className="icon-lg text-primary" />
       </motion.div>

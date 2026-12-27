@@ -13,11 +13,16 @@ set -euo pipefail
 #
 # Build checks (always):
 #   - every public route has its file in both languages, with a non-empty root that names its
-#     route (data-route), its language on <html>, its own title, description, skip link and
-#     canonical link, and no robots tag;
+#     route (data-route), its language on <html>, its own title, description, skip link,
+#     preview picture text (og:image:alt) and canonical link, and no robots tag. The Czech preview
+#     text must differ from the English one;
 #   - spa.html has the noindex tag and an empty root;
-#   - 404.html has a non-empty root with no data-route, the not-found title, the noindex tag
-#     and no canonical link;
+#   - 404.html has a non-empty root with no data-route, the not-found title, the English preview
+#     picture text, the noindex tag and no canonical link;
+#   - every answer of the FAQ's locale file is in the text of /faq's root, in both languages,
+#     because a closed answer has to be there for search engines and a reader without JavaScript,
+#     and in a box with hidden="until-found", because a link to its text has to open it before the
+#     app is there. The script stops when a locale file holds no answer;
 #   - every inline script in every built page has its sha256 in each Content-Security-Policy
 #     of frontend/nginx.conf, because a script the policy does not allow is blocked silently.
 #
@@ -72,7 +77,8 @@ pass() { echo "  PASS  $1"; }
 fail() { echo "  FAIL  $1" >&2; FAILURES=$((FAILURES + 1)); }
 
 # Every public route in both languages with the texts that prerender.mjs writes into its page
-# (HTML-escaped), one "route<TAB>language<TAB>title<TAB>description<TAB>skip link" per line.
+# (HTML-escaped), one "route<TAB>language<TAB>title<TAB>description<TAB>skip link<TAB>preview picture
+# text" per line.
 ROUTES="$WORK/routes.tsv"
 NOT_FOUND_TITLE_FILE="$WORK/not-found-title.txt"
 if ! node --input-type=module -e '
@@ -88,8 +94,8 @@ if ! node --input-type=module -e '
   const lines = [];
   for (const route of publicRoutes) {
     for (const language of ["en", "cs"]) {
-      const { title, description, skipLink } = await pageMeta(route, language);
-      lines.push([route, language, ...[title, description, skipLink].map(escapeHtml)].join("\t"));
+      const { title, description, skipLink, imageAlt } = await pageMeta(route, language);
+      lines.push([route, language, ...[title, description, skipLink, imageAlt].map(escapeHtml)].join("\t"));
     }
   }
   writeFileSync(process.argv[2], lines.join("\n") + "\n");
@@ -143,7 +149,9 @@ has_empty_root() { grep -qE '<div id="root"[^>]*></div>' "$1"; }
 
 echo "=== Prerender build check ($(wc -l < "$ROUTES" | tr -d ' ') public pages) ==="
 
-while IFS=$'\t' read -r route language title description skip_link; do
+ENGLISH_IMAGE_ALT="$(awk -F'\t' '$2 == "en" { print $6; exit }' "$ROUTES")"
+
+while IFS=$'\t' read -r route language title description skip_link image_alt; do
   file="$(page_file "$route" "$language")"
   if [ ! -f "$file" ]; then
     fail "$route ($language): $file does not exist"
@@ -156,6 +164,10 @@ while IFS=$'\t' read -r route language title description skip_link; do
   grep -qF "class=\"skip-to-content\">$skip_link</a>" "$file" || problems="$problems skip-link"
   grep -qF "<title>$title</title>" "$file" || problems="$problems title"
   grep -qF "<meta name=\"description\" content=\"$description\" />" "$file" || problems="$problems description"
+  if ! grep -qF "<meta property=\"og:image:alt\" content=\"$image_alt\" />" "$file" \
+    || { [ "$language" != "en" ] && [ "$image_alt" = "$ENGLISH_IMAGE_ALT" ]; }; then
+    problems="$problems image-alt"
+  fi
   grep -qF "<link rel=\"canonical\" href=\"$ORIGIN$route\" />" "$file" || problems="$problems canonical"
   if grep -qF 'name="robots"' "$file"; then problems="$problems robots-tag"; fi
   if [ -n "$problems" ]; then fail "$route ($language):$problems"; else pass "$route ($language)"; fi
@@ -176,6 +188,7 @@ else
   if has_empty_root "$DIST/404.html"; then problems="$problems empty-root"; fi
   if grep -qF 'data-route=' "$DIST/404.html"; then problems="$problems data-route"; fi
   grep -qF "<title>$NOT_FOUND_TITLE</title>" "$DIST/404.html" || problems="$problems title"
+  grep -qF "<meta property=\"og:image:alt\" content=\"$ENGLISH_IMAGE_ALT\" />" "$DIST/404.html" || problems="$problems image-alt"
   grep -qF '<meta name="robots" content="noindex" />' "$DIST/404.html" || problems="$problems noindex"
   if grep -qF 'rel="canonical"' "$DIST/404.html"; then problems="$problems canonical"; fi
   if [ -n "$problems" ]; then fail "404.html:$problems"; else pass "404.html: not-found title, noindex, no canonical, no data-route"; fi
@@ -209,6 +222,47 @@ while IFS= read -r html_file; do
   if [ "$count" -eq 0 ]; then fail "$rel: no inline script found, the pre-paint script is gone"; fi
 done < <(find "$DIST" -name '*.html' | sort)
 if [ "$FAILURES" -eq 0 ]; then pass "inline scripts of every page are allowed by the Content-Security-Policy"; fi
+
+for language in en cs; do
+  file="$(page_file /faq "$language")"
+  if [ ! -f "$file" ]; then
+    fail "/faq ($language): $file does not exist"
+    continue
+  fi
+  # What is wrong with each answer, one "category.question<TAB>reason" per line.
+  node --input-type=module -e '
+    const { readFileSync } = await import("node:fs");
+    const [localeFile, pageFile] = process.argv.slice(1);
+    const answers = Object.entries(JSON.parse(readFileSync(localeFile, "utf8"))).flatMap(([category, entries]) =>
+      Object.entries(entries)
+        .filter(([, entry]) => typeof entry.answer === "string")
+        .map(([question, entry]) => [`${category}.${question}`, entry.answer]),
+    );
+    if (answers.length === 0) {
+      console.error(`error: ${localeFile} holds no answer`);
+      process.exit(2);
+    }
+    // The characters React escapes in a text.
+    const entities = { amp: "&", lt: "<", gt: ">", quot: "\"", "#x27": "\u0027" };
+    const page = readFileSync(pageFile, "utf8");
+    const root = page.indexOf("<div id=\"root\"");
+    const app = (root < 0 ? "" : page.slice(root)).replace(/<script[\s\S]*?<\/script>/g, "");
+    const textOf = (html) =>
+      html.replace(/<[^>]*>/g, "").replace(/&(amp|lt|gt|quot|#x27);/g, (_, name) => entities[name]);
+    const text = textOf(app);
+    // The text of each box: the one element inside a tag with the attribute.
+    const boxed = [...app.matchAll(/<div\b[^>]*\shidden="until-found"[^>]*><div\b[^>]*>([^<]*)<\/div>/g)]
+      .map(([, inside]) => textOf(inside));
+    for (const [key, answer] of answers) {
+      if (!text.includes(answer)) console.log(`${key}\tis not in the page`);
+      else if (!boxed.includes(answer)) console.log(`${key}\tis not in a box with hidden="until-found"`);
+    }
+  ' "$FRONTEND/src/i18n/locales/$language/faq.json" "$file" > "$WORK/wrong-answers.txt" || exit 2
+  while IFS=$'\t' read -r key reason; do
+    fail "/faq ($language): the answer of $key $reason"
+  done < "$WORK/wrong-answers.txt"
+  if [ ! -s "$WORK/wrong-answers.txt" ]; then pass "/faq ($language): every answer is in the page"; fi
+done
 
 if [ "$DOCKER" = true ]; then
   echo ""

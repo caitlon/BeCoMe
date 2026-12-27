@@ -36,7 +36,6 @@ class ResultLabels:
     col_centroid: str
     legend_mean: str
     legend_median: str
-    legend_best: str
     best_short: str
     result_value: str
     confidence_share: str
@@ -71,7 +70,6 @@ _EN = ResultLabels(
     col_centroid="Centroid",
     legend_mean="Arithmetic mean",
     legend_median="Median",
-    legend_best="Best compromise",
     best_short="Best",
     result_value="Result value",
     confidence_share="{percent}% of the scale",
@@ -116,7 +114,6 @@ _CS = ResultLabels(
     col_centroid="Těžiště",
     legend_mean="Aritmetický průměr",
     legend_median="Medián",
-    legend_best="Nejlepší kompromis",
     best_short="Nejlepší",
     result_value="Výsledná hodnota",
     confidence_share="{percent} % rozsahu",

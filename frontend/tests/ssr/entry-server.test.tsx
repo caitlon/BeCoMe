@@ -58,6 +58,7 @@ describe('entry-server render', () => {
       title: 'O metodě - BeCoMe',
       description: expect.stringContaining('metod'),
       skipLink: 'Přejít k hlavnímu obsahu',
+      imageAlt: 'BeCoMe: mnoho expertních odhadů spojených do jednoho nejlepšího kompromisu',
     });
     expect(heading(await render('/about', 'en'))).toBe('About BeCoMe');
     expect((await pageMeta('/about')).title).toBe('About the Method - BeCoMe');
@@ -231,6 +232,7 @@ describe('entry-server 404 page', () => {
       title: 'Page Not Found - BeCoMe',
       description: 'The requested page could not be found.',
       skipLink: 'Skip to main content',
+      imageAlt: 'BeCoMe: many expert estimates combined into one best compromise',
     });
   });
 });

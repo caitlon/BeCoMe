@@ -4,8 +4,8 @@ import { registerUser, uniqueId, createProjectAndNavigate, submitOpinion } from 
 
 /**
  * Create a test fixture that sets theme and disables animations.
- * reducedMotion: 'reduce' disables FuzzyTriangleSVG interval animation,
- * Recharts scatter animation, and framer-motion transitions.
+ * reducedMotion: 'reduce' disables FuzzyTriangleSVG interval animation
+ * and framer-motion transitions.
  */
 function createThemeTest(theme: 'light' | 'dark') {
   return base.extend({
@@ -203,8 +203,8 @@ for (const { theme, title, triangleUser, centroidUser } of THEMES) {
       await centroidTab.click();
       await expect(centroidTab).toHaveAttribute('aria-selected', 'true');
 
-      // Wait for Recharts scatter plot to render
-      await expect(page.locator('.recharts-scatter')).toBeVisible({ timeout: 5000 });
+      // The chart draws its opinions as buttons; wait for the first
+      await expect(page.getByRole('figure').getByRole('button').first()).toBeVisible({ timeout: 5000 });
 
       await expectShotCatchesOneWord(
         page,
@@ -223,7 +223,7 @@ const lightTest = createThemeTest('light');
 lightTest.describe('Visual Regression: Mobile', () => {
   lightTest.use({ viewport: { width: 430, height: 932 } });
 
-  lightTest('project results: triangle legend on a narrow screen', async ({ page }) => {
+  lightTest('project results: triangle chart on a narrow screen', async ({ page }) => {
     const email = `vr-tri-mobile-${uniqueId()}@test.com`;
     await registerUser(page, email, 'VR', 'Mobile');
     await createProjectWithOpinion(page, { resultsInView: false });
@@ -237,7 +237,7 @@ lightTest.describe('Visual Regression: Mobile', () => {
     await expect(triangleTab).toHaveAttribute('aria-selected', 'true');
 
     // Shoot the Visualization card rather than the viewport, so the shot does not
-    // depend on the scroll position. It holds the legend row and the checkbox.
+    // depend on the scroll position. It holds the chart and the checkbox.
     const panel = page.getByRole('tabpanel', { name: /triangle/i });
     await expect(panel.getByRole('checkbox')).toBeVisible();
     const card = panel.locator('xpath=ancestor::div[contains(@class, "rounded-lg")][1]');

@@ -4,7 +4,7 @@
   },
   "cancel": "Zrušit",
   "send": "Odeslat",
-  "switchToLanguage": "{{code}}, přepnout na {{language}}",
+  "switchToLanguage": "{{code}}, přepnout na angličtinu",
   "deleteModal": {
     "permanentlyDelete": "Trvale smaže:",
     "cannotUndo": "Tuto akci nelze vrátit zpět.",
@@ -96,12 +96,11 @@
     "mainNavigation": "Hlavní navigace",
     "stepNavigation": "Navigace kroků",
     "noDataAvailable": "Zatím žádná data",
-    "pendingMemberRow": "{{name}} — čeká na odpověď, názor zatím neodevzdán",
-    "pendingInvitationRow": "{{name}} — pozvánka čeká, zatím se nepřidal/a",
     "centroidChartDesc": "Sloupcový graf centroidů expertních názorů s referenčními liniemi pro průměr, medián a nejlepší kompromis",
     "landscapeChartDesc": "Číselná osa zobrazující centroidy jednotlivých expertních názorů se značkami průměru, mediánu a nejlepšího kompromisu",
     "opensInNewTab": "otevře se v nové záložce",
     "skipToContent": "Přejít k hlavnímu obsahu",
+    "previewPicture": "BeCoMe: mnoho expertních odhadů spojených do jednoho nejlepšího kompromisu",
     "close": "Zavřít",
     "notifications": "Oznámení ({hotkey})",
     "requirementMet": "splněno",
@@ -152,6 +151,7 @@
   },
   "errors": {
     "serviceUnavailable": "Služba je dočasně nedostupná. Zkuste to prosím za chvíli.",
+    "serviceStillUnavailable": "Služba je stále nedostupná. Zkuste to prosím za chvíli.",
     "languageNotLoaded": "Stránku se nepodařilo přepnout do tohoto jazyka. Zkuste to znovu po jejím opětovném načtení.",
     "sessionExpired": "Vaše relace vypršela. Přihlaste se prosím znovu.",
     "sessionExpiredTitle": "Relace vypršela",
@@ -182,7 +182,20 @@
     "currentPasswordIncorrect": "Současné heslo není správné.",
     "accountHasOwnedProjects": "Vaše projekty se mezitím změnily. Zavřete toto okno a zkuste to znovu.",
     "retry": "Zkusit znovu",
+    "retrying": "Nový pokus...",
     "logoutFailedTitle": "Odhlášení selhalo",
     "logoutFailed": "Odhlášení neproběhlo. Relace může být stále aktivní. Zkuste to prosím znovu."
+  },
+  "number": {
+    "required": "Zadejte číslo",
+    "notANumber": "Tohle není číslo. Zadejte ho například jako 12.5.",
+    "maybeThousands": "Tisíce neoddělujte čárkou, napište například 1234.5."
+  },
+  "form": {
+    "requiredNote": "Pole označená * jsou povinná.",
+    "stopped_one": "Formulář zatím nelze odeslat. Zkontrolujte pole označené výše.",
+    "stopped_few": "Formulář zatím nelze odeslat. Zkontrolujte {{count}} pole označená výše.",
+    "stopped_many": "Formulář zatím nelze odeslat. Zkontrolujte {{count}} polí označených výše.",
+    "stopped_other": "Formulář zatím nelze odeslat. Zkontrolujte {{count}} polí označených výše."
   }
 }

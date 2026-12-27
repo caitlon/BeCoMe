@@ -1,77 +1,113 @@
 import { useId } from "react";
 import { Controller, useWatch } from "react-hook-form";
 import { useTranslation } from "react-i18next";
+import { CircleAlert } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { FieldMessage } from "@/components/forms/FieldMessage";
+import { Form } from "@/components/forms/Form";
+import { FormField } from "@/components/forms/FormField";
+import { FormProblem } from "@/components/forms/FormProblem";
+import { NumberField } from "@/components/forms/NumberField";
 import { SubmitButton } from "@/components/forms/SubmitButton";
+import { useNumberReader } from "@/components/forms/useNumberReader";
+import type { Refusal } from "@/components/forms/useRefusal";
 import { cn } from "@/lib/utils";
 import { ProjectWithRole, Opinion } from "@/types/api";
-import { scaleToX, trianglePoints } from "./triangle-geometry";
-import { OpinionFormOutput, OpinionFormReturn } from "./use-opinion-form";
+import {
+  centreWithin,
+  numberWidth,
+  placeFootLabels,
+  scaleToX,
+  trianglePoints,
+} from "./triangle-geometry";
+import { ESTIMATE_FIELDS, type EstimateField } from "./estimate";
+import { type OpinionFormOutput, type OpinionFormReturn } from "./use-opinion-form";
+
+/**
+ * The preview is a drawing of 200 units, a little under one pixel each on a screen of 320px:
+ * letters of 11 keep 10px.
+ */
+const PREVIEW_BOUNDS = [0, 200] as const;
+const PREVIEW_FONT = 11;
 
 interface OpinionFormProps {
   form: OpinionFormReturn;
   project: ProjectWithRole;
   myOpinion?: Opinion;
   isSaving: boolean;
+  /** The server's answer to a save. The page holds it: this form is mounted anew with the layout. */
+  refusal: Refusal;
   onSubmit: (values: OpinionFormOutput) => Promise<void>;
   onDelete: () => void;
 }
 
 interface NumericFieldProps {
   form: OpinionFormReturn;
-  name: "lower" | "peak" | "upper";
+  name: EstimateField;
   label: string;
-  placeholder?: string;
   fieldId: string;
+  /** The line that gives the range of the scale, read after the error. */
+  rangeId: string;
+  mayBeNegative: boolean;
 }
 
-const NumericField = ({ form, name, label, placeholder, fieldId }: NumericFieldProps) => {
+const NumericField = ({ form, name, label, fieldId, rangeId, mayBeNegative }: NumericFieldProps) => {
   const error = form.formState.errors[name];
   const errorId = `${fieldId}-error`;
+  // A field may speak once it was left, after a submit, and while it speaks already.
+  const maySpeak = (field: EstimateField) => {
+    const { touchedFields, isSubmitted, errors } = form.formState;
+    return Boolean(isSubmitted || touchedFields[field] || errors[field]);
+  };
 
   return (
-    <div>
+    <div className="space-y-2">
       <Label htmlFor={fieldId} className="text-xs text-muted-foreground">
         {label}
       </Label>
-      <Controller
-        control={form.control}
-        name={name}
-        render={({ field }) => (
-          <Input
-            id={fieldId}
-            type="number"
-            required
-            placeholder={placeholder}
-            className={cn("font-mono", error && "border-destructive")}
-            aria-invalid={!!error}
-            aria-describedby={error ? errorId : undefined}
-            {...field}
-            onChange={(event) => {
-              field.onChange(event);
-              // The "lower <= peak <= upper" rule attaches its error to `peak`, so editing
-              // any sibling must re-check the group, or a corrected value leaves a
-              // stale cross-field error behind. Re-validate only the SIBLINGS already allowed
-              // to show errors (touched, or every field once submitted), never the field being
-              // typed into: form.trigger([name]) validates eagerly and would bypass
-              // mode:"onTouched", flashing an error mid-keystroke. RHF still revalidates the
-              // edited field itself through its own onTouched/reValidate path.
-              const { touchedFields, isSubmitted } = form.formState;
-              const group = (["lower", "peak", "upper"] as const).filter(
-                (candidate) => candidate !== name && (isSubmitted || touchedFields[candidate]),
-              );
-              if (group.length) void form.trigger(group);
-            }}
-          />
+      <div className="relative">
+        <Controller
+          control={form.control}
+          name={name}
+          render={({ field }) => (
+            <NumberField
+              id={fieldId}
+              mayBeNegative={mayBeNegative}
+              required
+              // Tighter than in a wide field: more would cut "1234.75" off in Firefox at 1024px.
+              className={cn("font-mono", error && "border-destructive pr-8")}
+              aria-invalid={!!error}
+              aria-describedby={[error && errorId, rangeId].filter(Boolean).join(" ")}
+              {...field}
+              onChange={(event) => {
+                field.onChange(event);
+                // A rule between two numbers stands at one field and is settled at another, so
+                // every standing error is judged anew. Only those: a first report comes when a
+                // field is left, not while the number it is compared with is half typed.
+                const group = ESTIMATE_FIELDS.filter((other) => form.formState.errors[other]);
+                if (group.length) void form.trigger(group);
+              }}
+              onBlur={() => {
+                field.onBlur();
+                // Now a filled field may speak too, one never touched, as a saved bound that the
+                // new peak passes. An empty one is not asked for yet.
+                void form.trigger(
+                  ESTIMATE_FIELDS.filter(
+                    (other) => other === name || maySpeak(other) || form.getValues(other),
+                  ),
+                );
+              }}
+            />
+          )}
+        />
+        {error && (
+          <span className="pointer-events-none absolute right-2 top-3 text-destructive">
+            <CircleAlert className="icon-sm" />
+          </span>
         )}
-      />
-      {error && (
-        <p id={errorId} role="alert" className="text-xs text-destructive mt-1">
-          {error.message}
-        </p>
-      )}
+      </div>
+      {error && <FieldMessage id={errorId} error={error} />}
     </div>
   );
 };
@@ -81,6 +117,7 @@ export const OpinionForm = ({
   project,
   myOpinion,
   isSaving,
+  refusal,
   onSubmit,
   onDelete,
 }: OpinionFormProps) => {
@@ -89,29 +126,31 @@ export const OpinionForm = ({
   const previewTitleId = useId();
   const hintId = useId();
   const fieldIdPrefix = useId();
+  const rangeId = `${fieldIdPrefix}-range`;
 
   const { position, lower, peak, upper } = useWatch({ control: form.control });
   const positionError = form.formState.errors.position;
-  const positionErrorId = `${fieldIdPrefix}-position-error`;
+  const read = useNumberReader();
+  const mayBeNegative = project.scale_min < 0;
 
-  const lowerNum = Number.parseFloat(lower ?? "") || 0;
-  const peakNum = Number.parseFloat(peak ?? "") || 0;
-  const upperNum = Number.parseFloat(upper ?? "") || 0;
+  // NaN for a field that holds no number, and the preview is not drawn then.
+  const lowerNum = read(lower ?? "").value;
+  const peakNum = read(peak ?? "").value;
+  const upperNum = read(upper ?? "").value;
   const isPreviewValid =
     lowerNum <= peakNum &&
     peakNum <= upperNum &&
     lowerNum >= project.scale_min &&
     upperNum <= project.scale_max;
-  const hasChanges = !myOpinion || form.formState.isDirty;
+  // The numbers are compared as read: "30,0" over a saved 30 is no change.
+  const hasChanges =
+    !myOpinion ||
+    position !== myOpinion.position ||
+    lowerNum !== myOpinion.lower_bound ||
+    peakNum !== myOpinion.peak ||
+    upperNum !== myOpinion.upper_bound;
 
-  let hintMessage: string | null = null;
-  if (!position?.trim()) {
-    hintMessage = t("detail.hintPositionRequired");
-  } else if (!lower || !peak || !upper) {
-    hintMessage = t("detail.hintFieldsRequired");
-  } else if (!hasChanges) {
-    hintMessage = t("detail.hintNoChanges");
-  }
+  const hintMessage = hasChanges ? null : t("detail.hintNoChanges");
 
   const previewScale = {
     scaleMin: project.scale_min,
@@ -119,111 +158,126 @@ export const OpinionForm = ({
     x0: 10,
     width: 180,
   };
+  const [lowerLabelX, upperLabelX] = placeFootLabels(
+    [scaleToX(lowerNum, previewScale), scaleToX(upperNum, previewScale)],
+    [numberWidth(lowerNum, PREVIEW_FONT), numberWidth(upperNum, PREVIEW_FONT)],
+    PREVIEW_BOUNDS,
+    4,
+  );
+  const peakLabelX = centreWithin(
+    scaleToX(peakNum, previewScale),
+    numberWidth(peakNum, PREVIEW_FONT),
+    PREVIEW_BOUNDS,
+  );
 
   return (
     <Card className="border-2 border-primary/20" aria-busy={isSaving}>
       <CardHeader>
-        <CardTitle className="text-lg">{t("detail.yourOpinion")}</CardTitle>
+        {/* Focusable: the page sends the focus here once the opinion is deleted. */}
+        <CardTitle as="h2" id="your-opinion" tabIndex={-1} className="text-lg outline-hidden">
+          {t("detail.yourOpinion")}
+        </CardTitle>
       </CardHeader>
       <CardContent>
-        <form onSubmit={form.handleSubmit(onSubmit)} noValidate className="space-y-4">
-          <div>
-            <Label htmlFor={`${fieldIdPrefix}-position`}>{t("detail.position")}</Label>
-            <Controller
-              control={form.control}
-              name="position"
-              render={({ field }) => (
-                <Input
-                  id={`${fieldIdPrefix}-position`}
-                  required
-                  placeholder={t("detail.positionPlaceholder")}
-                  className={cn(positionError && "border-destructive")}
-                  aria-invalid={!!positionError}
-                  aria-describedby={positionError ? positionErrorId : undefined}
-                  {...field}
-                />
-              )}
-            />
-            {positionError && (
-              <p id={positionErrorId} role="alert" className="text-xs text-destructive mt-1">
-                {positionError.message}
-              </p>
+        <Form
+          state={form.formState}
+          refusal={refusal}
+          onSubmit={form.handleSubmit(onSubmit)}
+          className="space-y-4"
+        >
+          <Controller
+            control={form.control}
+            name="position"
+            render={({ field }) => (
+              <FormField
+                id={`${fieldIdPrefix}-position`}
+                label={t("detail.position")}
+                error={positionError}
+                required
+                placeholder={t("detail.positionPlaceholder")}
+                {...field}
+              />
             )}
-          </div>
+          />
 
           <fieldset>
             <legend className="text-sm font-medium leading-none mb-2">{t("detail.yourEstimate")}</legend>
-            <div className="grid grid-cols-3 gap-4">
+            {/* One under the other where three columns would cut a number off beside its icon. */}
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
               <NumericField
                 form={form}
                 name="lower"
                 label={tFuzzy("fuzzy.lowerDesc")}
-                placeholder={String(project.scale_min)}
                 fieldId={`${fieldIdPrefix}-lower`}
+                rangeId={rangeId}
+                mayBeNegative={mayBeNegative}
               />
               <NumericField
                 form={form}
                 name="peak"
                 label={tFuzzy("fuzzy.peakDesc")}
                 fieldId={`${fieldIdPrefix}-peak`}
+                rangeId={rangeId}
+                mayBeNegative={mayBeNegative}
               />
               <NumericField
                 form={form}
                 name="upper"
                 label={tFuzzy("fuzzy.upperDesc")}
-                placeholder={String(project.scale_max)}
                 fieldId={`${fieldIdPrefix}-upper`}
+                rangeId={rangeId}
+                mayBeNegative={mayBeNegative}
               />
             </div>
-            <p className="text-xs text-muted-foreground mt-2">
+            <p id={rangeId} className="text-xs text-muted-foreground mt-2 wrap-anywhere">
               {t("detail.range")}: {project.scale_min}-{project.scale_max} {project.scale_unit}
             </p>
           </fieldset>
 
-          {lower && peak && upper && isPreviewValid && (
+          {isPreviewValid && (
             <div className="bg-muted rounded p-4">
-              <svg viewBox="0 0 200 60" className="w-full h-12" aria-labelledby={previewTitleId}>
+              <svg viewBox="0 0 200 74" className="w-full h-20" aria-labelledby={previewTitleId}>
                 <title id={previewTitleId}>
                   {tFuzzy("a11y.opinionPreviewDesc", { lower: lowerNum, peak: peakNum, upper: upperNum })}
                 </title>
                 <line
                   x1="10"
-                  y1="50"
+                  y1="56"
                   x2="190"
-                  y2="50"
+                  y2="56"
                   stroke="currentColor"
                   strokeOpacity="0.2"
                 />
                 <polygon
-                  points={trianglePoints(lowerNum, peakNum, upperNum, 50, 10, previewScale)}
+                  points={trianglePoints(lowerNum, peakNum, upperNum, 56, 16, previewScale)}
                   fill="currentColor"
                   fillOpacity="0.1"
                   stroke="currentColor"
                   strokeWidth="1.5"
                 />
                 <text
-                  x={scaleToX(lowerNum, previewScale)}
-                  y="58"
+                  x={lowerLabelX}
+                  y="69"
                   className="fill-muted-foreground"
-                  fontSize="8"
+                  fontSize={PREVIEW_FONT}
                   textAnchor="middle"
                 >
                   {lowerNum}
                 </text>
                 <text
-                  x={scaleToX(peakNum, previewScale)}
-                  y="8"
+                  x={peakLabelX}
+                  y="12"
                   className="fill-muted-foreground"
-                  fontSize="8"
+                  fontSize={PREVIEW_FONT}
                   textAnchor="middle"
                 >
                   {peakNum}
                 </text>
                 <text
-                  x={scaleToX(upperNum, previewScale)}
-                  y="58"
+                  x={upperLabelX}
+                  y="69"
                   className="fill-muted-foreground"
-                  fontSize="8"
+                  fontSize={PREVIEW_FONT}
                   textAnchor="middle"
                 >
                   {upperNum}
@@ -232,11 +286,17 @@ export const OpinionForm = ({
             </div>
           )}
 
+          <FormProblem />
+
           <div className="flex flex-col gap-2">
             <div className="flex gap-3">
               <SubmitButton
-                disabled={!lower || !peak || !upper || !position?.trim() || !hasChanges}
                 isLoading={isSaving}
+                // Not disabled for "no changes": a save ends there with the focus on this button.
+                aria-disabled={isSaving || !hasChanges || undefined}
+                onClick={(event) => {
+                  if (!hasChanges) event.preventDefault();
+                }}
                 className="flex-1"
                 aria-describedby={hintMessage ? hintId : undefined}
               >
@@ -259,7 +319,7 @@ export const OpinionForm = ({
               {t("detail.deleteOpinion")}
             </button>
           )}
-        </form>
+        </Form>
       </CardContent>
     </Card>
   );

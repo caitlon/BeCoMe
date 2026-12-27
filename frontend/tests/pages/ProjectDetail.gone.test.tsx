@@ -105,7 +105,7 @@ const serveProject = (role: 'admin' | 'expert') =>
 async function confirmWayOut(open: RegExp, confirm: RegExp) {
   const user = userEvent.setup();
   await user.click(await screen.findByRole('button', { name: open }));
-  const dialog = await screen.findByRole('dialog');
+  const dialog = await screen.findByRole('alertdialog');
   const readsBefore = readCounts();
   await user.click(within(dialog).getByRole('button', { name: confirm }));
   return readsBefore;
@@ -220,7 +220,7 @@ describe('ProjectDetail - a project that is gone', () => {
     const queryClient = renderProjectRoute();
 
     await user.click(await screen.findByRole('button', { name: /^delete$/i }));
-    const dialog = await screen.findByRole('dialog');
+    const dialog = await screen.findByRole('alertdialog');
     await user.click(within(dialog).getByRole('button', { name: /delete/i }));
     const cancel = within(dialog).getByRole('button', { name: /cancel/i });
     await waitFor(() => expect(cancel).toBeEnabled());

@@ -1,6 +1,10 @@
 import { useId } from "react";
 import { useTranslation } from "react-i18next";
 import { ProjectWithRole, Opinion, CalculationResult } from "@/types/api";
+import { AxisLabel } from "@/components/visualizations/AxisLabel";
+import { LABEL_ROW, placeMeasureLabels } from "@/components/visualizations/measure-labels";
+import { MeasureLines } from "@/components/visualizations/MeasureLines";
+import { useElementWidth } from "@/hooks/use-element-width";
 import { resultChartScale, scaleToX } from "./triangle-geometry";
 
 interface OpinionLandscapeProps {
@@ -14,65 +18,53 @@ export const OpinionLandscape = ({ result, project, opinions }: OpinionLandscape
   const { t: tFuzzy } = useTranslation();
   const titleId = useId();
   const descId = useId();
+  const [ref, width] = useElementWidth<HTMLDivElement>(400);
 
-  const scale = resultChartScale(project);
-
-  const axisY = 55;
-  const bestX = scaleToX(result.best_compromise.centroid, scale);
-  const meanX = scaleToX(result.arithmetic_mean.centroid, scale);
-  const medianX = scaleToX(result.median.centroid, scale);
+  const scale = resultChartScale(project, width);
+  const mean = result.arithmetic_mean.centroid;
+  const median = result.median.centroid;
+  const best = result.best_compromise.centroid;
+  const meanText = `${tFuzzy("fuzzy.mean")} ${mean.toFixed(2)}`;
+  const medianText = `${tFuzzy("fuzzy.median")} ${median.toFixed(2)}`;
+  const marks = {
+    mean: { x: scaleToX(mean, scale), text: meanText },
+    median: { x: scaleToX(median, scale), text: medianText },
+    best: {
+      x: scaleToX(best, scale),
+      text: `${tFuzzy("fuzzy.best")} ${best.toFixed(2)} ± ${result.max_error.toFixed(2)}`,
+    },
+  };
+  const { labels, rows } = placeMeasureLabels(marks, width);
+  const axisY = rows * LABEL_ROW + 24;
+  const height = axisY + 32;
 
   const centroids = opinions.map((op) => op.centroid);
-  const description = opinions.length > 0
+  const spread = opinions.length > 0
     ? tFuzzy("landscapeChart.srSummary", {
         count: opinions.length,
         min: Math.min(...centroids).toFixed(2),
         max: Math.max(...centroids).toFixed(2),
-        compromise: result.best_compromise.centroid.toFixed(2),
+        compromise: best.toFixed(2),
       })
     : tFuzzy("landscapeChart.srSummaryEmpty", {
-        compromise: result.best_compromise.centroid.toFixed(2),
+        compromise: best.toFixed(2),
       });
 
   return (
-    <div>
+    <div ref={ref}>
       <svg
-        viewBox="0 0 400 100"
+        viewBox={`0 0 ${width} ${height}`}
         className="w-full"
         role="img"
         aria-labelledby={titleId}
         aria-describedby={descId}
       >
         <title id={titleId}>{tFuzzy("a11y.landscapeChartDesc")}</title>
-        <desc id={descId}>{description}</desc>
+        <desc id={descId}>{`${spread} ${meanText}. ${medianText}.`}</desc>
 
-        <line
-          x1="40"
-          y1={axisY}
-          x2="360"
-          y2={axisY}
-          stroke="currentColor"
-          strokeOpacity="0.2"
-        />
-
-        <text
-          x="40"
-          y={axisY + 25}
-          className="fill-muted-foreground"
-          fontSize="10"
-          textAnchor="middle"
-        >
-          {project.scale_min}
-        </text>
-        <text
-          x="360"
-          y={axisY + 25}
-          className="fill-muted-foreground"
-          fontSize="10"
-          textAnchor="middle"
-        >
-          {project.scale_max}
-        </text>
+        <line x1={scale.x0} y1={axisY} x2={scale.x0 + scale.width} y2={axisY} stroke="hsl(var(--input))" />
+        <AxisLabel x={scale.x0} y={axisY + 28} width={width} text={String(project.scale_min)} />
+        <AxisLabel x={scale.x0 + scale.width} y={axisY + 28} width={width} text={String(project.scale_max)} />
 
         {opinions.map((op) => (
           <circle
@@ -80,74 +72,23 @@ export const OpinionLandscape = ({ result, project, opinions }: OpinionLandscape
             data-testid="opinion-dot"
             cx={scaleToX(op.centroid, scale)}
             cy={axisY}
-            r="4"
-            className="fill-muted-foreground"
-            fillOpacity="0.5"
+            r="4.5"
+            fill="hsl(var(--muted-foreground))"
+            fillOpacity="0.7"
           />
         ))}
 
-        <line
-          x1={meanX}
-          y1={axisY - 10}
-          x2={meanX}
-          y2={axisY + 10}
-          stroke="hsl(var(--chart-mean))"
-          strokeWidth="2"
+        <MeasureLines
+          marks={marks}
+          labels={labels}
+          bottom={{ mean: axisY + 10, median: axisY + 10, best: axisY + 14 }}
         />
-
-        <line
-          x1={medianX}
-          y1={axisY - 10}
-          x2={medianX}
-          y2={axisY + 10}
-          stroke="hsl(var(--chart-median))"
-          strokeWidth="2"
-        />
-
-        <line
-          x1={bestX}
-          y1={axisY - 22}
-          x2={bestX}
-          y2={axisY + 18}
-          stroke="hsl(var(--primary))"
-          strokeWidth="2.5"
-        />
-        <circle
-          data-testid="landscape-best-marker"
-          cx={bestX}
-          cy={axisY}
-          r="5"
-          fill="hsl(var(--primary))"
-        />
-        <text
-          data-testid="landscape-best-label"
-          x={bestX}
-          y={axisY - 28}
-          className="fill-primary"
-          fontSize="11"
-          textAnchor="middle"
-        >
-          {`${tFuzzy("fuzzy.best")} ${result.best_compromise.centroid.toFixed(2)} ± ${result.max_error.toFixed(2)}`}
-        </text>
+        <circle data-testid="landscape-best-marker" cx={marks.best.x} cy={axisY} r="5" fill="hsl(var(--primary))" />
       </svg>
 
-      <div className="flex gap-4 text-xs justify-center flex-wrap mt-3">
-        <div className="flex items-center gap-1">
-          <div className="w-2 h-2 rounded-full bg-muted-foreground/50" />
-          <span>{t("detail.expert")}</span>
-        </div>
-        <div className="flex items-center gap-1">
-          <div className="w-3 h-0.5 bg-chart-mean" />
-          <span>{tFuzzy("fuzzy.mean")}</span>
-        </div>
-        <div className="flex items-center gap-1">
-          <div className="w-3 h-0.5 bg-chart-median" />
-          <span>{tFuzzy("fuzzy.median")}</span>
-        </div>
-        <div className="flex items-center gap-1">
-          <div className="w-3 h-0.5 bg-primary" />
-          <span>{tFuzzy("fuzzy.best")}</span>
-        </div>
+      <div className="flex items-center justify-center gap-1.5 text-xs mt-2">
+        <div className="solid-mark w-2 h-2 rounded-full bg-muted-foreground/70" />
+        <span>{t("detail.expert")}</span>
       </div>
     </div>
   );

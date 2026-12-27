@@ -1,5 +1,5 @@
 import "@/i18n/english/projects";
-import { useState, useEffect, useId } from "react";
+import { useState, useEffect, useId, useRef } from "react";
 import { useParams, Link, useNavigate } from "react-router";
 import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
@@ -38,17 +38,24 @@ import {
   ResultExportMenu,
   TeamTable,
   MemberProfileDialog,
+  DeleteOpinionQuestion,
+  RemoveMemberQuestion,
+  RevokeInvitationQuestion,
   useOpinionForm,
 } from "@/components/project";
+import { useRefusal } from "@/components/forms/useRefusal";
 import { api, HttpError } from "@/lib/api";
 import { queryKeys } from "@/lib/queryKeys";
+import { describeError } from "@/lib/errorMessages";
 import { fullName } from "@/lib/names";
-import { Member, ProjectInvitation } from "@/types/api";
+import { Member, ProjectInvitation, ProjectWithRole } from "@/types/api";
 import { useAuth } from "@/contexts/AuthContext";
 import { useErrorToast } from "@/hooks/use-error-toast";
 import { useToast } from "@/hooks/use-toast";
 import { useDocumentTitle } from "@/hooks/useDocumentTitle";
 import { useMediaQuery } from "@/hooks/use-media-query";
+import { useSubmitOnce } from "@/hooks/use-submit-once";
+import { useFocusAfterRetry } from "./projects-focus";
 
 // The 404 answers already acted on. Outside the component: the query cache keeps the error
 // after the page unmounts.
@@ -57,6 +64,24 @@ const forgottenErrors = new WeakSet<Error>();
 // Projects deleted or left whose cache a page still has to drop. Outside the component: the page
 // can be left and opened anew while the request runs.
 const goneProjects = new WeakMap<QueryClient, Set<string>>();
+
+/** The answer to a save that was refused, for the opinion `shownOpinion` names and no other. */
+function useSaveRefusal(shownOpinion: string, describe: (error: unknown) => string) {
+  const refusal = useRefusal(describe);
+  const [refusedOpinion, setRefusedOpinion] = useState(shownOpinion);
+  if (refusedOpinion !== shownOpinion) {
+    setRefusedOpinion(shownOpinion);
+    refusal.clear();
+  }
+  return refusal;
+}
+
+/** Names the page after its project. `ready` is false while it loads, and after a failed load until the redirect. */
+function useProjectTitle(project: ProjectWithRole | null, ready: boolean) {
+  const { t } = useTranslation();
+  const withoutProject = ready ? t("pageTitle.notFound") : t("common.loading");
+  useDocumentTitle(project ? t("pageTitle.projectDetail", { name: project.name }) : withoutProject, { ready });
+}
 
 const ProjectDetail = () => {
   // The API takes an id typed in capitals too. The assistant compares ids, so the page has one form.
@@ -88,6 +113,12 @@ const ProjectDetail = () => {
   const [profileMember, setProfileMember] = useState<Member | null>(null);
 
   const [transferTarget, setTransferTarget] = useState<Member | null>(null);
+  const [removeModalOpen, setRemoveModalOpen] = useState(false);
+  const [removeTarget, setRemoveTarget] = useState<Member | null>(null);
+  const [revokeModalOpen, setRevokeModalOpen] = useState(false);
+  const [revokeTarget, setRevokeTarget] = useState<ProjectInvitation | null>(null);
+  // Held here, not in the form, which is mounted anew when the layout changes.
+  const [deleteOpinionModalOpen, setDeleteOpinionModalOpen] = useState(false);
   const inviteReasonId = useId();
 
   /* v8 ignore next -- defensive fallback: id always provided by route params */
@@ -111,6 +142,9 @@ const ProjectDetail = () => {
     queryFn: () => api.getResult(projectId),
     enabled: !!id,
   });
+  // Only one of the two layouts is mounted, and this is the part of it that holds the results.
+  const resultsPart = useRef<HTMLDivElement>(null);
+  const noteResultRetry = useFocusAfterRetry(resultQuery.isSuccess, resultsPart);
   const membersQuery = useQuery({
     queryKey: queryKeys.projectMembers(projectId),
     queryFn: () => api.getMembers(projectId),
@@ -186,7 +220,7 @@ const ProjectDetail = () => {
     }
   }, [projectError, projectId, forgetAssistantProject]);
 
-  useDocumentTitle(project ? tCommon("pageTitle.projectDetail", { name: project.name }) : tCommon("common.loading"));
+  useProjectTitle(project, !isLoading && !hasLoadError);
 
   useEffect(() => {
     if (hasLoadError) {
@@ -201,6 +235,10 @@ const ProjectDetail = () => {
 
   const myOpinion = opinions.find((o) => o.user_id === user?.id);
   const opinionForm = useOpinionForm(project, myOpinion);
+  // A refused save is about one opinion of one project: with either gone, it is out of date.
+  const saveRefusal = useSaveRefusal(`${projectId}:${!!myOpinion}`, (error) =>
+    describeError(error, tCommon, t("toast.saveFailed")),
+  );
   const otherOpinions = opinions.filter((o) => o.user_id !== user?.id);
   const profileOpinion = profileMember
     ? opinions.find((o) => o.user_id === profileMember.user_id) ?? null
@@ -218,6 +256,15 @@ const ProjectDetail = () => {
     forgetAssistantProject(projectId);
   };
 
+  // The project whose page is on screen, null once the page has gone.
+  const shownProject = useRef<string | null>(null);
+  useEffect(() => {
+    shownProject.current = projectId;
+    return () => {
+      shownProject.current = null;
+    };
+  }, [projectId]);
+
   const saveOpinion = useMutation({
     mutationFn: (values: OpinionFormOutput) =>
       api.createOrUpdateOpinion(projectId, {
@@ -226,34 +273,31 @@ const ProjectDetail = () => {
         peak: values.peak,
         upper_bound: values.upper,
       }),
+    // Taken as the save starts: the callbacks of a running save are those of the latest render.
+    onMutate: () => projectId,
     onSuccess: () => {
       toast({ title: t("toast.opinionSaved") });
       invalidateProject();
     },
-    onError: (error) => {
-      showError(error, t("toast.error"), t("toast.saveFailed"));
+    // This runs after the page has gone too. A toast tells what no strip on screen can: the page
+    // left, or the form behind another tab.
+    onError: (error, _values, savedProject) => {
+      const onPage = shownProject.current === savedProject;
+      if (onPage) saveRefusal.refuse(error);
+      if (!onPage || (!isDesktop && openTab !== "opinions")) {
+        showError(error, t("toast.error"), t("toast.saveFailed"));
+      }
     },
   });
 
-  const handleSaveOpinion = async (values: OpinionFormOutput) => {
-    await saveOpinion.mutateAsync(values).catch(() => {
-      // errors are surfaced via the mutation's onError toast
-    });
-  };
-
-  const handleDeleteOpinion = async () => {
-    try {
-      await api.deleteOpinion(projectId);
-      toast({ title: t("toast.opinionDeleted") });
-      invalidateProject();
-    } catch {
-      toast({
-        title: t("toast.error"),
-        description: t("toast.deleteOpinionFailed"),
-        variant: "destructive",
+  // Holds back a second press that lands before the first one has been drawn.
+  const { isLoading: isSaving, run: handleSaveOpinion } = useSubmitOnce(
+    async (values: OpinionFormOutput) => {
+      await saveOpinion.mutateAsync(values).catch(() => {
+        // The mutation's onError tells it.
       });
-    }
-  };
+    },
+  );
 
   const handleDeleteProject = async () => {
     try {
@@ -279,32 +323,6 @@ const ProjectDetail = () => {
     } catch (error) {
       showError(error, t("toast.error"), t("toast.leaveProjectFailed"));
       // The role may be stale after a transfer or removal in another session.
-      invalidateProject();
-    }
-  };
-
-  const handleRemoveMember = async (userId: string) => {
-    try {
-      await api.removeMember(projectId, userId);
-      toast({ title: t("toast.memberRemoved") });
-      invalidateProject();
-    } catch {
-      toast({
-        title: t("toast.error"),
-        description: t("toast.removeMemberFailed"),
-        variant: "destructive",
-      });
-    }
-  };
-
-  const handleRevokeInvitation = async (invitationId: string) => {
-    try {
-      await api.revokeInvitation(projectId, invitationId);
-      toast({ title: t("toast.invitationRevoked") });
-    } catch (error) {
-      showError(error, t("toast.error"), t("toast.revokeInvitationFailed"));
-    } finally {
-      // Refetch on failure too: a 404 means the invitee already answered, so the row is stale.
       invalidateProject();
     }
   };
@@ -357,9 +375,10 @@ const ProjectDetail = () => {
         form={opinionForm}
         project={project}
         myOpinion={myOpinion}
-        isSaving={saveOpinion.isPending}
+        isSaving={isSaving}
+        refusal={saveRefusal}
         onSubmit={handleSaveOpinion}
-        onDelete={handleDeleteOpinion}
+        onDelete={() => setDeleteOpinionModalOpen(true)}
       />
       <OtherOpinionsTable opinions={otherOpinions} members={members} currentUserId={user?.id} />
     </div>
@@ -378,7 +397,10 @@ const ProjectDetail = () => {
         setShowCalculations={setShowCalculations}
         opinions={opinions}
         loadFailed={resultQuery.isError || (resultQuery.isPending && resultQuery.errorUpdatedAt > 0)}
-        onRetry={() => void resultQuery.refetch()}
+        onRetry={() => {
+          noteResultRetry();
+          void resultQuery.refetch();
+        }}
       />
     </ErrorBoundary>
   );
@@ -390,8 +412,14 @@ const ProjectDetail = () => {
       isAdmin={isAdmin}
       currentUserId={user?.id}
       selectedMemberId={profileMember?.user_id}
-      onRemove={handleRemoveMember}
-      onRevokeInvitation={handleRevokeInvitation}
+      onRemove={(member) => {
+        setRemoveTarget(member);
+        setRemoveModalOpen(true);
+      }}
+      onRevokeInvitation={(invitation) => {
+        setRevokeTarget(invitation);
+        setRevokeModalOpen(true);
+      }}
       onTransfer={(member) => setTransferTarget(member)}
       onMemberClick={(member) => setProfileMember(member)}
     />
@@ -490,7 +518,9 @@ const ProjectDetail = () => {
               {opinionsColumn}
 
               {/* Right Column - Results */}
-              <div className="space-y-6">{resultsColumn}</div>
+              <div ref={resultsPart} tabIndex={-1} className="space-y-6 outline-hidden">
+                {resultsColumn}
+              </div>
             </div>
 
             {/* Team Section - Desktop Collapsible */}
@@ -533,7 +563,9 @@ const ProjectDetail = () => {
 
             <TabsContent value="opinions">{opinionsColumn}</TabsContent>
 
-            <TabsContent value="results">{resultsColumn}</TabsContent>
+            <TabsContent ref={resultsPart} value="results">
+              {resultsColumn}
+            </TabsContent>
 
             <TabsContent value="team">{teamTable}</TabsContent>
           </Tabs>
@@ -569,6 +601,29 @@ const ProjectDetail = () => {
         loadingText={t("leaveProject.leaving")}
       />
 
+      <RemoveMemberQuestion
+        projectId={projectId}
+        member={removeTarget}
+        open={removeModalOpen}
+        onOpenChange={setRemoveModalOpen}
+        onSettled={() => void invalidateProject()}
+      />
+
+      <RevokeInvitationQuestion
+        projectId={projectId}
+        invitation={revokeTarget}
+        open={revokeModalOpen}
+        onOpenChange={setRevokeModalOpen}
+        onSettled={() => void invalidateProject()}
+      />
+
+      <DeleteOpinionQuestion
+        projectId={projectId}
+        open={deleteOpinionModalOpen}
+        onOpenChange={setDeleteOpinionModalOpen}
+        onSettled={() => void invalidateProject()}
+      />
+
       <DeleteConfirmModal
         open={!!transferTarget}
         onOpenChange={(open) => !open && setTransferTarget(null)}
@@ -581,6 +636,11 @@ const ProjectDetail = () => {
         onConfirm={handleTransferOwnership}
         confirmText={t("transferOwnership.confirm")}
         loadingText={t("transferOwnership.transferring")}
+        // The crown button leaves with the ownership; the member's name stays.
+        focusAfter={() =>
+          document.getElementById(`member-${transferTarget?.user_id}`)?.querySelector("button") ??
+          null
+        }
       />
 
       <MemberProfileDialog

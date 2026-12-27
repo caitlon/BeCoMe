@@ -1,6 +1,9 @@
 import type { ReactElement, RefCallback } from 'react';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, screen } from '@tests/utils';
+import {
+  AlertDialog, AlertDialogContent, AlertDialogDescription, AlertDialogTitle,
+} from '@/components/ui/alert-dialog';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger,
@@ -21,6 +24,15 @@ const dialog = (refs: Refs, open = true) => (
       <DialogDescription ref={refs.DialogDescription}>Description</DialogDescription>
     </DialogContent>
   </Dialog>
+);
+
+const alertDialog = (refs: Refs, open = true) => (
+  <AlertDialog open={open}>
+    <AlertDialogContent ref={refs.AlertDialogContent}>
+      <AlertDialogTitle ref={refs.AlertDialogTitle}>Title</AlertDialogTitle>
+      <AlertDialogDescription ref={refs.AlertDialogDescription}>Description</AlertDialogDescription>
+    </AlertDialogContent>
+  </AlertDialog>
 );
 
 const menu = (refs: Refs) => (
@@ -69,6 +81,9 @@ const cases: [string, (refs: Refs) => ReactElement, () => HTMLElement | null][] 
   ['DialogContent', dialog, () => screen.getByRole('dialog')],
   ['DialogTitle', dialog, () => screen.getByRole('heading', { name: 'Title' })],
   ['DialogDescription', dialog, () => screen.getByText('Description')],
+  ['AlertDialogContent', alertDialog, () => screen.getByRole('alertdialog')],
+  ['AlertDialogTitle', alertDialog, () => screen.getByRole('heading', { name: 'Title' })],
+  ['AlertDialogDescription', alertDialog, () => screen.getByText('Description')],
   ['DropdownMenuContent', menu, () => screen.getByRole('menu')],
   ['DropdownMenuItem', menu, () => screen.getByRole('menuitem', { name: 'Item' })],
   ['DropdownMenuSeparator', menu, () => screen.getByRole('separator')],
@@ -101,9 +116,10 @@ describe('a closing modal', () => {
   afterEach(() => vi.restoreAllMocks());
 
   it.each([
-    ['Dialog', dialog],
-    ['Sheet', sheet],
-  ])('%s keeps its overlay and content for the exit animation', (_name, modal) => {
+    ['Dialog', dialog, 'dialog'],
+    ['AlertDialog', alertDialog, 'alertdialog'],
+    ['Sheet', sheet, 'dialog'],
+  ])('%s keeps its overlay and content for the exit animation', (_name, modal, role) => {
     // Report an animation named after data-state, so that closing starts a new one.
     // Radix Presence waits for it only if it holds the node, which it gets through the ref.
     const realStyle = window.getComputedStyle.bind(window);
@@ -119,7 +135,7 @@ describe('a closing modal', () => {
     const { rerender } = render(modal({}));
     const [overlay, content] = document.querySelectorAll('[data-state="open"]');
     expect(overlay).toHaveClass('fixed', 'inset-0');
-    expect(content).toBe(screen.getByRole('dialog'));
+    expect(content).toBe(screen.getByRole(role));
 
     rerender(modal({}, false));
 

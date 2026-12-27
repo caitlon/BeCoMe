@@ -28,7 +28,7 @@ const CaseStudies = () => {
             <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
               {studies.map((study, index) => (
                 <motion.div key={study.id} {...revealInView(index * 0.1)}>
-                  <CaseStudyCard study={study} showScale />
+                  <CaseStudyCard study={study} showScale as="h2" />
                 </motion.div>
               ))}
             </div>

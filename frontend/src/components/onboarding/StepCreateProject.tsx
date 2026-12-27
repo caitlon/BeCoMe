@@ -1,3 +1,4 @@
+import { useId } from "react";
 import { m as motion } from "framer-motion";
 import { useTranslation } from "react-i18next";
 import { FolderPlus } from "lucide-react";
@@ -9,9 +10,10 @@ import { StepHeader } from "./StepHeader";
 
 export function StepCreateProject() {
   const { t } = useTranslation("onboarding");
+  const id = useId();
 
   return (
-    <div className="flex flex-col items-center px-6 py-8">
+    <div className="flex flex-col items-center px-6 py-8 low:py-2">
       <StepHeader
         icon={FolderPlus}
         titleKey="steps.createProject.title"
@@ -27,8 +29,9 @@ export function StepCreateProject() {
         <Card>
           <CardContent className="pt-6 space-y-4">
             <motion.div variants={fadeInUp}>
-              <Label>{t("steps.createProject.form.name")}</Label>
+              <Label htmlFor={`${id}-name`}>{t("steps.createProject.form.name")}</Label>
               <Input
+                id={`${id}-name`}
                 placeholder={t("steps.createProject.form.namePlaceholder")}
                 className="mt-1"
                 readOnly
@@ -36,8 +39,9 @@ export function StepCreateProject() {
             </motion.div>
 
             <motion.div variants={fadeInUp}>
-              <Label>{t("steps.createProject.form.description")}</Label>
+              <Label htmlFor={`${id}-description`}>{t("steps.createProject.form.description")}</Label>
               <Input
+                id={`${id}-description`}
                 placeholder={t("steps.createProject.form.descriptionPlaceholder")}
                 className="mt-1"
                 readOnly
@@ -48,32 +52,33 @@ export function StepCreateProject() {
               <legend className="sr-only">{t("steps.createProject.form.scaleSettings")}</legend>
               <motion.div variants={fadeInUp} className="grid grid-cols-3 gap-3">
                 <div>
-                  <Label className="text-xs">
+                  <Label htmlFor={`${id}-min`} className="text-xs">
                     {t("steps.createProject.form.scaleMin")}
                   </Label>
                   <Input
-                    type="number"
+                    id={`${id}-min`}
                     placeholder="0"
                     className="mt-1 font-mono"
                     readOnly
                   />
                 </div>
                 <div>
-                  <Label className="text-xs">
+                  <Label htmlFor={`${id}-max`} className="text-xs">
                     {t("steps.createProject.form.scaleMax")}
                   </Label>
                   <Input
-                    type="number"
+                    id={`${id}-max`}
                     placeholder="100"
                     className="mt-1 font-mono"
                     readOnly
                   />
                 </div>
                 <div>
-                  <Label className="text-xs">
+                  <Label htmlFor={`${id}-unit`} className="text-xs">
                     {t("steps.createProject.form.scaleUnit")}
                   </Label>
                   <Input
+                    id={`${id}-unit`}
                     placeholder={t("steps.createProject.form.unitPlaceholder")}
                     className="mt-1"
                     readOnly

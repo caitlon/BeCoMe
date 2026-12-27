@@ -4,6 +4,7 @@ import { render, framerMotionMock, unauthenticatedAuthMock } from '@tests/utils'
 import CaseStudy from '@/pages/CaseStudy';
 import { caseStudies } from '@/data/caseStudies';
 import i18n from '@/i18n';
+import { setLanguage } from '@tests/support/reader-settings';
 
 const { mockParams } = vi.hoisted(() => ({
   mockParams: { value: { id: 'budget' } },
@@ -31,6 +32,19 @@ describe('CaseStudy - Budget', () => {
     render(<CaseStudy />);
 
     expect(screen.getByRole('heading', { level: 1 })).toBeInTheDocument();
+  });
+
+  it('titles every card and the call to action with a heading of level 2', () => {
+    render(<CaseStudy />);
+
+    const titles = within(screen.getByRole('main'))
+      .getAllByRole('heading', { level: 2 })
+      .map((heading) => heading.textContent?.trim());
+    expect(titles).toEqual([
+      'Question', 'Context', 'Expert Opinions', 'Results', 'Interpretation', 'Opinion Distribution',
+      'Try BeCoMe for Your Project',
+    ]);
+    expect(screen.getAllByRole('heading', { level: 3 })).toHaveLength(1);
   });
 
   it('shows "Create Account" linking to /register in the call to action', () => {
@@ -77,6 +91,8 @@ describe('CaseStudy - Budget', () => {
     const rows = table.querySelectorAll('tbody tr');
     expect(rows.length).toBe(22);
     expect(Array.from(rows[0].children, (cell) => cell.textContent)).toEqual(['Chairman', '40', '70', '90']);
+    expect(within(table).getAllByRole('rowheader')).toHaveLength(22);
+    expect(within(rows[0] as HTMLElement).getByRole('rowheader', { name: 'Chairman' })).toBeInTheDocument();
   });
 
   it('main content area has id="main-content"', () => {
@@ -117,7 +133,7 @@ describe('CaseStudy - Pendlers (Likert)', () => {
     expect(rows.length).toBe(22);
 
     // First row: Chairman, value 75 => "Rather Agree" (62.5-87.5)
-    expect(rows[0].textContent).toContain('Chairman');
+    expect(within(rows[0] as HTMLElement).getByRole('rowheader', { name: 'Chairman' })).toBeInTheDocument();
     expect(rows[0].textContent).toContain('75');
     expect(rows[0].textContent).toContain('Rather Agree');
   });
@@ -333,5 +349,67 @@ describe('CaseStudy - undefined id', () => {
   it('renders not found when id is undefined', () => {
     render(<CaseStudy />);
     expect(screen.getByRole('heading', { level: 1, name: '404' })).toBeInTheDocument();
+  });
+});
+
+describe('CaseStudy - English words on a Czech page', () => {
+  afterEach(() => {
+    mockParams.value = { id: 'budget' };
+  });
+
+  /** Every text of the page, with the language a screen reader reads it in. */
+  function spokenTexts(container: HTMLElement) {
+    const walker = document.createTreeWalker(container, NodeFilter.SHOW_TEXT);
+    const texts: { text: string; language: string }[] = [];
+    while (walker.nextNode()) {
+      const text = walker.currentNode.textContent!.trim();
+      const language = walker.currentNode.parentElement!.closest('[lang]')?.getAttribute('lang') ?? 'cs';
+      if (text) texts.push({ text, language });
+    }
+    return texts;
+  }
+
+  it.each([
+    // The table, and in the chart of the budget the label and the hidden sentence of each bar.
+    { id: 'budget', unit: 'CZK billion', timesARole: 3, timesTheUnit: 28 },
+    { id: 'pendlers', unit: 'agreement %', timesARole: 1, timesTheUnit: 3 },
+  ])('marks the roles and the unit of $id, and nothing else', async ({ id, unit, timesARole, timesTheUnit }) => {
+    await setLanguage('cs');
+    mockParams.value = { id };
+    const roles = caseStudies.find((study) => study.id === id)!.opinions.map(({ role }) => role);
+
+    const texts = spokenTexts(render(<CaseStudy />).container);
+
+    const english = texts.filter(({ language }) => language === 'en').map(({ text }) => text);
+    expect(english.filter((text) => text === unit)).toHaveLength(timesTheUnit);
+    expect(english.filter((text) => roles.includes(text))).toHaveLength(roles.length * timesARole);
+    expect(english).toHaveLength(timesTheUnit + roles.length * timesARole);
+    const czech = texts.filter(({ language }) => language === 'cs').map(({ text }) => text).join(' ');
+    expect(czech).not.toContain(unit);
+    expect(czech).not.toContain('Deputy');
+  });
+
+  it('leaves the sign % to the language of the page', async () => {
+    await setLanguage('cs');
+    mockParams.value = { id: 'floods' };
+
+    const texts = spokenTexts(render(<CaseStudy />).container);
+
+    const signs = texts.filter(({ text }) => text === '%');
+    expect(signs.length).toBeGreaterThan(0);
+    expect(signs.every(({ language }) => language === 'cs')).toBe(true);
+  });
+
+  it.each([
+    ['en', 'Chairman: range 40 to 90 CZK billion, best proposal 70', 'Distribution of expert opinion ranges on the 0-100 CZK billion scale'],
+    ['cs', 'Chairman: rozsah 40 až 90 CZK billion, nejlepší návrh 70', 'Rozložení rozsahů expertních názorů na škále 0-100 CZK billion'],
+  ] as const)('keeps the hidden sentences of the chart whole in %s', async (language, bar, caption) => {
+    await setLanguage(language);
+    mockParams.value = { id: 'budget' };
+
+    render(<CaseStudy />);
+
+    expect(screen.getAllByTestId('opinion-bar')[0].querySelector('.sr-only')?.textContent).toBe(bar);
+    expect(screen.getByRole('figure').querySelector('figcaption')?.textContent).toBe(caption);
   });
 });

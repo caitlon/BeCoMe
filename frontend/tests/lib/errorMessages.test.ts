@@ -144,6 +144,10 @@ describe('describeError', () => {
     expect(describeError(new Error('Something broke'), t, 'fallback')).toBe('Something broke');
   });
 
+  it('returns the fallback for a plain Error with an empty message', () => {
+    expect(describeError(new Error(''), t, 'fallback')).toBe('fallback');
+  });
+
   it('returns the fallback for a non-Error value', () => {
     expect(describeError('a string was thrown', t, 'fallback')).toBe('fallback');
     expect(describeError(undefined, t, 'fallback')).toBe('fallback');

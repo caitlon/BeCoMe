@@ -94,7 +94,7 @@ test.describe('Public Pages', () => {
     await page.goto('/case-studies');
 
     await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
-    await expect(page.getByRole('heading', { level: 3 }).first()).toBeVisible();
+    await expect(page.getByRole('main').getByRole('heading', { level: 2 }).first()).toBeVisible();
   });
 
   test('hero CTA links to register', async ({ page }) => {

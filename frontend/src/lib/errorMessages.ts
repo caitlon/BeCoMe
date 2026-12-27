@@ -66,7 +66,7 @@ export interface Translate {
  * caller-supplied default as well, never its own message: the server `detail` is
  * always English, so showing it is the bug this function exists to prevent, while
  * the default is the caller's already translated line. A plain Error keeps its own
- * message. Anything else falls back to the caller-supplied default.
+ * message, unless that is empty. Anything else falls back to the caller-supplied default.
  *
  * `t` must resolve keys in the common namespace, where the `errors.*` lines live.
  */
@@ -107,7 +107,7 @@ export function describeError(
     return fallback;
   }
   if (error instanceof Error) {
-    return error.message;
+    return error.message || fallback;
   }
   return fallback;
 }

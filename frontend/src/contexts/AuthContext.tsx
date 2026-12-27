@@ -26,19 +26,27 @@ interface AuthContextType {
   readonly isLoading: boolean;
   readonly isAuthenticated: boolean;
   readonly isServiceUnavailable: boolean;
+  /** How many session checks have not reached the service, so that the next failure can be told from the last. */
+  readonly failedChecks: number;
   readonly login: (
     email: string,
     password: string,
     turnstileToken?: string | null
   ) => Promise<void>;
   readonly logout: () => Promise<void>;
-  readonly refreshUser: () => Promise<void>;
   /**
-   * Replaces the signed-in user with a fresh copy the caller already holds (the
-   * response of a write), without refreshUser's status flip to 'loading', which
-   * makes ProtectedRoute swap the whole page for a loader and remount it.
+   * Reads the session again. A quiet check leaves the status alone while its request is out,
+   * so nothing on screen is rebuilt before it has found out. Resolves to whether it has: false
+   * when the service was out of reach or a newer event took over.
    */
-  readonly setCurrentUser: (user: User) => void;
+  readonly refreshUser: (options?: { quiet?: boolean }) => Promise<boolean>;
+  /**
+   * Updates the signed-in user with what the caller already holds (the response of a
+   * write), without refreshUser's status flip to 'loading', which
+   * makes ProtectedRoute swap the whole page for a loader and remount it. Fields left out
+   * stay as they are, so of two writes that overlap neither takes back what the other wrote.
+   */
+  readonly setCurrentUser: (written: Pick<User, 'id'> & Partial<User>) => void;
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
@@ -104,6 +112,7 @@ export function AuthProvider({ children }: { readonly children: React.ReactNode 
   const { t: tCommon } = useTranslation();
   const [user, setUser] = useState<User | null>(null);
   const [status, setStatus] = useState<AuthStatus>('loading');
+  const [failedChecks, setFailedChecks] = useState(0);
   // The channel to the other tabs, open while this provider is mounted, and the user this tab
   // holds, which a probe refused with 401/403 reads to tell a real sign-out from an anonymous
   // visitor's first probe. The ref changes in the same call as the state, so a reader that
@@ -198,7 +207,7 @@ export function AuthProvider({ children }: { readonly children: React.ReactNode 
   const probeSession = useCallback(async (
     announceSignOut: boolean,
     { quiet = false, onRefused }: { quiet?: boolean; onRefused?: () => void } = {}
-  ) => {
+  ): Promise<boolean> => {
     const epoch = ++epochRef.current;
     // Read before the request: by the time it settles the user may be another event's.
     const hadUser = userRef.current !== null;
@@ -213,22 +222,26 @@ export function AuthProvider({ children }: { readonly children: React.ReactNode 
       // visitor on a public page is not treated as a session failure.
       const userData = await api.getCurrentUser(true);
       if (epoch !== epochRef.current) {
-        return;
+        return false;
       }
       settleSignedIn(userData, writeSeq);
     } catch (err) {
       if (epoch !== epochRef.current) {
-        return;
+        return false;
       }
       if (isUnauthorized(err) || err instanceof ForbiddenError) {
         settleRefused(hadUser, announceSignOut, onRefused);
       } else {
         // Network/server trouble, not "not logged in": keep the distinction so the
         // UI can offer a retry instead of bouncing an authenticated user to /login.
-        startTransition(() => setStatus('serviceUnavailable'));
+        startTransition(() => {
+          setStatus('serviceUnavailable');
+          setFailedChecks((count) => count + 1);
+        });
         logger.debug('Session probe unavailable', {
           error: err instanceof Error ? err.message : String(err),
         });
+        return false;
       }
     } finally {
       probesOutRef.current -= 1;
@@ -236,9 +249,13 @@ export function AuthProvider({ children }: { readonly children: React.ReactNode 
         activeProbeEpochRef.current = null;
       }
     }
+    return true;
   }, [settleSignedIn, settleRefused]);
 
-  const refreshUser = useCallback(() => probeSession(true), [probeSession]);
+  const refreshUser = useCallback(
+    (options?: { quiet?: boolean }) => probeSession(true, options),
+    [probeSession]
+  );
 
   // A sign-out in another tab ends this session too, with no request: the server session is
   // already gone, and a tab that still showed the account would keep its cached queries and
@@ -356,12 +373,13 @@ export function AuthProvider({ children }: { readonly children: React.ReactNode 
   // response arrived after a sign-out or a switch of account, and it must not undo either.
   // The epoch stays: a profile write must not discard a session check in flight, which may
   // be about to show another account.
-  const setCurrentUser = useCallback((next: User) => {
-    if (userRef.current === null || userRef.current.id !== next.id) {
+  const setCurrentUser = useCallback((written: Pick<User, 'id'> & Partial<User>) => {
+    const held = userRef.current;
+    if (held === null || held.id !== written.id) {
       return;
     }
     profileWriteSeqRef.current += 1;
-    updateUser(next);
+    updateUser({ ...held, ...written });
     setStatus((current) => (current === 'loading' ? 'authenticated' : current));
   }, [updateUser]);
 
@@ -371,11 +389,12 @@ export function AuthProvider({ children }: { readonly children: React.ReactNode 
     isLoading: status === 'loading',
     isAuthenticated: status === 'authenticated',
     isServiceUnavailable: status === 'serviceUnavailable',
+    failedChecks,
     login,
     logout,
     refreshUser,
     setCurrentUser,
-  }), [user, status, login, logout, refreshUser, setCurrentUser]);
+  }), [user, status, failedChecks, login, logout, refreshUser, setCurrentUser]);
 
   return (
     <AuthContext.Provider value={value}>

@@ -27,7 +27,7 @@ React frontend for BeCoMe (Best Compromise Mean), the system that aggregates exp
 - Radix UI primitives, wrapped as the shadcn/ui components in `src/components/ui`
 - React Query (data fetching)
 - React Hook Form with Zod (forms and schema validation)
-- Recharts (charts)
+- Recharts (the round values of a chart axis; the charts themselves are drawn by hand)
 - Framer Motion (animation)
 - React Router (routing)
 - i18next with react-i18next (English and Czech)
@@ -179,21 +179,116 @@ The three calls that send a localised email, `register`, `resendVerification` an
   screen until it has focus. Its text comes from the `a11y.skipToContent` key and is updated
   when the language changes (`src/i18n/index.ts`).
 - **Route changes.** On a change of pathname, `RouteAnnouncer` scrolls to the top, moves focus
-  to `#main-content`, and announces `document.title` in a polite live region. It does nothing
-  on the first load, so the skip link stays the first Tab stop.
+  to `#main-content`, and announces `document.title` in a polite live region, once for each path
+  and only when the title is final (see "Page titles"). It does nothing
+  on the first load, so the skip link stays the first Tab stop. When the form of an
+  `AuthLayout` page gives way to another screen under the same pathname, the new heading takes
+  the focus and the title of the page follows it.
+- **The focus stays in sight.** `scroll-padding-block` on `html` (`src/index.css`) keeps a control that gets
+  the focus clear of the fixed header, and in the tour of its two bars (`data-tour-bar`). `e2e/focus-in-view.spec.ts` goes through a long page and the tour in both
+  directions. A new fixed bar needs its own padding there.
+- **Small, turned and enlarged screens.** Every page fits 320 px and everything on it can be reached in a
+  window of 320 by 256, a zoom of 400%. The variant `low` in `src/index.css` is a window under 30rem
+  high: there the progress bar of the tour scrolls with the page, and the assistant's panel scrolls
+  as a whole. `e2e/page-width.spec.ts`, `e2e/small-screens.spec.ts`, `e2e/menus-low-window.spec.ts`,
+  `e2e/tour.spec.ts` and `e2e/assistant-keys.spec.ts` check it.
+- **The phone menu.** While it is open, Tab pressed in the header stays there
+  (`src/components/layout/Navbar.tsx`) and Escape closes the menu. A link that opens no other page
+  in this tab gives the focus back to the menu's button, as Escape does. A page that listens for Escape itself skips an event that is
+  `defaultPrevented`, as the tour does.
+- **Contents buttons.** `useScrollSpy` scrolls to the section and gives its heading the focus. A
+  scroll started in JavaScript asks `scrollBehavior()` (`src/hooks/scroll-behavior.ts`), because the
+  CSS rule for less motion does not reach it.
+- **The tour.** Each new step starts at the top of the page and is read out once from a live region that
+  stays through all steps. Every step has one `h1`.
+- **The assistant beside the page.** On a desktop Tab past either end of the open panel goes to the
+  page, and the end of the page leads back into it. The panel lies over the right 440 px. Escape
+  pressed on the page closes it and uncovers the control that has the focus; a running answer goes on. On
+  a phone the panel is modal.
+- **The conversation of the assistant.** Each message starts with its author in hidden text. The log is
+  busy while an answer comes, and a screen reader may skip what arrives in that time: `AssistantPendingStatus`
+  says "Answer ready" or "Stopped", and a failure has its alert.
+- **Small targets.** The checkbox is drawn at 16 px and takes a press on 24 by a pseudo-element. A link in
+  the lists of the footer reaches 24 px by its padding.
+- **Names of repeated buttons.** The buttons of a project card and of an invitation go on with the name
+  of the project for a screen reader.
+- **Dialogs.** Closing a dialog or a sheet gives the focus back to what opened it, the menu's
+  button when a menu row did (`src/hooks/use-return-focus.ts`). When that is gone or disabled as
+  the dialog closes, the focus goes to `#main-content`. The dialogs that ask before something is
+  destroyed are `alertdialog` (`src/components/ui/alert-dialog.tsx`) and open with the focus on
+  Cancel. A toast over a dialog can be pressed without closing the dialog.
+- **After an action.** The focus stays on the pressed button while it is there, except on a contents
+  button, which leads to its section. When the button
+  leaves, the focus goes to what the person goes on with: the next item, the list, or the control
+  that does the same. `useFocusAfter` (`src/hooks/use-focus-after.ts`) holds that target for a
+  dialog, `neighbourControl` (`src/lib/focus.ts`) finds the next item, and
+  `src/pages/projects-focus.ts` does it for the invitations, "Load more" and the retry of a
+  project's results.
+- **Form errors.** `Form` (`src/components/forms/Form.tsx`) moves the focus to the first wrong field
+  of a stopped submit, once its error is on the page. A submit whose handler ran is not a stopped
+  one, which `Form` knows from its `SubmitButton` turning busy. `FormProblem` is the strip above the
+  button: how many fields keep the form from being sent, or the server's answer, held by
+  `useRefusal` until the next submit or until what it is about is changed. One press is announced
+  once: by the focused field, or by its error when it had the focus already, or by the strip, or by
+  the error of the field that the server refused. A refusal that comes after its form has gone is
+  told in a toast, also one the page would show at a field or as a screen of its own
+  (`tellIfGone`). Releasing where a submit button was pressed counts as a click even when the error
+  of the field just left has moved the button (`SubmitButton`), also under the bot check's frame,
+  unless the wheel was turned meanwhile.
+  The submit button stays enabled while a field is missing or wrong, so that the press shows what
+  is. Every required field of a `Form` has `required`; a `Form` that stars its labels explains the star
+  with `RequiredNote`.
+- **Typed numbers.** Every number a person types, in an opinion, in the scale of a new project and
+  in the tour, goes into a `NumberField`, never a number input, and is read with `useNumberReader`
+  by the rules of `src/lib/readNumber.ts`: a comma and a point are both decimal marks, and a comma
+  that may stand for thousands is not guessed at. The opinion form and the tour judge the three
+  numbers of an estimate by `src/components/project/estimate.ts`; the tour tells a fault when a field
+  is left, not while a number is typed.
 - **Loading placeholder.** While a page or the session check loads, `PageLoader` is the skip
   link's target and, if it held focus when the page replaces it, hands focus to that page's `main`.
+  The "service unavailable" panel stays with the focus on its button while a retry checks the
+  session, and hands the focus on in the same way.
 - **Page titles.** `useDocumentTitle` sets the title to `<page> - BeCoMe`; the home page passes
   `suffix: false` and is titled "BeCoMe - Best Compromise Mean". Every component in `src/pages`
-  calls it.
+  calls it. A page whose title comes from its data passes `ready: false` until the data is there,
+  and a placeholder of a page calls `useTitleWait(true)`: `RouteAnnouncer` waits for both.
+- **Tables.** A cell that names its row and looks like the ones beside it is a `TableRowHeader`. It is
+  named by its content, and a screen reader repeats that in every cell of the row, so it holds what the eye
+  sees there and no longer label. A `Table` has a `TableCaption` or `aria-labelledby`: while it is wider
+  than its place, `src/components/ui/table.tsx` makes it a Tab stop with that name, so that the arrow keys
+  scroll it. `e2e/table-names.spec.ts` covers both.
+- **English words on a Czech page.** The roles and the units of the case studies are English in both
+  languages, and carry `lang="en"` (`src/components/ScaleUnit.tsx` for a unit).
 - **Control names.** The close buttons of dialogs and toasts and the toast region take their
   names from the `a11y.close` and `a11y.notifications` keys (`src/components/ui/dialog.tsx`,
-  `src/components/ui/toast.tsx`). The language switcher's accessible name comes from the
-  `switchToLanguage` key, for example "EN, switch to Čeština".
-- **Audit.** `e2e/wcag-audit.spec.ts` runs axe-core with the WCAG 2.0 and 2.1 A and AA tags. It
-  covers the landing, about, docs, FAQ, privacy, terms, case studies, case study, login, register and
-  404 pages, the landing and login pages in the dark theme, and the projects, onboarding and
-  profile pages of a signed-in user.
+  `src/components/ui/alert-dialog.tsx`, `src/components/ui/toast.tsx`). The language switcher's
+  accessible name comes from the `switchToLanguage` key, for example "EN, switch to Czech".
+- **Contrast.** Borders of fields and outline buttons take `--input` and `--button-outline`, which keep
+  3:1 against the page, a card and a muted surface. `text-destructive` and `text-success` read
+  `--destructive-text` and `--success-text`, while `bg-destructive` and `bg-success` stay the darker
+  fills under white text. `e2e/wcag-audit-contrast.spec.ts` computes the ratios from the rendered
+  colours in both themes.
+- **Marks of focus and selection.** `e2e/wcag-audit-marks.spec.ts` reads them from the pixels of the
+  page: the ring of the buttons on the black bands, the row of a menu, the selected tab and the dots
+  of the tour. `TabsList` draws an underline for the tabs of a page and, with
+  `variant="segmented"`, a bordered segment for a switch inside a card.
+- **Windows high contrast.** The system drops fills and shadows, so the last block of `src/index.css`
+  draws the focus as an outline. An element that speaks by its fill takes the class `solid-mark` or
+  `outlined-mark`. `e2e/wcag-audit-forced-colours.spec.ts` checks both in Chromium's emulation.
+  What is `aria-disabled` turns grey there, as `disabled` does by itself
+  (`e2e/wcag-audit-waiting.spec.ts`).
+- **Audit.** axe-core runs with the WCAG 2.0 and 2.1 A and AA tags and the 2.2 AA tag
+  (`e2e/axe.ts`). `e2e/wcag-audit.spec.ts` covers the public pages in the light and dark theme, at
+  1280 px and at 390 px. `e2e/wcag-audit-signed-in.spec.ts` covers, in both themes and at both
+  widths: the projects page, full and empty, with the menu of the header or of the phone, the menu
+  of a card and the dialogs that create and delete a project; a project with its result and charts,
+  without an opinion and as its expert sees it, with its dialogs and the export menu; the profile
+  with and without a photo, with the questions that delete the photo and the account; and the steps
+  of the tour, the assistant's step only in a build with the assistant. Routes answer its requests,
+  so it needs no API. The `e2e/wcag-audit-forms*.spec.ts` specs audit forms with their errors.
+  Those tags do not cover skipped heading levels: the signed-in pages are checked for them in the
+  same spec, the public pages in `e2e/wcag-audit-headings.spec.ts`. `e2e/assistant-panel.spec.ts`
+  audits the assistant panel, its privacy card and its tour step, in a build with the assistant.
 
 ## Layout
 
@@ -319,6 +414,21 @@ the two change in one frame. The pages a person goes to afterwards play their en
 fails the build on an element whose `style` has an opacity below one half, and `e2e/prerendered-page.spec.ts` looks
 at the pages in a browser.
 
+The FAQ's answers are in the prerendered HTML while they are closed (`src/components/ui/accordion.tsx`), so a
+search engine reads them and a reader without JavaScript sees them all (in a browser that knows `@media
+(scripting: none)`). Each one sits in a box with `hidden="until-found"`, which the browser's find in page
+searches and opens. React cannot write that value, so the box renders a `data-until-found` marker,
+`scripts/prerender.mjs` replaces it in the HTML, and the app sets the attribute itself on the boxes it draws.
+
+A link to a text in an answer (`/faq#:~:text=...`, as search engines write it) can open the answer before the
+app is there: the row of a box that is no longer hidden takes its height from CSS, and at hydration the app
+reads the box and marks its question open. Two things keep this working. Do not hide a closed answer with
+`content-visibility: hidden` in CSS: Chromium then never searches the text, also after the attribute is added.
+Do not put `transition-all` on the questions: Firefox looks for the text while the page is still taking its
+styles, and questions that change size afterwards leave the answer outside the window.
+`e2e/prerendered-page.spec.ts` holds this with text fragments, on a page that is open and on first loads with
+the scripts on time and late.
+
 `npm run build` renders the public pages to HTML at build time, and the browser hydrates them.
 It runs three steps: `vite build` (the client), `vite build --ssr src/entry-server.tsx --outDir dist-ssr`
 (the renderer, never shipped: the Dockerfile copies `dist/` only) and `node scripts/prerender.mjs`.
@@ -326,8 +436,9 @@ It runs three steps: `vite build` (the client), `vite build --ssr src/entry-serv
 - `src/entry-server.tsx` exports `render(url, language)`, which returns the HTML of one route as a
   signed-out visitor sees it in that language and the default theme. It rejects when React reports any error, a
   failure inside a Suspense boundary included, so a broken page fails the build instead of shipping
-  its loader. `pageMeta(path, language)` returns the title and description of a public route, built from the
-  same i18n keys and the same `documentTitle()` rule the page uses at runtime. `App.tsx` exports
+  its loader. `pageMeta(path, language)` returns the texts of a public route outside the app: the title and
+  the description, built from the same i18n keys and the same `documentTitle()` rule the page uses at
+  runtime, the skip link and the text of the preview picture. `App.tsx` exports
   `AppWithRouter`, the same tree with the router passed in, so the server can use a static one.
 - `src/seo/publicRoutes.ts` lists the routes that need no login, with the keys of their title and
   description. A route added there gets a prerendered page, and `tests/seo/page-titles.test.tsx`
@@ -335,8 +446,9 @@ It runs three steps: `vite build` (the client), `vite build --ssr src/entry-serv
   check through `notFoundMeta()`, but it is not in `publicRoutes`, which would list it for indexing.
 - `scripts/prerender.mjs` takes the built `dist/index.html` as the template and renders the routes one
   after another, because `render` shares an i18n instance and a query client between calls. Each page
-  gets its HTML inside `#root` and its own `<title>`, description, `og:` and `twitter:` text, a
-  canonical link and `og:url` on `https://www.becomify.app`. Its root is
+  gets its HTML inside `#root` and its own `<title>`, description, `og:` and `twitter:` text (the
+  preview picture's `og:image:alt` among them), a canonical link and `og:url` on
+  `https://www.becomify.app`. Its root is
   `<div id="root" data-route="/about">`, the route the HTML was rendered for. It writes
   `dist/index.html` for `/` and `dist/<path>/index.html` for the rest, and the same pages in Czech as
   `index.cs.html` beside them, with the same canonical link. A page says its language on `<html>`, in
@@ -404,9 +516,11 @@ It runs three steps: `vite build` (the client), `vite build --ssr src/entry-serv
   checks it.
 
 `scripts/ci/check-prerender.sh` checks a build: every public route has its file in both languages
-with a non-empty root that names its route, its language, title, description, skip link and
-canonical link, `spa.html` has the noindex tag and an empty root, `404.html` has its title, the
-noindex tag, no canonical link and no `data-route`, and every inline script of every built page has
+with a non-empty root that names its route, its language, title, description, skip link, preview
+picture text (`og:image:alt`, which in Czech must differ from the English one) and canonical link,
+`spa.html` has the noindex tag and an empty root, `404.html` has its title, the English preview text,
+the noindex tag, no canonical link and no `data-route`, every answer of the FAQ is in `/faq` in both languages,
+in a box with `hidden="until-found"`, and every inline script of every built page has
 its hash in the Content-Security-Policy. With `--docker` it also builds the image, runs it and
 fetches `/`, `/about`, `/about/`, a case study and every app route of the nginx allowlist
 (`/projects/123` for the project page, `/profile/` for the trailing slash), expecting status 200
@@ -461,7 +575,7 @@ The projects in `playwright.config.ts`:
 - `wcag-audit`: the axe audit above.
 - `visual-regression`: page screenshots of the landing hero, a case study and the
   project results charts, each in the light and dark theme, plus one 430 px light-theme
-  shot of the results card (the triangle legend on a narrow screen).
+  shot of the results card (the triangle on a narrow screen).
 - `docs-screenshots`: illustrations for the documentation site, not a check. It overwrites
   the tracked images in `docs/user/img/`, so name the project with `--project=` and do not
   rely on a bare `npm run test:e2e`.

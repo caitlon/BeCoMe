@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { screen, within, act, waitFor, renderHook } from '@testing-library/react';
+import { screen, within, act, fireEvent, waitFor, renderHook } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { render, framerMotionMock } from '@tests/utils';
 import { mockLogout, mockPathname, mockUser } from '@tests/support/signed-in-navbar';
@@ -302,6 +302,28 @@ describe('Navbar - Mobile Menu (authenticated)', () => {
     expect(screen.getByRole('button', { name: /open menu/i })).toBeInTheDocument();
   });
 
+  it.each([
+    ['gives the focus back when its page is open already', '/about', {}, true],
+    ['leaves the focus to another page', '/projects', {}, false],
+    ['leaves the focus to a parent of the page that is open', '/about/x', {}, false],
+    ['gives the focus back when Cmd opens a new tab', '/projects', { metaKey: true }, true],
+    ['gives the focus back when Ctrl opens a new tab', '/projects', { ctrlKey: true }, true],
+    ['gives the focus back when Shift opens a new window', '/projects', { shiftKey: true }, true],
+    ['gives the focus back when Alt downloads the page', '/projects', { altKey: true }, true],
+  ])('a mobile link %s', (_, open, keys, isBack) => {
+    mockPathname.value = open;
+    render(<Navbar />);
+    const button = screen.getByRole('button', { name: /open menu/i });
+    fireEvent.click(button);
+    const link = within(screen.getByRole('region', { name: /mobile/i })).getByRole('link', { name: /about/i });
+    link.focus();
+
+    fireEvent.click(link, keys);
+
+    expect(button).toHaveAccessibleName('Open menu');
+    expect(document.activeElement === button).toBe(isBack);
+  });
+
   it('mobile logout button calls handleLogout', async () => {
     const user = userEvent.setup();
     render(<Navbar />);
@@ -313,6 +335,74 @@ describe('Navbar - Mobile Menu (authenticated)', () => {
     await user.click(logoutButton);
 
     expect(mockLogout).toHaveBeenCalled();
+  });
+});
+
+describe('Navbar - Keys of the open mobile menu', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockPathname.value = '/';
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  // The page's buttons stand around the header: after it for Tab, before it for Shift+Tab.
+  const openMenu = async () => {
+    const user = userEvent.setup();
+    render(
+      <>
+        <button type="button">Before</button>
+        <Navbar />
+        <button type="button">After</button>
+        <button type="button">Further</button>
+      </>
+    );
+    await user.click(screen.getByRole('button', { name: /open menu/i }));
+    const controls = screen.getByRole('navigation').querySelectorAll<HTMLElement>('a[href], button');
+    return { user, first: controls[0], last: controls[controls.length - 1] };
+  };
+
+  it.each([
+    { keys: '{Tab}', from: 'last', to: 'first' },
+    { keys: '{Shift>}{Tab}{/Shift}', from: 'first', to: 'last' },
+  ] as const)('$keys on the $from control goes to the $to one', async ({ keys, from, to }) => {
+    const menu = await openMenu();
+    const scrollTo = vi.spyOn(globalThis, 'scrollTo').mockImplementation(() => {});
+    vi.stubGlobal('scrollY', 120);
+    menu[from].focus();
+
+    await menu.user.keyboard(keys);
+
+    expect(menu[to]).toHaveFocus();
+    expect(scrollTo).toHaveBeenCalledWith({ top: 120, behavior: 'instant' });
+  });
+
+  it('leaves Tab alone when it is pressed on the page', async () => {
+    const { user } = await openMenu();
+    screen.getByRole('button', { name: 'After' }).focus();
+
+    await user.keyboard('{Tab}');
+
+    expect(screen.getByRole('button', { name: 'Further' })).toHaveFocus();
+  });
+
+  it.each([
+    { end: 'the key is let go', keys: '{Tab}', press: () => {} },
+    { end: 'the pointer is pressed', keys: '{Tab>}', press: () => fireEvent.pointerDown(document.body) },
+  ])('takes no focus back once $end', async ({ keys, press }) => {
+    const { user, first } = await openMenu();
+    const after = screen.getByRole('button', { name: 'After' });
+    first.focus();
+
+    await user.keyboard(keys);
+    expect(first).not.toHaveFocus();
+    press();
+    after.focus();
+
+    expect(after).toHaveFocus();
   });
 });
 

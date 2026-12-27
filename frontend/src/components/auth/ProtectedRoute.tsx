@@ -1,3 +1,4 @@
+import { Fragment } from "react";
 import { Navigate, useLocation } from "react-router";
 import { useAuth } from "@/contexts/AuthContext";
 import { ServiceUnavailable } from "@/components/auth/ServiceUnavailable";
@@ -8,7 +9,7 @@ interface ProtectedRouteProps {
 }
 
 export function ProtectedRoute({ children }: ProtectedRouteProps) {
-  const { isAuthenticated, isLoading, isServiceUnavailable, refreshUser } = useAuth();
+  const { user, isAuthenticated, isLoading, isServiceUnavailable, failedChecks, refreshUser } = useAuth();
   const location = useLocation();
 
   if (isLoading) {
@@ -19,7 +20,7 @@ export function ProtectedRoute({ children }: ProtectedRouteProps) {
   // unknown; offer a retry instead of a redirect, which would incorrectly
   // sign out anyone who actually has a valid session.
   if (isServiceUnavailable) {
-    return <ServiceUnavailable onRetry={refreshUser} />;
+    return <ServiceUnavailable failedChecks={failedChecks} onRetry={() => refreshUser({ quiet: true })} />;
   }
 
   if (!isAuthenticated) {
@@ -32,5 +33,7 @@ export function ProtectedRoute({ children }: ProtectedRouteProps) {
     );
   }
 
-  return <>{children}</>;
+  // A check that finds another account in place of this one builds the page anew, so that no form
+  // holds what the account before had in it.
+  return <Fragment key={user?.id}>{children}</Fragment>;
 }

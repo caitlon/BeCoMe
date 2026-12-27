@@ -79,6 +79,7 @@ const unauthenticatedAuth = {
   isLoading: false,
   isAuthenticated: false,
   isServiceUnavailable: false,
+  failedChecks: 0,
   user: null,
   login: vi.fn(),
   logout: vi.fn(),
@@ -91,6 +92,7 @@ const authenticatedAuth = {
   isLoading: false,
   isAuthenticated: true,
   isServiceUnavailable: false,
+  failedChecks: 0,
   user: {
     id: '1',
     email: 'test@example.com',

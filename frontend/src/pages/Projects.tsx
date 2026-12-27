@@ -1,5 +1,5 @@
 import "@/i18n/english/projects";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Link } from "react-router";
 import { m as motion } from "framer-motion";
 import { useTranslation } from "react-i18next";
@@ -28,10 +28,12 @@ import { api } from "@/lib/api";
 import { queryKeys } from "@/lib/queryKeys";
 import { ProjectWithRole } from "@/types/api";
 import { isUnauthorized } from "@/lib/errors";
+import { neighbourControl } from "@/lib/focus";
 import { useErrorToast } from "@/hooks/use-error-toast";
 import { useToast } from "@/hooks/use-toast";
 import { useDocumentTitle } from "@/hooks/useDocumentTitle";
 import { formatDate } from "@/lib/formatDate";
+import { useFocusAfterAnswer, useFocusAfterLoadMore } from "./projects-focus";
 
 // Multiple of the 1/2/3-column grid so every full page fills whole rows.
 const PAGE_SIZE = 24;
@@ -59,6 +61,9 @@ const Projects = () => {
   const [inviteModalOpen, setInviteModalOpen] = useState(false);
   const [deleteModalOpen, setDeleteModalOpen] = useState(false);
   const [selectedProject, setSelectedProject] = useState<ProjectWithRole | null>(null);
+  const newProjectButton = useRef<HTMLButtonElement>(null);
+  const projectsPanel = useRef<HTMLDivElement>(null);
+  const invitationsPanel = useRef<HTMLDivElement>(null);
 
   const projectsQuery = useInfiniteQuery({
     queryKey: queryKeys.projects,
@@ -81,10 +86,23 @@ const Projects = () => {
   // screen and should not replace it with the inline error state.
   const hasLoadError = projectsQuery.isLoadingError || invitationsQuery.isLoadingError;
 
+  const noteAnswer = useFocusAfterAnswer(invitationsQuery.data, invitationsPanel);
+  const noteLoadMore = useFocusAfterLoadMore(
+    {
+      ids: projects.map(({ id }) => id),
+      hasNextPage: projectsQuery.hasNextPage,
+      isFetchingNextPage: projectsQuery.isFetchingNextPage,
+    },
+    projectsPanel,
+  );
+
   const invalidateLists = () => {
     queryClient.invalidateQueries({ queryKey: queryKeys.projects });
     queryClient.invalidateQueries({ queryKey: queryKeys.invitations });
   };
+
+  // The pressed button stays until the list is read again, so a second press can still come.
+  const sentAnswers = useRef(new Set<string>());
 
   const acceptInvitation = useMutation({
     mutationFn: (invitationId: string) => api.acceptInvitation(invitationId),
@@ -92,7 +110,8 @@ const Projects = () => {
       toast({ title: t("toast.invitationAccepted") });
       invalidateLists();
     },
-    onError: (error) => {
+    onError: (error, invitationId) => {
+      sentAnswers.current.delete(invitationId);
       // A 401 here already triggered the silent-refresh/session-expired flow in
       // the ApiClient; that toast is the single source of truth, so skip this one.
       if (isUnauthorized(error)) return;
@@ -107,12 +126,20 @@ const Projects = () => {
       toast({ title: t("toast.invitationDeclined") });
       invalidateLists();
     },
-    onError: (error) => {
+    onError: (error, invitationId) => {
+      sentAnswers.current.delete(invitationId);
       if (isUnauthorized(error)) return;
       showError(error, t("toast.error"), t("toast.declineFailed"));
       invalidateLists();
     },
   });
+
+  const answerInvitation = (send: (id: string) => void, invitationId: string) => {
+    if (sentAnswers.current.has(invitationId)) return;
+    sentAnswers.current.add(invitationId);
+    noteAnswer(invitationId);
+    send(invitationId);
+  };
 
   const deleteProject = useMutation({
     mutationFn: (projectId: string) => api.deleteProject(projectId),
@@ -154,6 +181,8 @@ const Projects = () => {
           <p className="text-muted-foreground max-w-sm">{t("error.description")}</p>
           <Button
             onClick={() => {
+              // This button leaves for the spinner; <main> stays through it and into the page.
+              document.getElementById("main-content")?.focus({ preventScroll: true });
               projectsQuery.refetch();
               invitationsQuery.refetch();
             }}
@@ -169,7 +198,7 @@ const Projects = () => {
     <PageShell>
         <PageHeader title={t("heading")} />
         <Tabs defaultValue="projects" className="space-y-6">
-          <div className="flex items-center justify-between">
+          <div className="flex flex-wrap items-center justify-between gap-3">
             <TabsList>
               <TabsTrigger value="projects">{t("tabs.myProjects")}</TabsTrigger>
               <TabsTrigger value="invitations" className="gap-2">
@@ -182,13 +211,13 @@ const Projects = () => {
               </TabsTrigger>
             </TabsList>
 
-            <Button onClick={() => setCreateModalOpen(true)} className="gap-2">
+            <Button ref={newProjectButton} onClick={() => setCreateModalOpen(true)} className="gap-2">
               <Plus className="icon-sm" />
               {t("buttons.newProject")}
             </Button>
           </div>
 
-          <TabsContent value="projects" className="space-y-6">
+          <TabsContent ref={projectsPanel} value="projects" className="space-y-6">
             {projects.length === 0 ? (
               <EmptyState
                 icon={Inbox}
@@ -202,26 +231,33 @@ const Projects = () => {
               </EmptyState>
             ) : (
               <>
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+              {/* eslint-disable-next-line jsx-a11y-x/no-redundant-roles -- Safari drops the role of a list without markers */}
+              <ul role="list" className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
                 {projects.map((project) => (
-                  <motion.div
+                  <motion.li
                     key={project.id}
+                    id={`project-${project.id}`}
                     {...cardFade}
                     whileHover={{ y: -4, transition: { duration: 0.2 } }}
                   >
                     <Card className="relative h-full hover:shadow-lg transition-shadow duration-300 cursor-pointer">
                       <CardContent className="p-6">
-                        <div className="flex items-start justify-between mb-3">
-                          <Link
-                            to={`/projects/${project.id}`}
-                            className="font-medium text-lg hover:underline line-clamp-1 after:absolute after:inset-0 after:content-['']"
-                          >
-                            {project.name}
-                          </Link>
+                        <div className="flex items-start justify-between gap-2 mb-3">
+                          <h2 className="min-w-0 font-sans font-medium text-lg">
+                            <Link
+                              to={`/projects/${project.id}`}
+                              className="hover:underline line-clamp-1 wrap-anywhere after:absolute after:inset-0 after:content-['']"
+                            >
+                              {project.name}
+                            </Link>
+                          </h2>
                           <DropdownMenu>
                             <DropdownMenuTrigger asChild>
-                              <Button variant="ghost" size="icon" className="h-8 w-8 relative z-10" aria-label={t("dropdown.openMenu")}>
+                              <Button variant="ghost" size="icon" className="h-8 w-8 shrink-0 relative z-10">
                                 <MoreHorizontal className="icon-sm" />
+                                <span className="sr-only">
+                                  {t("dropdown.openMenuFor", { name: project.name })}
+                                </span>
                               </Button>
                             </DropdownMenuTrigger>
                             <DropdownMenuContent align="end">
@@ -272,15 +308,15 @@ const Projects = () => {
                           </DropdownMenu>
                         </div>
                         
-                        <p className="text-sm text-muted-foreground mb-4 line-clamp-2 min-h-[2.5rem]">
+                        <p className="text-sm text-muted-foreground mb-4 line-clamp-2 wrap-anywhere min-h-[2.5rem]">
                           {project.description || t("card.noDescription")}
                         </p>
 
-                        <div className="text-xs text-muted-foreground mb-4 font-mono bg-muted px-2 py-1 rounded">
+                        <div className="text-xs text-muted-foreground mb-4 font-mono bg-muted px-2 py-1 rounded wrap-anywhere">
                           {t("card.scale")}: {project.scale_min}-{project.scale_max} {project.scale_unit}
                         </div>
 
-                        <div className="flex items-center justify-between">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
                           <div className="flex items-center gap-2 text-sm text-muted-foreground">
                             <Users className="icon-sm" />
                             <span>{t("card.expertCount", { count: project.member_count })}</span>
@@ -300,18 +336,23 @@ const Projects = () => {
                         </div>
                       </CardContent>
                     </Card>
-                  </motion.div>
+                  </motion.li>
                 ))}
-              </div>
+              </ul>
               {projectsQuery.hasNextPage && (
                 <div className="flex justify-center pt-2">
                   <Button
                     variant="outline"
-                    onClick={() => projectsQuery.fetchNextPage()}
-                    // fetchNextPage cancels a refetch in flight and would append to the
-                    // stale pages.
-                    disabled={projectsQuery.isFetching}
-                    className="gap-2"
+                    onClick={() => {
+                      // fetchNextPage cancels a refetch in flight and would append to the
+                      // stale pages.
+                      if (projectsQuery.isFetching) return;
+                      noteLoadMore();
+                      projectsQuery.fetchNextPage();
+                    }}
+                    // Not disabled, which would drop the focus.
+                    aria-disabled={projectsQuery.isFetching || undefined}
+                    className="gap-2 aria-disabled:pointer-events-none aria-disabled:opacity-50"
                   >
                     {projectsQuery.isFetchingNextPage && (
                       <Loader2 className="icon-sm animate-spin" />
@@ -324,7 +365,7 @@ const Projects = () => {
             )}
           </TabsContent>
 
-          <TabsContent value="invitations" className="space-y-6">
+          <TabsContent ref={invitationsPanel} value="invitations" className="space-y-6">
             {invitations.length === 0 ? (
               <EmptyState
                 icon={Mail}
@@ -337,8 +378,10 @@ const Projects = () => {
                   {t("invitations.pending", { count: invitations.length })}
                 </p>
 
+                {/* eslint-disable-next-line jsx-a11y-x/no-redundant-roles -- Safari drops the role of a list without markers */}
+                <ul role="list" className="space-y-4">
                 {invitations.map((invitation) => (
-                  <motion.div key={invitation.id} {...cardFade}>
+                  <motion.li key={invitation.id} {...cardFade}>
                     <Card>
                       <CardContent className="p-6">
                         <div className="flex items-start gap-4">
@@ -347,22 +390,22 @@ const Projects = () => {
                           </div>
                           
                           <div className="flex-1 min-w-0">
-                            <h3 className="font-display font-medium text-lg mb-1">
+                            <h2 className="font-display font-medium text-lg mb-1 wrap-anywhere">
                               {invitation.project_name}
-                            </h3>
+                            </h2>
 
-                            <p className="text-sm text-muted-foreground mb-3">
+                            <p className="text-sm text-muted-foreground mb-3 wrap-anywhere">
                               {t("invitations.invitedBy")}: {invitation.inviter_first_name} ({invitation.inviter_email})
                             </p>
 
                             {invitation.project_description && (
-                              <p className="text-sm text-muted-foreground mb-3 italic">
+                              <p className="text-sm text-muted-foreground mb-3 italic wrap-anywhere">
                                 "{invitation.project_description}"
                               </p>
                             )}
 
                             <div className="flex flex-wrap gap-4 text-xs text-muted-foreground mb-4">
-                              <span className="font-mono bg-muted px-2 py-1 rounded">
+                              <span className="wrap-anywhere font-mono bg-muted px-2 py-1 rounded">
                                 {t("card.scale")}: {invitation.project_scale_min}-{invitation.project_scale_max} {invitation.project_scale_unit}
                               </span>
                               <span className="flex items-center gap-1">
@@ -374,27 +417,34 @@ const Projects = () => {
                               </span>
                             </div>
 
-                            <div className="flex gap-3">
+                            <div className="flex flex-wrap gap-3">
                               <Button
                                 variant="outline"
                                 size="sm"
-                                onClick={() => declineInvitation.mutate(invitation.id)}
+                                onClick={() => answerInvitation(declineInvitation.mutate, invitation.id)}
                               >
-                                {t("buttons.decline")}
+                                <span aria-hidden="true">{t("buttons.decline")}</span>
+                                <span className="sr-only">
+                                  {t("buttons.declineNamed", { name: invitation.project_name })}
+                                </span>
                               </Button>
                               <Button
                                 size="sm"
-                                onClick={() => acceptInvitation.mutate(invitation.id)}
+                                onClick={() => answerInvitation(acceptInvitation.mutate, invitation.id)}
                               >
-                                {t("buttons.accept")}
+                                <span aria-hidden="true">{t("buttons.accept")}</span>
+                                <span className="sr-only">
+                                  {t("buttons.acceptNamed", { name: invitation.project_name })}
+                                </span>
                               </Button>
                             </div>
                           </div>
                         </div>
                       </CardContent>
                     </Card>
-                  </motion.div>
+                  </motion.li>
                 ))}
+                </ul>
               </div>
             )}
           </TabsContent>
@@ -404,6 +454,8 @@ const Projects = () => {
         open={createModalOpen}
         onOpenChange={setCreateModalOpen}
         onSuccess={() => queryClient.invalidateQueries({ queryKey: queryKeys.projects })}
+        // "Create your first project" leaves with the empty state.
+        focusAfter={() => newProjectButton.current}
       />
 
       <InviteExpertModal
@@ -426,6 +478,10 @@ const Projects = () => {
         onConfirm={handleDeleteProject}
         confirmText={t("deleteModal.confirm")}
         loadingText={t("deleteModal.deleting")}
+        focusAfter={() =>
+          neighbourControl(document.getElementById(`project-${selectedProject?.id}`)) ??
+          projectsPanel.current
+        }
       />
     </PageShell>
   );

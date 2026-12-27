@@ -18,6 +18,12 @@ describe('Footer', () => {
     expect(brandLink).toHaveAttribute('href', '/');
   });
 
+  it('titles its four parts with headings of level 2', () => {
+    render(<Footer />);
+
+    expect(screen.getAllByRole('heading').map((heading) => heading.tagName)).toEqual(['H2', 'H2', 'H2', 'H2']);
+  });
+
   it('renders product links', () => {
     render(<Footer />);
 

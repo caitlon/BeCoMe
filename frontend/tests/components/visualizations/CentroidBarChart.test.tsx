@@ -1,170 +1,249 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import React from 'react';
-import { screen, within } from '@testing-library/react';
-import { framerMotionMock, render } from '@tests/utils';
+import { fireEvent, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { render } from '@tests/utils';
 import { CentroidBarChart } from '@/components/visualizations/CentroidBarChart';
 import { createOpinion, createCalculationResult, resetProjectCounters } from '@tests/factories/project';
-
-const tooltipFlag = vi.hoisted(() => ({
-  renderContent: false,
-  tooltipPayload: null as Array<{ payload: Record<string, unknown> }> | null,
-}));
-
-const reduced = vi.hoisted(() => ({ current: false }));
-
-vi.mock('framer-motion', () => ({ ...framerMotionMock, useReducedMotion: () => reduced.current }));
-
-// Mock recharts to avoid SVG rendering in happy-dom
-vi.mock('recharts', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('recharts')>();
-  return {
-    ...actual,
-    ResponsiveContainer: ({ children }: { children: React.ReactNode }) => (
-      <div data-testid="responsive-container">{children}</div>
-    ),
-    ScatterChart: ({ children, ...props }: React.PropsWithChildren<Record<string, unknown>>) => (
-      <div data-testid="scatter-chart" data-accessibility-layer={props.accessibilityLayer}>
-        {children}
-      </div>
-    ),
-    Scatter: (props: Record<string, unknown>) => (
-      <div data-testid="scatter" data-animation-active={String(props.isAnimationActive)} />
-    ),
-    XAxis: ({ domain, ticks, tick, label, height }: Record<string, unknown>) => (
-      <div
-        data-testid="x-axis"
-        data-domain={JSON.stringify(domain)}
-        data-ticks={JSON.stringify(ticks)}
-        data-tick-fill={(tick as { fill: string }).fill}
-        data-label={(label as { value: string } | undefined)?.value}
-        data-label-offset={(label as { offset: number } | undefined)?.offset}
-        data-height={String(height)}
-      />
-    ),
-    YAxis: () => <div data-testid="y-axis" />,
-    ReferenceLine: ({ x, stroke }: { x?: number; stroke?: string }) => (
-      <div data-testid="reference-line" data-x={x} data-stroke={stroke} />
-    ),
-    Tooltip: ({ content }: { content?: React.ReactElement<Record<string, unknown>> }) => {
-      if (!tooltipFlag.renderContent || !content) return null;
-      return (
-        <div data-testid="tooltip-wrapper">
-          {React.cloneElement(content, {
-            active: true,
-            payload: tooltipFlag.tooltipPayload,
-          })}
-        </div>
-      );
-    },
-  };
-});
+import type { Opinion } from '@/types/api';
 
 const opinions = [
   createOpinion({ user_first_name: 'Anna', user_last_name: 'Lee', centroid: 60, lower_bound: 40, peak: 60, upper_bound: 80 }),
-  createOpinion({ user_first_name: 'Bob', user_last_name: 'Smith', centroid: 30, lower_bound: 10, peak: 30, upper_bound: 50 }),
+  createOpinion({ user_first_name: 'Bob', user_last_name: 'Smith', position: '', centroid: 30, lower_bound: 10, peak: 30, upper_bound: 50 }),
   createOpinion({ user_first_name: 'Clara', user_last_name: null, centroid: 45, lower_bound: 25, peak: 45, upper_bound: 65 }),
 ];
 
 const result = createCalculationResult();
 
+const chart = (shown: Opinion[] = opinions, scale = [0, 100], unit?: string) => (
+  <CentroidBarChart opinions={shown} result={result} scaleMin={scale[0]} scaleMax={scale[1]} scaleUnit={unit} />
+);
+
+/** The opinions in the order they are drawn: Bob, Clara, Anna. */
+const dots = () => screen.getAllByRole('button', { name: /Centroid:/ });
+
 beforeEach(() => {
   resetProjectCounters();
-  reduced.current = false;
-  tooltipFlag.renderContent = false;
-  tooltipFlag.tooltipPayload = null;
 });
 
 describe('CentroidBarChart', () => {
-  it('renders as a figure with aria-label', () => {
-    render(<CentroidBarChart opinions={opinions} result={result} scaleMin={0} scaleMax={100} />);
+  it('is a figure whose summary tells the count, the range and the three measures', () => {
+    const { container } = render(chart());
 
-    const figure = screen.getByRole('figure');
-    expect(figure).toHaveAttribute('aria-label');
+    expect(screen.getByRole('figure')).toHaveAttribute('aria-label');
+    expect(container.querySelector('.sr-only')).toHaveTextContent(
+      '3 experts, centroids from 30 to 60. Mean: 50.67, Median: 52.67, Best Compromise: 51.67.',
+    );
   });
 
-  it('has sr-only summary with expert count and centroid range', () => {
-    const { container } = render(<CentroidBarChart opinions={opinions} result={result} scaleMin={0} scaleMax={100} />);
+  it('names each measure beside its line, at its place on the axis', () => {
+    render(chart());
 
-    const srOnly = container.querySelector('.sr-only');
-    expect(srOnly).toBeInTheDocument();
-    expect(srOnly?.textContent).toContain('3');
-    expect(srOnly?.textContent).toContain('30');
-    expect(srOnly?.textContent).toContain('60');
+    expect(screen.getByTestId('mean-label')).toHaveTextContent('Mean 50.67');
+    expect(screen.getByTestId('median-label')).toHaveTextContent('Median 52.67');
+    expect(screen.getByTestId('best-label')).toHaveTextContent('Best 51.67');
+    // The axis of these opinions runs from 20 to 80 over the 360 px between its ends
+    const place = (value: number) => 20 + ((value - 20) / 60) * 360;
+    for (const [measure, value] of [['mean', 50.67], ['median', 52.67], ['best', 51.67]] as const) {
+      expect(Number(screen.getByTestId(`${measure}-line`).getAttribute('x1'))).toBeCloseTo(place(value), 0);
+    }
+    expect(dots().map((dot) => Number.parseFloat(dot.closest('li')!.style.left) + 12)).toEqual([30, 45, 60].map(place));
   });
 
-  it('renders three reference lines for aggregates', () => {
-    render(<CentroidBarChart opinions={opinions} result={result} scaleMin={0} scaleMax={100} />);
+  it('says in the name of each dot who it is and the values', () => {
+    render(chart());
 
-    const referenceLines = screen.getAllByTestId('reference-line');
-    expect(referenceLines).toHaveLength(3);
-
-    referenceLines.forEach((line) => {
-      expect(line).toHaveAttribute('data-x');
-    });
+    expect(screen.getByRole('list', { name: 'Experts' })).toBeInTheDocument();
+    expect(dots().map((dot) => dot.textContent)).toEqual([
+      'Bob Smith, Centroid: 30.00, Lower: 10.00, Peak: 30.00, Upper: 50.00',
+      'Clara, Expert, Centroid: 45.00, Lower: 25.00, Peak: 45.00, Upper: 65.00',
+      'Anna Lee, Expert, Centroid: 60.00, Lower: 40.00, Peak: 60.00, Upper: 80.00',
+    ]);
+    expect(dots()[1]).toHaveAccessibleName(/^Clara, Expert, Centroid: 45.00/);
   });
 
-  it('renders legend with aria-hidden and aggregate values', () => {
-    const { container } = render(<CentroidBarChart opinions={opinions} result={result} scaleMin={0} scaleMax={100} />);
+  it('puts nobody into the attributes that the error tracker copies from a clicked element', () => {
+    render(chart());
 
-    const figure = container.querySelector('figure');
-    const legend = figure?.querySelector('[aria-hidden="true"]');
-    expect(legend).toBeInTheDocument();
-    expect(legend?.textContent).toContain('Mean');
-    expect(legend?.textContent).toContain('Median');
-    expect(legend?.textContent).toContain('Centroid');
-    expect(legend?.textContent).toContain(result.arithmetic_mean.centroid.toFixed(1));
+    for (const dot of dots()) {
+      for (const element of [dot, ...dot.querySelectorAll('*')]) {
+        expect(['aria-label', 'title', 'alt', 'name'].filter((attribute) => element.hasAttribute(attribute))).toEqual([]);
+      }
+    }
+  });
+});
+
+describe('CentroidBarChart - keyboard', () => {
+  it('is one stop of the Tab key, and the arrows, Home and End move between the dots', async () => {
+    const user = userEvent.setup();
+    render(<><button>before</button>{chart()}<button>after</button></>);
+    const [bob, clara, anna] = dots();
+    const before = screen.getByRole('button', { name: 'before' });
+    before.focus();
+
+    await user.tab();
+    expect(document.activeElement).toBe(bob);
+    await user.tab();
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'after' }));
+    await user.tab({ shift: true });
+
+    for (const [key, dot] of [
+      ['ArrowRight', clara], ['ArrowUp', anna], ['ArrowRight', anna], ['ArrowLeft', clara], ['ArrowDown', bob],
+      ['ArrowLeft', bob], ['End', anna], ['Home', bob], ['a', bob], ['ArrowRight', clara],
+    ] as const) {
+      await user.keyboard(`{${key}}`);
+      expect(document.activeElement).toBe(dot);
+    }
+
+    await user.tab({ shift: true });
+    expect(document.activeElement).toBe(before);
+    await user.tab();
+    expect(document.activeElement).toBe(clara);
   });
 
-  it('defines the four series colours in one style rule', () => {
-    const { container } = render(<CentroidBarChart opinions={opinions} result={result} scaleMin={0} scaleMax={100} />);
+  it('opens the details of the focused dot and closes them with Escape or on leaving', async () => {
+    const user = userEvent.setup();
+    render(<>{chart()}<button>after</button></>);
 
-    const css = container.querySelector('style')?.textContent ?? '';
-    expect(css.match(/\{/g)).toHaveLength(1);
-    const selector = css.slice(0, css.indexOf('{')).trim();
-    expect(container.querySelector('[data-chart]')?.matches(selector)).toBe(true);
-    expect(css).toContain('--color-centroid: hsl(var(--primary));');
-    expect(css).toContain('--color-mean: hsl(var(--chart-mean));');
-    expect(css).toContain('--color-median: hsl(var(--chart-median));');
-    expect(css).toContain('--color-compromise: hsl(var(--primary));');
+    await user.tab();
+    const details = screen.getByTestId('opinion-details');
+    expect(details).toHaveTextContent('Bob Smith');
+    expect(details).toHaveTextContent('Lower: 10.00 | Peak: 30.00 | Upper: 50.00');
+    expect(screen.getByText('Upper: 50.00')).toHaveClass('whitespace-nowrap');
+    expect(details).toHaveTextContent('Centroid: 30.00');
+    expect(details).toHaveAttribute('aria-hidden', 'true');
+
+    await user.keyboard('{ArrowRight}');
+    expect(screen.getByTestId('opinion-details')).toHaveTextContent(/Clara.*Expert/);
+
+    await user.keyboard('{Escape}');
+    expect(screen.queryByTestId('opinion-details')).not.toBeInTheDocument();
+    expect(document.activeElement).toBe(dots()[1]);
+
+    await user.click(dots()[1]);
+    await user.unhover(dots()[1]);
+    expect(screen.getByTestId('opinion-details')).toBeInTheDocument();
+
+    await user.tab();
+    expect(screen.queryByTestId('opinion-details')).not.toBeInTheDocument();
   });
 
-  it('enables accessibilityLayer on ScatterChart', () => {
-    render(<CentroidBarChart opinions={opinions} result={result} scaleMin={0} scaleMax={100} />);
+  it('keeps a Tab stop when the opinion that held it is removed', async () => {
+    const user = userEvent.setup();
+    const { rerender } = render(chart());
+    await user.tab();
+    await user.keyboard('{End}');
 
-    const scatterChart = screen.getByTestId('scatter-chart');
-    expect(scatterChart).toHaveAttribute('data-accessibility-layer', 'true');
+    rerender(chart(opinions.slice(1)));
+
+    expect(dots().map((dot) => dot.tabIndex)).toEqual([0, -1]);
   });
 
-  it.each([
-    { reduce: true, animated: 'false' },
-    { reduce: false, animated: 'true' },
-  ])('animates the dots only without the reduced-motion preference ($reduce)', ({ reduce, animated }) => {
-    reduced.current = reduce;
+  it('goes on from the focused dot when a new answer lands before it', async () => {
+    const user = userEvent.setup();
+    const { rerender } = render(chart());
+    await user.tab();
+    await user.keyboard('{ArrowRight}');
 
-    render(<CentroidBarChart opinions={opinions} result={result} scaleMin={0} scaleMax={100} />);
+    rerender(chart([...opinions, createOpinion({ user_first_name: 'Dora', centroid: 20 })]));
+    expect(document.activeElement).toBe(dots()[2]);
+    await user.keyboard('{ArrowRight}');
 
-    expect(screen.getByTestId('scatter')).toHaveAttribute('data-animation-active', animated);
+    expect(document.activeElement).toBe(dots()[3]);
+  });
+
+  it('leaves the shortcuts of the browser alone', async () => {
+    const user = userEvent.setup();
+    render(chart());
+    await user.tab();
+
+    await user.keyboard('{Alt>}{ArrowRight}{/Alt}{Meta>}{ArrowRight}{/Meta}{Control>}{End}{/Control}');
+
+    expect(document.activeElement).toBe(dots()[0]);
+  });
+});
+
+describe('CentroidBarChart - pointer', () => {
+  it('shows the focused dot again when the pointer leaves another one', async () => {
+    const user = userEvent.setup();
+    render(chart());
+    await user.tab();
+
+    await user.hover(dots()[2]);
+    expect(screen.getByTestId('opinion-details')).toHaveTextContent('Anna Lee');
+    await user.unhover(dots()[2]);
+
+    expect(screen.getByTestId('opinion-details')).toHaveTextContent('Bob Smith');
+  });
+
+  it('follows the keys while the pointer rests on a dot', async () => {
+    const user = userEvent.setup();
+    render(chart());
+    await user.tab();
+    await user.hover(dots()[0]);
+
+    await user.keyboard('{ArrowRight}');
+
+    expect(screen.getByTestId('opinion-details')).toHaveTextContent('Clara');
+  });
+
+  it('keeps the focus on the dot when its details are pressed, so their text can be read on', async () => {
+    const user = userEvent.setup();
+    render(chart());
+    await user.tab();
+
+    await user.click(screen.getByText('Centroid: 30.00'));
+
+    expect(document.activeElement).toBe(dots()[0]);
+    expect(screen.getByTestId('opinion-details')).toBeInTheDocument();
+  });
+
+  it('closes the details with an Escape that nothing else on the page receives', async () => {
+    const user = userEvent.setup();
+    const onEscape = vi.fn();
+    document.addEventListener('keydown', onEscape);
+    render(chart());
+    await user.hover(dots()[0]);
+
+    await user.keyboard('{Escape}');
+    expect(screen.queryByTestId('opinion-details')).not.toBeInTheDocument();
+    expect(onEscape).not.toHaveBeenCalled();
+    await user.keyboard('{Escape}');
+    expect(onEscape).toHaveBeenCalledOnce();
+    document.removeEventListener('keydown', onEscape);
+  });
+
+  it('keeps the details open while the pointer is on them and closes them when it leaves', async () => {
+    const user = userEvent.setup();
+    render(chart());
+
+    await user.hover(dots()[0]);
+    const details = screen.getByTestId('opinion-details');
+    // user-event leaves out relatedTarget, by which React tells a move onto a child from leaving
+    fireEvent.mouseOut(dots()[0], { relatedTarget: details });
+    fireEvent.mouseOver(details, { relatedTarget: dots()[0] });
+    expect(screen.getByTestId('opinion-details')).toHaveTextContent('Bob Smith');
+
+    fireEvent.mouseOut(details, { relatedTarget: document.body });
+    expect(screen.queryByTestId('opinion-details')).not.toBeInTheDocument();
+  });
+
+  it.each([0, 2])('keeps the details of dot %i inside the drawing', async (index) => {
+    const user = userEvent.setup();
+    render(chart([0, 50, 100].map((centroid) => createOpinion({ centroid }))));
+
+    await user.hover(dots()[index]);
+
+    const details = screen.getByTestId('opinion-details');
+    const left = parseFloat(details.closest('li')!.style.left) + parseFloat(details.style.left);
+    expect(left).toBeGreaterThanOrEqual(0);
+    expect(left + parseFloat(details.style.width)).toBeLessThanOrEqual(400);
   });
 });
 
 describe('CentroidBarChart - axis', () => {
-  const axisFor = (centroids: number[], scaleMin: number, scaleMax: number, scaleUnit?: string) => {
-    render(
-      <CentroidBarChart
-        opinions={centroids.map((centroid) => createOpinion({ centroid }))}
-        result={result}
-        scaleMin={scaleMin}
-        scaleMax={scaleMax}
-        scaleUnit={scaleUnit}
-      />,
-    );
-    const axis = screen.getByTestId('x-axis');
-    return {
-      ticks: JSON.parse(axis.dataset.ticks!) as number[],
-      domain: JSON.parse(axis.dataset.domain!) as number[],
-      label: axis.dataset.label,
-      height: Number(axis.dataset.height),
-    };
+  const axisFor = (centroids: number[], scale: number[], unit?: string) => {
+    const { container } = render(chart(centroids.map((centroid) => createOpinion({ centroid })), scale, unit));
+    return { svg: container.querySelector('svg')!, labels: screen.getAllByTestId('axis-label') };
   };
 
   it.each([
@@ -177,123 +256,48 @@ describe('CentroidBarChart - axis', () => {
     { name: 'at the upper end of a scale below zero', centroids: [-10, -2], scale: [-50, 0], ticks: [-15, -10, -5, 0] },
     { name: 'above the scale, from an older opinion', centroids: [120, 130], scale: [0, 100], ticks: [115, 120, 125, 130] },
   ])('has round ticks that stay on the scale: $name', ({ centroids, scale, ticks }) => {
-    const axis = axisFor(centroids, scale[0], scale[1]);
+    const { labels } = axisFor(centroids, scale);
 
-    expect(axis.ticks).toEqual(ticks);
-    expect(axis.domain).toEqual([ticks[0], ticks[ticks.length - 1]]);
+    expect(labels.map((label) => label.textContent)).toEqual(ticks.map(String));
+    expect(labels[0]).toHaveAttribute('x', '20');
+    expect(labels[labels.length - 1]).toHaveAttribute('x', '380');
   });
 
-  it('takes the colour of its numbers from the theme', () => {
-    axisFor([30, 60], 0, 100);
+  it('writes the unit under the ticks, with room for its tails, in the muted colour', () => {
+    const { svg, labels } = axisFor([30, 60], [0, 100], 'CZK billion');
 
-    expect(screen.getByTestId('x-axis')).toHaveAttribute('data-tick-fill', 'hsl(var(--muted-foreground))');
-  });
-
-  it('makes room for the unit under the ticks', () => {
-    const { label, height } = axisFor([30, 60], 0, 100, 'CZK billion');
-
-    expect(label).toBe('CZK billion');
-    expect(height).toBe(40);
+    const unit = screen.getByText('CZK billion');
+    const height = Number(svg.getAttribute('viewBox')!.split(' ')[3]);
+    expect(Number(unit.getAttribute('y'))).toBeGreaterThan(Number(labels[0].getAttribute('y')));
     // Below 4 the tails of letters such as "p" fall outside the drawing
-    expect(Number(screen.getByTestId('x-axis').dataset.labelOffset)).toBeGreaterThanOrEqual(4);
+    expect(height - Number(unit.getAttribute('y'))).toBeGreaterThanOrEqual(4);
+    expect(labels[0]).toHaveClass('fill-muted-foreground');
   });
 
   it('keeps the plain height when the scale has no unit', () => {
-    const { label, height } = axisFor([30, 60], 0, 100, '');
+    const { svg, labels } = axisFor([30, 60], [0, 100], '');
 
-    expect(label).toBeUndefined();
-    expect(height).toBe(30);
+    const height = Number(svg.getAttribute('viewBox')!.split(' ')[3]);
+    expect(height - Number(labels[0].getAttribute('y'))).toBe(4);
+    expect(svg.querySelectorAll('text')).toHaveLength(labels.length + 3);
   });
 });
 
 describe('CentroidBarChart - edge cases', () => {
-  it('handles empty opinions array', () => {
-    render(<CentroidBarChart opinions={[]} result={result} scaleMin={0} scaleMax={100} />);
+  it('draws the measures and no dots without opinions', () => {
+    const { container } = render(chart([]));
 
-    const figure = screen.getByRole('figure');
-    expect(figure).toBeInTheDocument();
-
-    const srOnly = figure.querySelector('.sr-only');
-    expect(srOnly?.textContent).toContain('0');
+    expect(screen.queryAllByRole('button')).toHaveLength(0);
+    expect(container.querySelector('.sr-only')).toHaveTextContent('0 experts');
+    expect(screen.getByTestId('best-line')).toBeInTheDocument();
   });
 
-  it('handles equal centroids with padding fallback', () => {
-    const sameOpinions = [
-      createOpinion({ centroid: 50, lower_bound: 40, peak: 50, upper_bound: 60 }),
-      createOpinion({ centroid: 50, lower_bound: 45, peak: 50, upper_bound: 55 }),
-    ];
+  it('gives equal centroids an axis with room around them', () => {
+    render(chart([createOpinion({ centroid: 50 }), createOpinion({ centroid: 50 })]));
 
-    render(<CentroidBarChart opinions={sameOpinions} result={result} scaleMin={0} scaleMax={100} />);
-
-    const figure = screen.getByRole('figure');
-    expect(figure).toBeInTheDocument();
-  });
-
-  it('trims full name when last name is null', () => {
-    tooltipFlag.renderContent = true;
-    tooltipFlag.tooltipPayload = [{
-      payload: { x: 50, y: 1, lower: 40, peak: 50, upper: 60, fullName: 'Solo', position: 'Expert' },
-    }];
-    const opWithNullLast = [
-      createOpinion({ user_first_name: 'Solo', user_last_name: null, centroid: 50 }),
-    ];
-
-    render(<CentroidBarChart opinions={opWithNullLast} result={result} scaleMin={0} scaleMax={100} />);
-
-    const tooltip = screen.getByRole('tooltip');
-    expect(tooltip.textContent).toContain('Solo');
-  });
-});
-
-describe('CentroidBarChart - CustomTooltip', () => {
-  beforeEach(() => {
-    tooltipFlag.renderContent = true;
-  });
-
-  it('renders tooltip with expert name and fuzzy values', () => {
-    tooltipFlag.tooltipPayload = [{
-      payload: { x: 45, y: 1, lower: 25, peak: 45, upper: 65, fullName: 'Clara', position: 'Expert' },
-    }];
-
-    render(<CentroidBarChart opinions={opinions} result={result} scaleMin={0} scaleMax={100} />);
-
-    const tooltip = screen.getByRole('tooltip');
-    expect(tooltip).toBeInTheDocument();
-    expect(tooltip.textContent).toContain('Clara');
-    expect(tooltip.textContent).toContain('45.00');
-  });
-
-  it('renders tooltip with position when position is present', () => {
-    tooltipFlag.tooltipPayload = [{
-      payload: { x: 50, y: 1, lower: 40, peak: 50, upper: 60, fullName: 'Jane Doe', position: 'Senior Analyst' },
-    }];
-
-    render(<CentroidBarChart opinions={opinions} result={result} scaleMin={0} scaleMax={100} />);
-
-    const tooltip = screen.getByRole('tooltip');
-    expect(tooltip.textContent).toContain('Senior Analyst');
-  });
-
-  it('omits position when position is empty string', () => {
-    tooltipFlag.tooltipPayload = [{
-      payload: { x: 50, y: 1, lower: 40, peak: 50, upper: 60, fullName: 'Jane', position: '' },
-    }];
-
-    render(<CentroidBarChart opinions={opinions} result={result} scaleMin={0} scaleMax={100} />);
-
-    const tooltip = screen.getByRole('tooltip');
-    expect(tooltip.textContent).toContain('Jane');
-    // When position is empty, no position text is rendered between name and fuzzy values
-    expect(within(tooltip).queryByText('Expert')).toBeNull();
-    expect(within(tooltip).queryByText('Senior Analyst')).toBeNull();
-  });
-
-  it('returns null when payload is empty', () => {
-    tooltipFlag.tooltipPayload = [];
-
-    render(<CentroidBarChart opinions={opinions} result={result} scaleMin={0} scaleMax={100} />);
-
-    const tooltipWrapper = screen.getByTestId('tooltip-wrapper');
-    expect(tooltipWrapper.querySelector('[role="tooltip"]')).toBeNull();
+    const ticks = screen.getAllByTestId('axis-label').map((label) => Number(label.textContent));
+    expect(dots()).toHaveLength(2);
+    expect(ticks[0]).toBeLessThan(50);
+    expect(ticks[ticks.length - 1]).toBeGreaterThan(50);
   });
 });

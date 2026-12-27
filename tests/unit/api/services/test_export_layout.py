@@ -92,20 +92,22 @@ class TestAgreementBadge:
             (AgreementLevel.LOW, "agreement_low"),
         ],
     )
+    @pytest.mark.parametrize("theme", list(ReportTheme))
     def test_the_badge_is_filled_with_the_colour_of_its_level(
-        self, agreement: AgreementLevel, field: str
+        self, theme: ReportTheme, agreement: AgreementLevel, field: str
     ):
-        """Each level fills the badge itself with that level's token."""
+        """Each level fills the badge with that level's token and inks its text with the pair."""
         # GIVEN a result read at one agreement level
-        palette = get_palette(ReportTheme.LIGHT)
+        palette = get_palette(theme)
         renderer = PdfResultRenderer(palette)
 
         # WHEN the story is assembled
         badge = _find_badge(renderer._story(_data(agreement), get_labels(ReportLang.EN)))
 
-        # THEN the badge exists and carries that colour
+        # THEN the badge exists and carries that fill and that text colour
         assert badge is not None, "the compromise card has no badge"
         assert _badge_fill(badge) is getattr(palette, field)
+        assert badge._cellvalues[0][0].style.textColor is getattr(palette, f"{field}_text")
 
     @pytest.mark.parametrize("level", list(AgreementLevel))
     @pytest.mark.parametrize("lang", list(ReportLang))
@@ -190,7 +192,8 @@ class TestConfidenceBar:
         drawing = row._cellvalues[0][1]
         track, *fill = drawing.contents
 
-        # THEN the filled rectangle covers exactly that share of the track
+        # THEN the track is an outline, and the filled rectangle covers exactly that share of it
+        assert track.fillColor is None and track.strokeColor is not None
         drawn = fill[0].width if fill else 0.0
         assert drawn == pytest.approx(track.width * expected_share)
 

@@ -79,14 +79,14 @@
   },
   "visualization": {
     "title": "Reading the Visualization",
-    "description": "The triangle chart shows all fuzzy numbers on the same scale:",
+    "description": "The triangle chart shows all fuzzy numbers on the same scale, with the name and the centroid of each aggregate at its line:",
     "elements": {
       "xAxis": "X-axis: the scale values (e.g., 0-100)",
       "yAxis": "Y-axis: membership degree (0-1, where 1 is most certain)",
-      "gray": "Gray triangles: individual expert opinions",
-      "blue": "Blue dashed line: arithmetic mean",
-      "green": "Green dashed line: median",
-      "black": "Black solid line: best compromise"
+      "opinions": "Thin gray triangles: individual expert opinions",
+      "mean": "Dashed line: arithmetic mean",
+      "median": "Dotted line: median",
+      "best": "Thick solid line: best compromise"
     },
     "tip": "Toggle \"Show individual opinions\" to see how each expert's opinion compares to the aggregated result."
   },

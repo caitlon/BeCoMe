@@ -1,4 +1,4 @@
-import { useId } from "react";
+import { Fragment, useId } from "react";
 import { useTranslation } from "react-i18next";
 import { ChevronDown } from "lucide-react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -34,6 +34,23 @@ interface ResultsSectionProps {
   /** The result request failed; shown instead of the empty state while there is no result. */
   loadFailed?: boolean;
   onRetry?: () => void;
+}
+
+/** The three values in one line. To the eye their order tells which is which; a screen reader hears it. */
+function TriangleValues({ values }: { readonly values: CalculationResult["median"] }) {
+  const { t } = useTranslation();
+  // `relative` keeps the hidden names inside the line, so that they scroll with it and not with the page.
+  return (
+    <div className="relative font-mono text-sm whitespace-nowrap tabular-nums overflow-x-auto">
+      {(["lower", "peak", "upper"] as const).map((bound, index) => (
+        <Fragment key={bound}>
+          {index > 0 && <span aria-hidden="true"> | </span>}
+          <span className="sr-only">{t(`fuzzy.${bound}`)}: </span>
+          {values[bound].toFixed(2)}
+        </Fragment>
+      ))}
+    </div>
+  );
 }
 
 export const ResultsSection = ({
@@ -92,15 +109,15 @@ export const ResultsSection = ({
   const agreementLevel = result.agreement_level;
   const agreementClasses = {
     high: {
-      badge: "bg-success text-success-foreground hover:bg-success",
+      badge: "bg-success text-success-foreground",
       progress: "[&>div]:bg-success",
     },
     moderate: {
-      badge: "bg-warning text-warning-foreground hover:bg-warning",
+      badge: "bg-warning text-warning-foreground",
       progress: "[&>div]:bg-warning",
     },
     low: {
-      badge: "bg-error text-error-foreground hover:bg-error",
+      badge: "bg-error text-error-foreground",
       progress: "[&>div]:bg-error",
     },
   }[agreementLevel];
@@ -109,7 +126,7 @@ export const ResultsSection = ({
     <div className="space-y-6">
       <Card className="border-2 border-primary">
         <CardHeader>
-          <CardTitle className="flex items-center gap-2">
+          <CardTitle as="h2" className="flex flex-wrap items-center gap-x-2 gap-y-1">
             {t("detail.bestCompromise")}
             <Badge className="text-xs">{t("detail.resultBadge")}</Badge>
             <span className="text-sm font-normal text-muted-foreground ml-auto">
@@ -135,20 +152,21 @@ export const ResultsSection = ({
             </div>
             <AssistantResultSlot projectId={project.id} />
           </div>
-          <div className="grid grid-cols-3 gap-4 text-center border-t pt-4">
-            <div>
+          {/* The columns give way to a long word of a caption. When the three cannot stand side by side, the last goes below. */}
+          <div className="flex flex-wrap gap-x-4 gap-y-2 text-center border-t pt-4 max-[24rem]:gap-x-2">
+            <div className="flex-1">
               <div className="text-xs text-muted-foreground">{tFuzzy("fuzzy.lowerDesc")}</div>
               <div className="font-mono text-sm text-secondary-foreground">
                 {result.best_compromise.lower.toFixed(2)}
               </div>
             </div>
-            <div>
+            <div className="flex-1">
               <div className="text-xs text-muted-foreground">{tFuzzy("fuzzy.peakDesc")}</div>
               <div className="font-mono text-sm text-secondary-foreground">
                 {result.best_compromise.peak.toFixed(2)}
               </div>
             </div>
-            <div>
+            <div className="flex-1">
               <div className="text-xs text-muted-foreground">{tFuzzy("fuzzy.upperDesc")}</div>
               <div className="font-mono text-sm text-secondary-foreground">
                 {result.best_compromise.upper.toFixed(2)}
@@ -190,10 +208,7 @@ export const ResultsSection = ({
                 <CardTitle className="text-sm">{t("detail.arithmeticMean")}</CardTitle>
               </CardHeader>
               <CardContent>
-                <div className="font-mono text-sm whitespace-nowrap tabular-nums overflow-x-auto">
-                  {result.arithmetic_mean.lower.toFixed(2)} | {result.arithmetic_mean.peak.toFixed(2)} |{" "}
-                  {result.arithmetic_mean.upper.toFixed(2)}
-                </div>
+                <TriangleValues values={result.arithmetic_mean} />
                 <div className="text-xs text-muted-foreground mt-1">
                   {tFuzzy("fuzzy.centroid")}: {result.arithmetic_mean.centroid.toFixed(2)}
                 </div>
@@ -205,10 +220,7 @@ export const ResultsSection = ({
                 <CardTitle className="text-sm">{t("detail.median")}</CardTitle>
               </CardHeader>
               <CardContent>
-                <div className="font-mono text-sm whitespace-nowrap tabular-nums overflow-x-auto">
-                  {result.median.lower.toFixed(2)} | {result.median.peak.toFixed(2)} |{" "}
-                  {result.median.upper.toFixed(2)}
-                </div>
+                <TriangleValues values={result.median} />
                 <div className="text-xs text-muted-foreground mt-1">
                   {tFuzzy("fuzzy.centroid")}: {result.median.centroid.toFixed(2)}
                 </div>
@@ -232,7 +244,7 @@ export const ResultsSection = ({
           <p className="text-xs text-muted-foreground mb-2">{t("detail.confidenceHint")}</p>
           <Progress
             value={Math.min(errorPercent, 100)}
-            className={cn("h-2", agreementClasses.progress)}
+            className={cn("h-2 border border-button-outline bg-transparent", agreementClasses.progress)}
             aria-label={t("detail.maxErrorShare")}
           />
           <div className="flex justify-between items-center mt-4 text-sm text-muted-foreground">
@@ -244,18 +256,18 @@ export const ResultsSection = ({
 
       <Card>
         <CardHeader>
-          <CardTitle className="text-lg">{t("detail.visualization")}</CardTitle>
+          <CardTitle as="h2" className="text-lg">{t("detail.visualization")}</CardTitle>
         </CardHeader>
         <CardContent>
           <Tabs value={chart} onValueChange={setChart} className="space-y-4">
-            <TabsList className="w-full">
-              <TabsTrigger value="landscape" className="flex-1">
+            <TabsList variant="segmented" className="w-full max-sm:h-auto max-sm:flex-wrap">
+              <TabsTrigger value="landscape" className="flex-1 max-[24rem]:px-1.5">
                 {t("detail.vizTab.landscape")}
               </TabsTrigger>
-              <TabsTrigger value="triangle" className="flex-1">
+              <TabsTrigger value="triangle" className="flex-1 max-[24rem]:px-1.5">
                 {t("detail.vizTab.triangle")}
               </TabsTrigger>
-              <TabsTrigger value="centroid" className="flex-1">
+              <TabsTrigger value="centroid" className="flex-1 max-[24rem]:px-1.5">
                 {t("detail.vizTab.centroid")}
               </TabsTrigger>
             </TabsList>
@@ -271,21 +283,7 @@ export const ResultsSection = ({
                 showIndividual={showIndividual}
                 opinions={opinions}
               />
-              <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 mt-4">
-                <div className="flex gap-4 text-xs">
-                  <div className="flex items-center gap-1">
-                    <div className="w-3 h-0.5 bg-chart-mean" />
-                    <span>{tFuzzy("fuzzy.mean")}</span>
-                  </div>
-                  <div className="flex items-center gap-1">
-                    <div className="w-3 h-0.5 bg-chart-median" />
-                    <span>{tFuzzy("fuzzy.median")}</span>
-                  </div>
-                  <div className="flex items-center gap-1">
-                    <div className="w-3 h-0.5 bg-foreground" />
-                    <span>{tFuzzy("fuzzy.best")}</span>
-                  </div>
-                </div>
+              <div className="mt-4">
                 <div className="flex items-center gap-2">
                   <Checkbox
                     id={showIndividualId}

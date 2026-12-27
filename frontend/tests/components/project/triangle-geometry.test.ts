@@ -1,5 +1,12 @@
 import { describe, it, expect } from 'vitest';
-import { resultChartScale, scaleToX, trianglePoints, type TriangleScale } from '@/components/project/triangle-geometry';
+import {
+  centreWithin,
+  placeFootLabels,
+  resultChartScale,
+  scaleToX,
+  trianglePoints,
+  type TriangleScale,
+} from '@/components/project/triangle-geometry';
 
 describe('scaleToX', () => {
   const scale: TriangleScale = { scaleMin: 0, scaleMax: 100, x0: 10, width: 180 };
@@ -41,10 +48,49 @@ describe('trianglePoints', () => {
 });
 
 describe('resultChartScale', () => {
-  it('puts the ends of the project scale 40 units from the sides of a 400-unit chart', () => {
-    const scale = resultChartScale({ scale_min: -5, scale_max: 15 });
+  it.each([
+    { width: 400, left: 40, right: 360 },
+    { width: 1000, left: 100, right: 900 },
+  ])('puts the ends of the project scale a tenth of $width from its sides', ({ width, left, right }) => {
+    const scale = resultChartScale({ scale_min: -5, scale_max: 15 }, width);
 
-    expect(scaleToX(-5, scale)).toBe(40);
-    expect(scaleToX(15, scale)).toBe(360);
+    expect(scaleToX(-5, scale)).toBe(left);
+    expect(scaleToX(15, scale)).toBe(right);
+  });
+});
+
+describe('placeFootLabels', () => {
+  const box: [number, number] = [0, 200];
+  const place = (feet: [number, number], widths: [number, number]) =>
+    placeFootLabels(feet, widths, box, 4);
+
+  it('centres each number under its foot when the two have room', () => {
+    expect(place([40, 160], [20, 30])).toEqual([40, 160]);
+  });
+
+  it.each([
+    ['equal', [100, 100]],
+    ['close', [99, 101]],
+  ] as const)('pushes the numbers apart around %s feet', (_, feet) => {
+    expect(place([...feet], [20, 30])).toEqual([85.5, 114.5]);
+  });
+
+  it.each([
+    ['the start', [0, 0], [10, 39]],
+    ['the end', [200, 200], [156, 185]],
+  ] as const)('keeps both inside the box at %s of the scale', (_, feet, centres) => {
+    expect(place([...feet], [20, 30])).toEqual(centres);
+  });
+});
+
+describe('centreWithin', () => {
+  it.each([
+    [100, 100],
+    [3, 15],
+    [-500, 15],
+    [199, 185],
+    [2500, 185],
+  ])('centres a text of 30 units asked to stand at %s on %s', (x, centre) => {
+    expect(centreWithin(x, 30, [0, 200])).toBe(centre);
   });
 });

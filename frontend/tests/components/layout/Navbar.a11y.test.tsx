@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { screen } from '@testing-library/react';
+import { fireEvent, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { render, framerMotionMock } from '@tests/utils';
 import { mockPathname } from '@tests/support/signed-in-navbar';
@@ -79,11 +79,43 @@ describe('Navbar - Accessibility', () => {
     await user.click(menuButton);
 
     expect(menuButton).toHaveAttribute('aria-expanded', 'true');
+    within(screen.getByRole('region', { name: /mobile/i })).getByRole('link', { name: /about/i }).focus();
 
     await user.keyboard('{Escape}');
 
     // After Escape, menu closes and focus returns to the toggle button
     expect(menuButton).toHaveAttribute('aria-expanded', 'false');
     expect(menuButton).toHaveFocus();
+  });
+
+  it('marks the Escape that closed the menu as used', async () => {
+    const user = userEvent.setup();
+    render(<Navbar />);
+    const menuButton = screen.getByRole('button', { name: /open menu|otevřít menu/i });
+    await user.click(menuButton);
+
+    const isUntouched = fireEvent.keyDown(document.body, { key: 'Escape' });
+
+    expect(isUntouched).toBe(false);
+    expect(menuButton).toHaveAttribute('aria-expanded', 'false');
+  });
+
+  it('leaves the Escape alone while the menu is closed', () => {
+    render(<Navbar />);
+
+    expect(fireEvent.keyDown(document.body, { key: 'Escape' })).toBe(true);
+  });
+
+  it('keeps the menu open when the Escape was already used', async () => {
+    const user = userEvent.setup();
+    render(<Navbar />);
+    const menuButton = screen.getByRole('button', { name: /open menu|otevřít menu/i });
+    await user.click(menuButton);
+    const used = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
+    used.preventDefault();
+
+    fireEvent(document.body, used);
+
+    expect(menuButton).toHaveAttribute('aria-expanded', 'true');
   });
 });

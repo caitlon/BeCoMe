@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { render, screen } from '@tests/utils';
 import { OpinionLandscape } from '@/components/project';
+import { LABEL_ROW } from '@/components/visualizations/measure-labels';
 import { createProjectWithRole, createOpinion, createCalculationResult } from '@tests/factories/project';
 
 describe('OpinionLandscape - Best compromise marker', () => {
@@ -14,7 +15,7 @@ describe('OpinionLandscape - Best compromise marker', () => {
 
     render(<OpinionLandscape result={result} project={project} opinions={opinions} />);
 
-    const label = screen.getByTestId('landscape-best-label');
+    const label = screen.getByTestId('best-label');
     expect(label.textContent).toContain('51.67');
     expect(label.textContent).toContain('2.50');
   });
@@ -107,17 +108,40 @@ describe('OpinionLandscape - Accessibility', () => {
   });
 });
 
-describe('OpinionLandscape - Legend', () => {
-  it('renders the expert, mean, median, and best legend labels', () => {
-    const project = createProjectWithRole();
-    const result = createCalculationResult();
-    const opinions = [createOpinion()];
+describe('OpinionLandscape - Measures', () => {
+  it('names each measure beside its line, tells them apart by dash or width and describes them', () => {
+    const { container } = render(
+      <OpinionLandscape result={createCalculationResult()} project={createProjectWithRole()} opinions={[createOpinion()]} />,
+    );
 
-    render(<OpinionLandscape result={result} project={project} opinions={opinions} />);
-
+    expect(screen.getByTestId('mean-label')).toHaveTextContent('Mean 50.67');
+    expect(screen.getByTestId('median-label')).toHaveTextContent('Median 52.67');
+    const dashes = ['mean', 'median', 'best'].map((measure) => screen.getByTestId(`${measure}-line`).getAttribute('stroke-dasharray'));
+    expect(dashes).toEqual(['7 3', '2 3', null]);
+    expect(container.querySelector('desc')?.textContent).toContain('Mean 50.67. Median 52.67.');
+    // The one legend left is for the dots
     expect(screen.getByText('Expert')).toBeInTheDocument();
-    expect(screen.getByText('Mean')).toBeInTheDocument();
-    expect(screen.getByText('Median')).toBeInTheDocument();
-    expect(screen.getByText('Best')).toBeInTheDocument();
+    expect(screen.queryByText('Mean')).not.toBeInTheDocument();
+  });
+});
+
+describe('OpinionLandscape - Names near an end of the scale', () => {
+  it('begins the line of the best compromise beside its name where the name stands beside it', () => {
+    const measure = (value: number) => ({ lower: value, peak: value, upper: value, centroid: value });
+    const result = createCalculationResult({
+      arithmetic_mean: measure(25),
+      median: measure(5),
+      best_compromise: measure(15),
+    });
+
+    render(<OpinionLandscape result={result} project={createProjectWithRole()} opinions={[]} />);
+
+    const name = screen.getByTestId('best-label');
+    expect(name).toHaveAttribute('text-anchor', 'start');
+    const top = Number(screen.getByTestId('best-line').getAttribute('y1'));
+    const baseline = Number(name.getAttribute('y'));
+    expect(top).toBeLessThan(baseline);
+    // Level with its own row, not running on up through the one above
+    expect(top).toBeGreaterThan(baseline - LABEL_ROW);
   });
 });

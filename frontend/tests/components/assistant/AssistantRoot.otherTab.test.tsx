@@ -77,7 +77,7 @@ describe('AssistantRoot when another tab signs out or signs in', () => {
 
   async function openWithDraft() {
     await userEvent.click(await screen.findByRole('button', { name: 'open' }));
-    const composer = await screen.findByRole('textbox', { name: 'Ask a question…' });
+    const composer = await screen.findByRole('textbox', { name: 'Your question' });
     await userEvent.type(composer, 'a private draft of A');
     expect(screen.getByTestId('ui')).toHaveTextContent('"projectId":"project-of-a"');
   }
@@ -93,7 +93,7 @@ describe('AssistantRoot when another tab signs out or signs in', () => {
     await waitFor(() => expect(screen.getByTestId('ui')).toHaveTextContent('"user":null'));
     expect(screen.getByTestId('ui')).toHaveTextContent('"isOpen":false');
     expect(screen.getByTestId('ui')).toHaveTextContent('"projectId":null');
-    expect(screen.queryByRole('textbox', { name: 'Ask a question…' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('textbox', { name: 'Your question' })).not.toBeInTheDocument();
     expect(window.sessionStorage.getItem(STORED_A)).toBeNull();
     // This tab only heard about it: it made no request and told nobody.
     expect(mockGetCurrentUser).toHaveBeenCalledTimes(1);

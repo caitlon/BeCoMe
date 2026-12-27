@@ -19,14 +19,14 @@ function SourceRow({ messageId, source, open, onToggle }: SourceRowProps) {
   const href = !isLocal && isAllowedAssistantUrl(source.url) ? source.url : null;
 
   return (
-    <div id={rowId} className="py-0.5">
+    <div id={rowId}>
       <div className="flex items-baseline gap-2">
         <button
           type="button"
           aria-expanded={open}
           aria-controls={detailId}
           onClick={() => onToggle(source.n)}
-          className="flex min-w-0 flex-1 items-baseline gap-2 rounded text-left"
+          className="flex min-h-6 min-w-0 flex-1 items-baseline gap-2 rounded py-[3px] text-left"
         >
           <span className="min-w-[18px] text-[11px] font-semibold">[{source.n}]</span>
           <span className="min-w-0">
@@ -56,7 +56,7 @@ function SourceRow({ messageId, source, open, onToggle }: SourceRowProps) {
               href={href}
               target="_blank"
               rel="noopener noreferrer"
-              className="underline underline-offset-2"
+              className="flex min-h-6 w-fit items-center underline underline-offset-2"
             >
               {t("message.openSource")}
             </a>

@@ -2,11 +2,12 @@ import { describe, it, expect, vi, beforeEach, onTestFinished } from 'vitest';
 import { act, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { render } from '@tests/utils';
+import i18n from '@/i18n';
 import { deferred, type Deferred } from '@tests/support/deferred';
 import { projectRows } from '@tests/support/project-rows';
 import { createMember, createProjectWithRole } from '@tests/factories/project';
 import { DeleteAccountDialog } from '@/components/modals/DeleteAccountDialog';
-import { HttpError } from '@/lib/errors';
+import { HttpError, RateLimitError } from '@/lib/errors';
 import type { Member, ProjectWithRole } from '@/types/api';
 
 const mockApi = {
@@ -66,6 +67,36 @@ describe('DeleteAccountDialog', () => {
     mockApi.deleteAccount.mockResolvedValue(undefined);
   });
 
+  it('asks as an alert dialog with the focus on Cancel', async () => {
+    renderDialog();
+
+    const question = screen.getByRole('alertdialog', { name: 'Delete Account?' });
+    expect(screen.getByRole('button', { name: 'Cancel' })).toHaveFocus();
+    // Already while the projects load: a screen reader reads it once, at the opening.
+    expect(question).toHaveAccessibleDescription(
+      'Are you sure you want to delete your account? This action cannot be undone'
+    );
+    expect(await screen.findByLabelText('Current Password')).toBeInTheDocument();
+  });
+
+  it('closes once when Cancel is pressed', async () => {
+    const onOpenChange = vi.fn();
+    const user = userEvent.setup();
+    render(
+      <DeleteAccountDialog
+        open
+        onOpenChange={onOpenChange}
+        currentUserId={CURRENT_USER_ID}
+        onConfirmed={vi.fn()}
+      />
+    );
+    await screen.findByLabelText('Current Password');
+
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+
+    expect(onOpenChange).toHaveBeenCalledExactlyOnceWith(false);
+  });
+
   it('deletes with no dispositions when the user owns nothing', async () => {
     const user = userEvent.setup();
     const { onConfirmed } = renderDialog();
@@ -108,8 +139,19 @@ describe('DeleteAccountDialog', () => {
     await waitFor(() => expect(confirm).toBeEnabled());
     await user.click(confirm);
 
-    expect(await screen.findByRole('alert')).toBeInTheDocument();
+    // The line of an error: an icon beside the text, as under a field.
+    expect((await screen.findByRole('alert')).querySelector('svg')).toBeInTheDocument();
     expect(onConfirmed).not.toHaveBeenCalled();
+  });
+
+  it('shows a failed load of the projects as the line of an error', async () => {
+    mockApi.getProjects.mockRejectedValue(new Error('boom'));
+    renderDialog();
+
+    const alert = await screen.findByRole('alert');
+
+    expect(alert).toHaveTextContent('Could not load your projects. Please try again.');
+    expect(alert.querySelector('svg')).toBeInTheDocument();
   });
 
   it('offers the members of a regular project as new admins', async () => {
@@ -198,13 +240,15 @@ describe('DeleteAccountDialog', () => {
     await user.click(confirm);
 
     expect(await screen.findByRole('alert')).toHaveTextContent(message);
+    expect(screen.getByLabelText('Current Password')).toHaveAttribute('aria-invalid', 'false');
     expect(onConfirmed).not.toHaveBeenCalled();
   });
 
-  it('clears the message of a refused deletion when the dialog is reopened', async () => {
-    mockApi.deleteAccount.mockRejectedValueOnce(
-      new HttpError('English server detail', 409, 'account_has_owned_projects')
-    );
+  it.each([
+    ['account_has_owned_projects', 'Your projects changed while this dialog was open. Close it and try again.'],
+    ['current_password_incorrect', 'Current password is incorrect'],
+  ])('clears the message of a deletion refused with %s when the dialog is reopened', async (code, message) => {
+    mockApi.deleteAccount.mockRejectedValueOnce(new HttpError('English server detail', 409, code));
     const user = userEvent.setup();
     const props = {
       onOpenChange: vi.fn(),
@@ -216,9 +260,7 @@ describe('DeleteAccountDialog', () => {
     const confirm = await fillPassword(user);
     await waitFor(() => expect(confirm).toBeEnabled());
     await user.click(confirm);
-    expect(await screen.findByRole('alert')).toHaveTextContent(
-      'Your projects changed while this dialog was open. Close it and try again.'
-    );
+    expect(await screen.findByRole('alert')).toHaveTextContent(message);
 
     rerender(<DeleteAccountDialog open={false} {...props} />);
     rerender(<DeleteAccountDialog open {...props} />);
@@ -235,6 +277,7 @@ describe('DeleteAccountDialog', () => {
     const field = await screen.findByLabelText('Current Password');
     const confirm = screen.getByRole('button', { name: 'Delete My Account' });
     expect(confirm).toBeDisabled();
+    expect(field).toHaveAttribute('required');
 
     await user.type(field, 'x');
     expect(confirm).toBeEnabled();
@@ -290,10 +333,76 @@ describe('DeleteAccountDialog', () => {
     const confirm = await fillPassword(user, 'wrong-one');
     await user.click(confirm);
 
-    expect(await screen.findByRole('alert')).toHaveTextContent('Current password is incorrect.');
+    expect(await screen.findByRole('alert')).toHaveTextContent('Current password is incorrect');
     expect(onConfirmed).not.toHaveBeenCalled();
     expect(screen.getByLabelText('Current Password')).toHaveValue('wrong-one');
     expect(screen.getByRole('button', { name: 'Delete My Account' })).toBeEnabled();
+  });
+
+  const WRONG = 'Current password is incorrect';
+  const HINT = 'Enter your password to confirm.';
+
+  const refuseThePassword = async () => {
+    mockApi.deleteAccount.mockRejectedValueOnce(
+      new HttpError('English server detail', 400, 'current_password_incorrect')
+    );
+    const user = userEvent.setup();
+    renderDialog();
+    const field = await screen.findByLabelText('Current Password');
+    await user.type(field, 'wrong-one{Enter}');
+    await screen.findByRole('alert');
+    return { user, field };
+  };
+
+  it('tells a wrong password at its field alone and leaves the focus there', async () => {
+    const { field } = await refuseThePassword();
+
+    expect(screen.getAllByRole('alert')).toHaveLength(1);
+    expect(screen.getByRole('alert')).toHaveTextContent(WRONG);
+    expect(screen.getByRole('alert').querySelector('svg')).toBeInTheDocument();
+    expect(field).toHaveAttribute('aria-invalid', 'true');
+    expect(field).toHaveAccessibleDescription(`${WRONG} ${HINT}`);
+    expect(field).toHaveFocus();
+  });
+
+  it('drops the error of the password as soon as the password changes', async () => {
+    const { user, field } = await refuseThePassword();
+
+    await user.type(field, 'x');
+
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(field).toHaveAttribute('aria-invalid', 'false');
+    expect(field).toHaveAccessibleDescription(HINT);
+  });
+
+  it('drops the error of the password when the same one is sent again and refused otherwise', async () => {
+    const { user, field } = await refuseThePassword();
+    mockApi.deleteAccount.mockRejectedValueOnce(new RateLimitError('Too many requests', 30));
+
+    await user.keyboard('{Enter}');
+
+    expect(await screen.findByText('Too many attempts. Please try again in 30s.')).toBeInTheDocument();
+    expect(screen.getAllByRole('alert')).toHaveLength(1);
+    expect(field).toHaveAttribute('aria-invalid', 'false');
+  });
+
+  it('says the wrong password in the other language once the page is switched to it', async () => {
+    const { field } = await refuseThePassword();
+
+    try {
+      await act(async () => {
+        await i18n.changeLanguage('cs');
+      });
+
+      expect(screen.getByRole('alert')).toHaveTextContent('Současné heslo není správné');
+      expect(field).toHaveAccessibleDescription(
+        'Současné heslo není správné Pro potvrzení zadejte své heslo.'
+      );
+    } finally {
+      await act(async () => {
+        await i18n.changeLanguage('en');
+      });
+    }
   });
 
   it('stays open while the deletion is sent, and shows its refusal in the same opening', async () => {
@@ -316,10 +425,12 @@ describe('DeleteAccountDialog', () => {
 
     await user.keyboard('{Escape}');
     expect(screen.getByRole('button', { name: 'Close' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled();
     expect(onOpenChange).not.toHaveBeenCalled();
 
     await act(async () => deletion.reject(new HttpError('wrong', 400, 'current_password_incorrect')));
-    expect(screen.getByRole('alert')).toHaveTextContent('Current password is incorrect.');
+    expect(screen.getByRole('alert')).toHaveTextContent('Current password is incorrect');
+    expect(screen.getByRole('alertdialog')).toContainElement(document.activeElement as HTMLElement);
     expect(screen.getByRole('button', { name: 'Close' })).toBeEnabled();
     expect(screen.getByRole('combobox')).toBeEnabled();
 

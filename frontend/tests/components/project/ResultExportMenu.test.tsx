@@ -1,9 +1,10 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { screen } from '@testing-library/react';
+import { act, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { render } from '@tests/utils';
 import { ResultExportMenu } from '@/components/project';
 import { createProjectWithRole } from '@tests/factories/project';
+import { deferred } from '@tests/support/deferred';
 import i18n from '@/i18n';
 import { ThemeProvider } from '@/components/ThemeProvider';
 
@@ -188,5 +189,49 @@ describe('ResultExportMenu', () => {
         variant: 'destructive',
       }),
     );
+  });
+});
+
+describe('ResultExportMenu - focus while exporting', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it.each([
+    ['a PDF export', 'succeeds', /pdf report/i],
+    ['a CSV export', 'succeeds', /csv data/i],
+    ['a PDF export', 'fails', /pdf report/i],
+    ['a CSV export', 'fails', /csv data/i],
+  ])('keeps the focus on the button through %s that %s', async (_format, outcome, item) => {
+    const user = userEvent.setup();
+    const sent = deferred<Blob>();
+    mockApi.exportProjectResult.mockReturnValue(sent.promise);
+    render(<ResultExportMenu project={setup()} />);
+    const button = screen.getByRole('button', { name: /export/i });
+
+    button.focus();
+    await user.keyboard('{Enter}');
+    (await screen.findByRole('menuitem', { name: item })).focus();
+    await user.keyboard('{Enter}');
+
+    await waitFor(() => expect(screen.queryByRole('menu')).not.toBeInTheDocument());
+    await waitFor(() => expect(button).toHaveFocus());
+    expect(button).toHaveAttribute('aria-disabled', 'true');
+    expect(button).toBeEnabled();
+
+    await user.keyboard('{Enter}');
+    await user.keyboard('{ArrowDown}');
+
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+    expect(mockApi.exportProjectResult).toHaveBeenCalledTimes(1);
+
+    await act(async () =>
+      outcome === 'succeeds' ? sent.resolve(new Blob(['file'])) : sent.reject(new Error('boom')),
+    );
+
+    expect(button).not.toHaveAttribute('aria-disabled');
+    expect(button).toHaveFocus();
+    await user.keyboard('{Enter}');
+    expect(await screen.findByRole('menu')).toBeInTheDocument();
   });
 });

@@ -49,6 +49,101 @@ describe('useScrollSpy', () => {
     document.body.removeChild(el);
   });
 
+  it('scrollToSection jumps for a person who asked for less motion', () => {
+    vi.spyOn(globalThis, 'scrollTo').mockImplementation(() => {});
+    vi.spyOn(globalThis, 'matchMedia').mockReturnValue({ matches: true } as MediaQueryList);
+
+    const el = document.createElement('div');
+    el.id = 'section-a';
+    document.body.appendChild(el);
+
+    const { result } = renderHook(() =>
+      useScrollSpy(['section-a'], 'section-a')
+    );
+
+    act(() => {
+      result.current.scrollToSection('section-a');
+    });
+
+    expect(globalThis.scrollTo).toHaveBeenCalledWith(
+      expect.objectContaining({ behavior: 'auto' })
+    );
+
+    document.body.removeChild(el);
+  });
+
+  it('scrollToSection focuses the heading of the section without scrolling to it', () => {
+    vi.spyOn(globalThis, 'scrollTo').mockImplementation(() => {});
+
+    const el = document.createElement('div');
+    el.id = 'section-a';
+    el.innerHTML = '<h2>First</h2><h2>Second</h2>';
+    document.body.appendChild(el);
+    const heading = el.querySelector('h2')!;
+    const focus = vi.spyOn(heading, 'focus');
+
+    const { result } = renderHook(() =>
+      useScrollSpy(['section-a'], 'section-a')
+    );
+
+    act(() => {
+      result.current.scrollToSection('section-a');
+    });
+
+    expect(document.activeElement).toBe(heading);
+    expect(focus).toHaveBeenCalledWith({ preventScroll: true });
+
+    document.body.removeChild(el);
+  });
+
+  it.each([
+    { arrives: 'above it', movedBy: 600, scrolls: 1 },
+    { arrives: 'below it', movedBy: 0, scrolls: 0 },
+  ])('scrolls again to the focused heading only when a section arrives $arrives', ({ movedBy, scrolls }) => {
+    vi.spyOn(globalThis, 'scrollTo').mockImplementation(() => {});
+    const el = document.createElement('div');
+    el.id = 'section-b';
+    el.innerHTML = '<h2>Second</h2><button>Inside</button>';
+    document.body.appendChild(el);
+    const place = vi.spyOn(el, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 500, 100, 100));
+    const { result, rerender } = renderHook(({ ids }) => useScrollSpy(ids, 'section-b'), {
+      initialProps: { ids: ['section-b'] },
+    });
+    act(() => {
+      result.current.scrollToSection('section-b');
+    });
+    vi.mocked(globalThis.scrollTo).mockClear();
+
+    place.mockReturnValue(new DOMRect(0, 500 + movedBy, 100, 100));
+    rerender({ ids: ['section-a', 'section-b'] });
+
+    expect(globalThis.scrollTo).toHaveBeenCalledTimes(scrolls);
+    el.remove();
+  });
+
+  it('leaves the page alone when the focus has gone on from the heading', () => {
+    vi.spyOn(globalThis, 'scrollTo').mockImplementation(() => {});
+    const el = document.createElement('div');
+    el.id = 'section-b';
+    el.innerHTML = '<h2>Second</h2><button>Inside</button>';
+    document.body.appendChild(el);
+    const place = vi.spyOn(el, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 500, 100, 100));
+    const { result, rerender } = renderHook(({ ids }) => useScrollSpy(ids, 'section-b'), {
+      initialProps: { ids: ['section-b'] },
+    });
+    act(() => {
+      result.current.scrollToSection('section-b');
+    });
+    el.querySelector('button')!.focus();
+    vi.mocked(globalThis.scrollTo).mockClear();
+
+    place.mockReturnValue(new DOMRect(0, 1100, 100, 100));
+    rerender({ ids: ['section-a', 'section-b'] });
+
+    expect(globalThis.scrollTo).not.toHaveBeenCalled();
+    el.remove();
+  });
+
   it('adds and removes scroll event listener', () => {
     const addSpy = vi.spyOn(globalThis, 'addEventListener');
     const removeSpy = vi.spyOn(globalThis, 'removeEventListener');

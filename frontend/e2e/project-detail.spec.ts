@@ -134,7 +134,7 @@ test.describe('Project Detail: Multi-Context', () => {
     // Expert accepts
     await expertPage.reload();
     await expertPage.getByRole('tab', { name: 'Invitations' }).click();
-    await expect(expertPage.getByText(projectName)).toBeVisible({ timeout: 10000 });
+    await expect(expertPage.getByRole('heading', { name: projectName })).toBeVisible({ timeout: 10000 });
     await expertPage.getByRole('button', { name: 'Accept Invitation' }).click();
 
     // Wait for acceptance confirmation before owner reload
@@ -146,7 +146,7 @@ test.describe('Project Detail: Multi-Context', () => {
     await ownerPage.reload();
 
     // Click the team member's name button to open profile dialog
-    const memberButton = ownerPage.getByRole('button', { name: /View profile of Team Expert/i });
+    const memberButton = ownerPage.getByRole('button', { name: 'Team Expert', exact: true });
     await expect(memberButton).toBeVisible({ timeout: 10000 });
     await memberButton.click();
 
@@ -171,8 +171,8 @@ test.describe('Project Detail: Multi-Context', () => {
     await page.goto('/');
     await expect(page.getByText(/best compromise/i).first()).toBeVisible({ timeout: 10000 });
 
-    // Switch to Czech (aria-label is "EN, switch to Čeština")
-    await page.getByRole('button', { name: /Switch to Čeština/i }).click();
+    // Switch to Czech (aria-label is "EN, switch to Czech")
+    await page.getByRole('button', { name: /switch to Czech/i }).click();
 
     // Verify Czech text appears on landing page
     await expect(page.getByText(/Nejlepší kompromis/i).first()).toBeVisible({ timeout: 5000 });

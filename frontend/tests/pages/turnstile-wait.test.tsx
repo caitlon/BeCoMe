@@ -98,11 +98,8 @@ const forms = [
 ];
 const [login, , , resend] = forms;
 
-/** What the form has said: a toast on the pages, plus every alert line on screen. */
-const said = () => [
-  mockToast.mock.calls[0]?.[0].description,
-  ...screen.queryAllByRole('alert').map((line) => line.textContent),
-];
+/** What the form has said: every alert line on screen. */
+const said = () => screen.queryAllByRole('alert').map((line) => line.textContent);
 
 /** Draws the form and its widget and fills it in; no token has arrived. */
 async function open({ ui, fill }: (typeof forms)[number]) {
@@ -175,9 +172,9 @@ describe('A form pressed before its bot check has a token', () => {
     await act(async () => widget()['error-callback']());
 
     const isResend = form.name === 'ResendVerification';
-    // The widget's line, and on the pages a toast.
-    expect(said()).toEqual([isResend ? undefined : FAILED, FAILED]);
-    expect(mockToast).toHaveBeenCalledTimes(isResend ? 0 : 1);
+    // Told once, by the widget's own line.
+    expect(said()).toEqual([FAILED]);
+    expect(mockToast).not.toHaveBeenCalled();
     expect(form.send).not.toHaveBeenCalled();
     // A refused check is not read as an unverified account, which would offer a resend.
     expect(screen.queryAllByRole('button', { name: /resend/i })).toHaveLength(isResend ? 1 : 0);

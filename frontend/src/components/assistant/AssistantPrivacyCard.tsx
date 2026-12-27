@@ -31,11 +31,11 @@ export function AssistantPrivacyCard() {
   // so a click during a save changes nothing on screen and is ignored here.
   const { isLoading: isSaving, run: handleToggle } = useSubmitOnce(async (next: boolean) => {
     try {
-      // The response is the updated user: hand it to the context directly.
+      // The response is the updated user: hand what was written to the context directly.
       // refreshUser() would flip the auth status to "loading", and ProtectedRoute
       // would swap the whole page for a loader, dropping focus and scroll.
-      const updated = await api.updateCurrentUser({ assistant_objection: next });
-      setCurrentUser(updated);
+      const saved = await api.updateCurrentUser({ assistant_objection: next });
+      setCurrentUser({ id: saved.id, assistant_objection: saved.assistant_objection });
       toast({
         title: next ? t("privacy.enabledToast") : t("privacy.disabledToast"),
       });
@@ -49,7 +49,7 @@ export function AssistantPrivacyCard() {
   return (
     <Card>
       <CardHeader>
-        <CardTitle>{t("privacy.title")}</CardTitle>
+        <CardTitle as="h2">{t("privacy.title")}</CardTitle>
       </CardHeader>
       <CardContent>
         <div className="flex items-start gap-2">

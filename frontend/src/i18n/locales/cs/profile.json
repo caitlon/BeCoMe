@@ -49,7 +49,11 @@
   "photo": {
     "label": "Profilová fotka",
     "upload": "Nahrát fotku",
-    "delete": "Smazat fotku"
+    "delete": "Smazat fotku",
+    "deleteQuestion": {
+      "title": "Smazat fotku?",
+      "description": "Místo ní se zobrazí vaše iniciály. Jinou fotku můžete kdykoli nahrát."
+    }
   },
   "toast": {
     "error": "Chyba",

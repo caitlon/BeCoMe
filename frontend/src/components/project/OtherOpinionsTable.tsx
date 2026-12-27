@@ -8,6 +8,7 @@ import {
   TableHead,
   TableHeader,
   TableRow,
+  TableRowHeader,
 } from "@/components/ui/table";
 import { fullName } from "@/lib/names";
 import { Opinion, Member } from "@/types/api";
@@ -36,7 +37,7 @@ export const OtherOpinionsTable = ({
     return (
       <Card>
         <CardHeader>
-          <CardTitle className="text-lg">{t("detail.otherOpinions")}</CardTitle>
+          <CardTitle as="h2" className="text-lg">{t("detail.otherOpinions")}</CardTitle>
         </CardHeader>
         <CardContent>
           <p className="text-muted-foreground text-center py-8">
@@ -52,7 +53,7 @@ export const OtherOpinionsTable = ({
   return (
     <Card>
       <CardHeader>
-        <CardTitle className="text-lg">{t("detail.otherOpinions")}</CardTitle>
+        <CardTitle as="h2" className="text-lg">{t("detail.otherOpinions")}</CardTitle>
       </CardHeader>
       <CardContent>
         <Table>
@@ -75,7 +76,7 @@ export const OtherOpinionsTable = ({
           <TableBody>
             {sorted.map((opinion) => (
               <TableRow key={opinion.id}>
-                <TableCell>
+                <TableRowHeader>
                   <div>
                     <div className="font-medium">
                       {fullName(opinion.user_first_name, opinion.user_last_name)}
@@ -86,7 +87,7 @@ export const OtherOpinionsTable = ({
                       </div>
                     )}
                   </div>
-                </TableCell>
+                </TableRowHeader>
                 <TableCell className="text-right font-mono">
                   {opinion.lower_bound}
                 </TableCell>
@@ -104,18 +105,17 @@ export const OtherOpinionsTable = ({
             {pendingMembers.map((member) => {
               const name = fullName(member.first_name, member.last_name);
               return (
-                <TableRow key={member.user_id} className="opacity-50">
-                  <TableCell>
+                <TableRow key={member.user_id} className="text-muted-foreground">
+                  <TableRowHeader>
                     <div>
-                      <span className="sr-only">{tFuzzy("a11y.pendingMemberRow", { name })}</span>
                       <div className="font-medium">
                         {name}
                       </div>
-                      <div className="text-xs text-muted-foreground italic">
+                      <div className="text-xs italic">
                         {t("detail.awaitingResponse")}
                       </div>
                     </div>
-                  </TableCell>
+                  </TableRowHeader>
                   <NoDataCell className="text-right" />
                   <NoDataCell className="text-right" />
                   <NoDataCell className="text-right" />

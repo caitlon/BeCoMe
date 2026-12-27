@@ -92,8 +92,8 @@ export interface AssistantFeedProps {
 
 /**
  * The conversation. A log that is marked busy while a turn runs, so a screen reader
- * does not read out every token; the failure block of a turn that has just broken is
- * the one thing announced, by its own alert role.
+ * does not read out every token. How the turn that has just run ended is announced apart from
+ * it: a failure by the alert role of its block, an answer or a stop by the status below.
  */
 export function AssistantFeed({
   messages,
@@ -111,9 +111,14 @@ export function AssistantFeed({
   const scrollRef = useRef<HTMLDivElement>(null);
   const handleScroll = useStickToBottom(scrollRef, messages);
   const last = messages[messages.length - 1];
-  // A failure that was already on screen when the feed opened is history, not news.
+  // A turn that was already on screen when the feed opened is history, not news.
   // An answer still pending then is not: the feed opens with the first question.
   const [openedWithId] = useState(() => (last?.status === "pending" ? undefined : last?.id));
+  const isNews = last !== undefined && last.id !== openedWithId;
+  const ended =
+    isNews && last.role === "assistant" && (last.status === "done" || last.status === "cancelled")
+      ? last.status
+      : undefined;
   const previous = messages[messages.length - 2];
   const failed = !isPending && last?.role === "assistant" && (last.status === "error" || last.status === "cut");
   const projectGone = failed && projectScoped && last.error?.code === 404;
@@ -159,13 +164,14 @@ export function AssistantFeed({
 
   return (
     <>
+      {/* `relative` keeps the hidden names of the authors inside the log, so that they do not lengthen the sheet. */}
       <div
         ref={scrollRef}
         role="log"
         aria-label={t("feed.label")}
         aria-busy={isPending}
         onScroll={handleScroll}
-        className="flex-1 overflow-y-auto break-words px-4 py-4"
+        className="relative flex-1 overflow-y-auto break-words px-4 py-4"
       >
         <div className="flex flex-col gap-3">
           {messages.map((message, index) => {
@@ -182,7 +188,7 @@ export function AssistantFeed({
                     onRetry={isLast ? handleRetry : undefined}
                     notFound={isLast ? notFound : undefined}
                     projectScoped={projectScoped}
-                    announce={isLast && message.id !== openedWithId}
+                    announce={isLast && isNews}
                     waitOver={!isLast || retryWaited}
                   />
                 )}
@@ -191,7 +197,13 @@ export function AssistantFeed({
           })}
         </div>
       </div>
-      <AssistantPendingStatus active={isPending} mode={mode} seconds={pendingSeconds} hasProject={projectScoped} />
+      <AssistantPendingStatus
+        active={isPending}
+        ended={ended}
+        mode={mode}
+        seconds={pendingSeconds}
+        hasProject={projectScoped}
+      />
     </>
   );
 }
