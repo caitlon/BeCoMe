@@ -36,6 +36,9 @@ describe('lazyPage', () => {
   });
 
   afterEach(() => {
+    // Ends what a `beforeunload` of the test began, in every module instance that listens.
+    window.dispatchEvent(Object.assign(new Event('pageshow'), { persisted: true }));
+    vi.useRealTimers();
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
   });
@@ -78,6 +81,22 @@ describe('lazyPage', () => {
     expect(reload).not.toHaveBeenCalled();
     expect(reporting.reportError).toHaveBeenCalledTimes(1);
     expect(reporting.reportError).toHaveBeenCalledWith(error, expect.anything());
+  });
+
+  it('shows the placeholder, and reloads and reports nothing, when leaving aborts the first page', async () => {
+    vi.useFakeTimers();
+    const { Page, chunk } = pageToLoad();
+    render(inApp(<Page />));
+
+    window.dispatchEvent(new Event('beforeunload'));
+    await act(async () => chunk.reject(new Error('import aborted')));
+    await act(() => vi.advanceTimersByTimeAsync(9_000));
+
+    expect(screen.getByRole('main')).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(reload).not.toHaveBeenCalled();
+    expect(reporting.reportError).not.toHaveBeenCalled();
   });
 
   it('loads the address in full when a page fails after another one loaded', async () => {

@@ -34,6 +34,8 @@ describe('MissingPage', () => {
   });
 
   afterEach(() => {
+    // Ends what a `beforeunload` of the test began, in every module instance that listens.
+    comeBack();
     vi.useRealTimers();
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
@@ -46,6 +48,9 @@ describe('MissingPage', () => {
   );
 
   const pass = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
+  const leave = () => window.dispatchEvent(new Event('beforeunload'));
+  // happy-dom's PageTransitionEvent drops `persisted`.
+  const comeBack = () => window.dispatchEvent(Object.assign(new Event('pageshow'), { persisted: true }));
   const serverAnswers = async (status: number) => {
     answer.resolve({ status } as Response);
     await pass(50);
@@ -143,6 +148,55 @@ describe('MissingPage', () => {
     holder.unmount();
     await pass(1_000);
     expect(reload).not.toHaveBeenCalled();
+  });
+
+  it('does not reload over a navigation that begins while the server is asked', async () => {
+    render(missingPage());
+    leave();
+
+    await serverAnswers(200);
+    await pass(12_000);
+
+    expect(reload).not.toHaveBeenCalled();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('shows no error screen when a navigation fails the request to the server', async () => {
+    render(missingPage());
+    leave();
+
+    await act(async () => answer.reject(new TypeError('Load failed')));
+    await pass(12_000);
+
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(reload).not.toHaveBeenCalled();
+  });
+
+  it('asks the server nothing while the person is leaving, and reloads as usual once the document stayed', async () => {
+    leave();
+    render(missingPage());
+    await pass(14_900);
+    expect(fetchMock).not.toHaveBeenCalled();
+
+    await pass(150);
+    await serverAnswers(200);
+
+    expect(reload).toHaveBeenCalledTimes(1);
+  });
+
+  it('reloads a page that comes back from the back/forward cache', async () => {
+    render(missingPage());
+    leave();
+    await act(async () => answer.reject(new TypeError('Load failed')));
+    fetchMock.mockResolvedValue({ status: 200 });
+    await pass(5_000);
+    expect(reload).not.toHaveBeenCalled();
+
+    comeBack();
+    await pass(200);
+
+    expect(reload).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
   it('reloads once when React runs the effect twice', async () => {

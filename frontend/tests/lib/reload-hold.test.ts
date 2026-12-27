@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { finishBeforeReload, reloadReleased } from '@/lib/reload-hold';
+import { finishBeforeReload, isLeaving, leavingEnded, reloadReleased } from '@/lib/reload-hold';
 import { deferred } from '@tests/support/deferred';
 
 describe('reloadReleased', () => {
@@ -35,5 +35,43 @@ describe('reloadReleased', () => {
     await vi.advanceTimersByTimeAsync(51);
 
     expect(released).toHaveBeenCalledWith(true);
+  });
+});
+
+describe('leaving the document', () => {
+  const leave = () => window.dispatchEvent(new Event('beforeunload'));
+  // happy-dom's PageTransitionEvent drops `persisted`.
+  const show = (persisted: boolean) => window.dispatchEvent(Object.assign(new Event('pageshow'), { persisted }));
+
+  beforeEach(() => void vi.useFakeTimers());
+  afterEach(() => {
+    show(true);
+    vi.useRealTimers();
+  });
+
+  it('lasts fifteen seconds from the last sign of it', async () => {
+    const ended = vi.fn();
+    leave();
+    await vi.advanceTimersByTimeAsync(10_000);
+    leave();
+    void leavingEnded().then(ended);
+
+    await vi.advanceTimersByTimeAsync(14_999);
+    expect(isLeaving()).toBe(true);
+    expect(ended).not.toHaveBeenCalled();
+
+    await vi.advanceTimersByTimeAsync(51);
+    expect(isLeaving()).toBe(false);
+    expect(ended).toHaveBeenCalled();
+  });
+
+  it('is over for a document that comes back from the back/forward cache, and for no other', () => {
+    leave();
+
+    show(false);
+    expect(isLeaving()).toBe(true);
+
+    show(true);
+    expect(isLeaving()).toBe(false);
   });
 });

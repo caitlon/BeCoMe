@@ -1,8 +1,12 @@
 import { useEffect } from "react";
 
 const CHECK_EVERY_MS = 50;
+/** How long a navigation is given before the document counts as staying. */
+const LEAVING_MS = 15_000;
 
 let holds = 0;
+/** Set while the person is on the way out of this document. */
+let leaving: ReturnType<typeof setTimeout> | undefined;
 
 /** Takes a hold on a reload and returns what lets go of it. */
 function hold(): () => void {
@@ -10,6 +14,35 @@ function hold(): () => void {
   return () => {
     holds -= 1;
   };
+}
+
+function stay(): void {
+  clearTimeout(leaving);
+  leaving = undefined;
+}
+
+// A navigation out of the document has begun. It aborts what is still loading, and a reload would
+// cancel it. The document can also stay, after a download for one, so this has an end.
+if (typeof window !== "undefined") {
+  window.addEventListener("beforeunload", () => {
+    stay();
+    leaving = setTimeout(stay, LEAVING_MS);
+  });
+  // A document that comes back from the back/forward cache is not being left any more. The first
+  // `pageshow` of a document says nothing about a navigation that began before it.
+  window.addEventListener("pageshow", (event) => {
+    if (event.persisted) stay();
+  });
+}
+
+/** Whether the person is on the way out of this document. */
+export function isLeaving(): boolean {
+  return leaving !== undefined;
+}
+
+/** Waits until the person is no longer on the way out of this document. */
+export async function leavingEnded(): Promise<void> {
+  while (isLeaving()) await new Promise((resolve) => setTimeout(resolve, CHECK_EVERY_MS));
 }
 
 /**

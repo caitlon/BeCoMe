@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { PageLoader } from "@/components/PageLoader";
 import { logger } from "@/lib/logger";
-import { reloadReleased } from "@/lib/reload-hold";
+import { isLeaving, leavingEnded, reloadReleased } from "@/lib/reload-hold";
 
 const TIMEOUT_MS = 10_000;
 
@@ -26,8 +26,14 @@ async function serverAnswers(): Promise<boolean> {
 }
 
 async function reloadIsSafe(): Promise<boolean> {
-  // The holds come second, because a request can start while the server is asked.
-  return (await serverAnswers()) && (await reloadReleased(TIMEOUT_MS));
+  for (;;) {
+    // The holds come second, because a request can start while the server is asked.
+    const safe = !isLeaving() && (await serverAnswers()) && (await reloadReleased(TIMEOUT_MS));
+    // Nothing is decided while the person is leaving: a navigation fails the request to the
+    // server too, and a reload would cancel it.
+    if (!isLeaving()) return safe;
+    await leavingEnded();
+  }
 }
 
 interface MissingPageProps {
@@ -38,7 +44,8 @@ interface MissingPageProps {
 /**
  * Stands in for a page whose chunk did not load and replaces the document with a fresh one
  * from the server. It throws the error to the boundary above instead when the server does not
- * answer or when something still holds the reload (`reload-hold.ts`) after a wait.
+ * answer or when something still holds the reload (`reload-hold.ts`) after a wait. While the
+ * person is leaving the document it does neither.
  *
  * The reload starts here and not where the import fails, because the router keeps the page a
  * person is leaving on screen until the next one is ready. Once this is mounted they have left
