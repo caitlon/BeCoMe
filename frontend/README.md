@@ -408,6 +408,21 @@ the two change in one frame. The pages a person goes to afterwards play their en
 fails the build on an element whose `style` has an opacity below one half, and `e2e/prerendered-page.spec.ts` looks
 at the pages in a browser.
 
+The FAQ's answers are in the prerendered HTML while they are closed (`src/components/ui/accordion.tsx`), so a
+search engine reads them and a reader without JavaScript sees them all (in a browser that knows `@media
+(scripting: none)`). Each one sits in a box with `hidden="until-found"`, which the browser's find in page
+searches and opens. React cannot write that value, so the box renders a `data-until-found` marker,
+`scripts/prerender.mjs` replaces it in the HTML, and the app sets the attribute itself on the boxes it draws.
+
+A link to a text in an answer (`/faq#:~:text=...`, as search engines write it) can open the answer before the
+app is there: the row of a box that is no longer hidden takes its height from CSS, and at hydration the app
+reads the box and marks its question open. Two things keep this working. Do not hide a closed answer with
+`content-visibility: hidden` in CSS: Chromium then never searches the text, also after the attribute is added.
+Do not put `transition-all` on the questions: Firefox looks for the text while the page is still taking its
+styles, and questions that change size afterwards leave the answer outside the window.
+`e2e/prerendered-page.spec.ts` holds this with text fragments, on a page that is open and on first loads with
+the scripts on time and late.
+
 `npm run build` renders the public pages to HTML at build time, and the browser hydrates them.
 It runs three steps: `vite build` (the client), `vite build --ssr src/entry-server.tsx --outDir dist-ssr`
 (the renderer, never shipped: the Dockerfile copies `dist/` only) and `node scripts/prerender.mjs`.
@@ -495,7 +510,8 @@ It runs three steps: `vite build` (the client), `vite build --ssr src/entry-serv
 `scripts/ci/check-prerender.sh` checks a build: every public route has its file in both languages
 with a non-empty root that names its route, its language, title, description, skip link and
 canonical link, `spa.html` has the noindex tag and an empty root, `404.html` has its title, the
-noindex tag, no canonical link and no `data-route`, and every inline script of every built page has
+noindex tag, no canonical link and no `data-route`, every answer of the FAQ is in `/faq` in both languages,
+in a box with `hidden="until-found"`, and every inline script of every built page has
 its hash in the Content-Security-Policy. With `--docker` it also builds the image, runs it and
 fetches `/`, `/about`, `/about/`, a case study and every app route of the nginx allowlist
 (`/projects/123` for the project page, `/profile/` for the trailing slash), expecting status 200

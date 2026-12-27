@@ -1,9 +1,11 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { screen, within } from '@testing-library/react';
+import { act, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { render, framerMotionMock, unauthenticatedAuthMock, expectSectionIds, getGithubLinks } from '@tests/utils';
 import FAQ from '@/pages/FAQ';
 import i18n from '@/i18n';
+import faqCs from '@/i18n/locales/cs/faq.json';
+import faqEn from '@/i18n/locales/en/faq.json';
 
 vi.mock('@/contexts/AuthContext', () => unauthenticatedAuthMock);
 
@@ -165,5 +167,105 @@ describe('FAQ', () => {
     await user.click(screen.getByRole('button', { name: question }));
 
     expect(screen.getByText(answer)).toBeInTheDocument();
+  });
+});
+
+type Entry = { question: string; answer: string };
+
+const entriesOf = (faq: typeof faqEn): Entry[] =>
+  [faq.method, faq.fuzzyNumbers, faq.results, faq.application, faq.troubleshooting]
+    .flatMap((category) => Object.values(category))
+    .filter((entry): entry is Entry => typeof entry !== 'string');
+
+const lastOf = (entries: Entry[]) => entries[entries.length - 1];
+
+describe('FAQ answers', () => {
+  afterEach(async () => {
+    await i18n.changeLanguage('en');
+  });
+
+  const boxOf = ({ answer }: Entry) => screen.getByText(answer).parentElement as HTMLElement;
+  const questionOf = ({ question }: Entry) => screen.getByRole('button', { name: question });
+  const expectClosed = (entry: Entry) => expect(boxOf(entry)).toHaveAttribute('hidden', 'until-found');
+  const expectOpen = (entry: Entry) => expect(boxOf(entry)).not.toHaveAttribute('hidden');
+
+  it.each([
+    ['en', faqEn],
+    ['cs', faqCs],
+  ])('are all in the page while closed, with no region of their own (%s)', async (language, faq) => {
+    await i18n.changeLanguage(language);
+
+    render(<FAQ />);
+
+    const entries = entriesOf(faq);
+    expect(entries.length).toBeGreaterThan(0);
+    for (const entry of entries) {
+      expectClosed(entry);
+      expect(screen.queryByRole('region', { name: entry.question, hidden: true })).not.toBeInTheDocument();
+    }
+  });
+
+  it('open one at a time within a category and close on a second click', async () => {
+    const user = userEvent.setup();
+    const [first, second] = entriesOf(faqEn);
+    const elsewhere = lastOf(entriesOf(faqEn));
+
+    render(<FAQ />);
+    await user.click(questionOf(elsewhere));
+    await user.click(questionOf(first));
+
+    expectOpen(first);
+    expectClosed(second);
+    expect(screen.getByRole('region', { name: first.question })).toHaveTextContent(first.answer);
+
+    await user.click(questionOf(second));
+
+    expectClosed(first);
+    expectOpen(second);
+    expectOpen(elsewhere);
+    expect(screen.queryByRole('region', { name: first.question, hidden: true })).not.toBeInTheDocument();
+
+    await user.click(questionOf(second));
+
+    expectClosed(second);
+  });
+
+  it('stay as they are through a rerender, a language change and another round', async () => {
+    const user = userEvent.setup();
+    const [first, second] = entriesOf(faqEn);
+    const [prvni, druha] = entriesOf(faqCs);
+
+    const { rerender } = render(<FAQ />);
+    await user.click(questionOf(first));
+    rerender(<FAQ />);
+
+    expectOpen(first);
+    expectClosed(second);
+
+    await act(() => i18n.changeLanguage('cs'));
+
+    expectOpen(prvni);
+    expectClosed(druha);
+
+    await user.click(questionOf(prvni));
+    rerender(<FAQ />);
+    expectClosed(prvni);
+
+    await user.click(questionOf(prvni));
+    expectOpen(prvni);
+  });
+
+  it('open when the browser finds a text in a closed one', () => {
+    const entry = lastOf(entriesOf(faqEn));
+    render(<FAQ />);
+    const box = boxOf(entry);
+
+    act(() => {
+      screen.getByText(entry.answer).dispatchEvent(new Event('beforematch', { bubbles: true }));
+      // The browser scrolls to the match as soon as the event returns.
+      expect(box).not.toHaveAttribute('hidden');
+    });
+
+    expect(questionOf(entry)).toHaveAttribute('aria-expanded', 'true');
   });
 });
