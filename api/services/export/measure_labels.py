@@ -118,26 +118,44 @@ def _stairs(lines: Sequence[Measure], on_left: bool, width: float) -> list[Label
     """
     places: list[LabelPlacement] = []
     for row, line in enumerate(lines):
-        sides = (line.x - LABEL_GAP - line.width, line.x + LABEL_GAP)
-        if not on_left:
-            sides = sides[::-1]
+        left, right = line.x - LABEL_GAP - line.width, line.x + LABEL_GAP
+        near, far = (left, right) if on_left else (right, left)
+        moved_back = max(0.0, min(near, width - line.width))
         # The top label stands on the side of the stairs or nowhere
-        tried = sides[: 2 if row else 1]
-        starts = [start for start in tried if start >= 0 and start + line.width <= width]
-        if row and line.width <= width:
-            starts.append(max(0.0, min(sides[0], width - line.width)))
-        for start in starts:
-            if not any(start <= higher.x <= start + line.width for higher in lines[:row]):
-                break
-        else:
+        tried = (near, far, moved_back) if row else (near,)
+        free = [start for start in tried if _is_free(start, line.width, lines[:row], width)]
+        if not free:
             return None
-        if start > line.x:
-            places.append(LabelPlacement(start, "start", row))
-        elif start + line.width < line.x:
-            places.append(LabelPlacement(start + line.width, "end", row))
-        else:
-            places.append(LabelPlacement(start + line.width / 2, "middle", row))
+        places.append(_anchored(line, free[0], row))
     return places
+
+
+def _is_free(start: float, label: float, higher: Sequence[Measure], width: float) -> bool:
+    """Tell whether a label may begin here.
+
+    :param start: Where the label would begin.
+    :param label: Printed width of the label.
+    :param higher: The measures whose lines go higher than this label.
+    :param width: Width of the canvas.
+    :return: Whether it is inside the canvas and over none of those lines.
+    """
+    end = start + label
+    return start >= 0 and end <= width and not any(start <= line.x <= end for line in higher)
+
+
+def _anchored(line: Measure, start: float, row: int) -> LabelPlacement:
+    """Anchor a label to its line, or centre it when it stands over the line.
+
+    :param line: The measure being labelled.
+    :param start: Where the label begins.
+    :param row: Row of the label.
+    :return: The placement.
+    """
+    if start > line.x:
+        return LabelPlacement(start, "start", row)
+    if start + line.width < line.x:
+        return LabelPlacement(start + line.width, "end", row)
+    return LabelPlacement(start + line.width / 2, "middle", row)
 
 
 def _beside(line: Measure, on_left: bool, width: float) -> tuple[float, Anchor, bool]:
