@@ -48,7 +48,7 @@ async function openProject(page: Page, changes: Record<string, unknown> = {}, an
     opinions: [opinion('o1', own), opinion('o2', other)],
     result: {
       best_compromise: VALUE, arithmetic_mean: VALUE, median: VALUE, max_error: 0, num_experts: 2,
-      agreement_level: 'high', likert_value: 50, likert_decision: 'Neutral', likert_recommendation: 'Neutral',
+      agreement_level: 'high', likert_value: 50, likert_decision: 'Neutral',
       calculated_at: AT,
     },
     ...answers,

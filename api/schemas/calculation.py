@@ -105,7 +105,11 @@ class CalculationResultResponse(CalculateResponse):
         description="The step above likert_value when the result lies exactly between the two",
     )
     likert_decision: str | None = None
-    likert_recommendation: str | None = None
+    likert_recommendation: str | None = Field(
+        default=None,
+        deprecated=True,
+        description="Always null. Kept for clients that read the field",
+    )
     calculated_at: AwareDatetime = Field(..., description="Since when these numbers hold")
 
     @classmethod
@@ -146,6 +150,5 @@ class CalculationResultResponse(CalculateResponse):
             likert_value=verdict.likert_value if verdict else None,
             likert_upper_value=verdict.upper_value if verdict else None,
             likert_decision=verdict.decision_text if verdict else None,
-            likert_recommendation=verdict.recommendation if verdict else None,
             calculated_at=result.calculated_at,
         )

@@ -20,8 +20,7 @@ const WORDS = {
 } as const;
 
 const RESULT = {
-  max_error: 0, num_experts: 2, agreement_level: 'high', likert_value: null, likert_decision: null,
-  likert_recommendation: null, calculated_at: AT,
+  max_error: 0, num_experts: 2, agreement_level: 'high', likert_value: null, likert_decision: null, calculated_at: AT,
 };
 
 async function openProject(page: Page, language: 'en' | 'cs', values?: Record<string, unknown>) {
