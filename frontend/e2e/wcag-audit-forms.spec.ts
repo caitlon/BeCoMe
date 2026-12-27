@@ -1,6 +1,6 @@
-import AxeBuilder from '@axe-core/playwright';
 import { test, expect, type Page } from '@playwright/test';
 
+import { faded, violationsOf } from './axe';
 import { contrastWithin, settled } from './contrast';
 import { expectMarks, openSignedIn } from './form-helpers';
 
@@ -9,7 +9,6 @@ import { expectMarks, openSignedIn } from './form-helpers';
  * icon as painted, which axe does not judge. Forced colours must keep both.
  */
 
-const WCAG_TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'];
 /** WCAG 2.5.8: a target is at least 24 by 24 px. */
 const TARGET = 24;
 
@@ -33,10 +32,7 @@ async function openWithErrors(page: Page, theme: 'light' | 'dark', form = FORMS[
   await page.getByRole('button', { name: form.button }).click();
   const strip = page.getByText(form.stopped);
   await expect(strip).toBeVisible();
-  // The card fades in, and half-faded text has a contrast of its own.
-  await page.waitForFunction(() =>
-    [...document.querySelectorAll<HTMLElement>('main [style*="opacity"]')].every((el) => el.style.opacity === '1'),
-  );
+  await faded(page);
   return strip.locator('..');
 }
 
@@ -87,9 +83,7 @@ for (const theme of ['light', 'dark'] as const) {
         test(`${form.path} has no violations, and its red border and icon stand out`, async ({ page }) => {
           const strip = await openWithErrors(page, theme, form);
 
-          const results = await new AxeBuilder({ page }).withTags(WCAG_TAGS).analyze();
-
-          expect(results.violations).toEqual([]);
+          expect(await violationsOf(page)).toEqual([]);
           await expectMarks(page, strip, form.marked);
         });
       }
@@ -121,14 +115,9 @@ for (const theme of ['light', 'dark'] as const) {
     await page.keyboard.press('Tab');
     const alerts = page.getByRole('alert');
     await expect(alerts).toHaveCount(2);
-    // The step fades in, and half-faded text has a contrast of its own.
-    await page.waitForFunction(() =>
-      [...document.querySelectorAll<HTMLElement>('main [style*="opacity"]:not(:empty)')].every((el) => el.style.opacity === '1'),
-    );
+    await faded(page);
 
-    const results = await new AxeBuilder({ page }).withTags(WCAG_TAGS).analyze();
-
-    expect(results.violations).toEqual([]);
+    expect(await violationsOf(page)).toEqual([]);
     for (const alert of await alerts.all()) expect(await contrastWithin(alert, 'color')).toBeGreaterThanOrEqual(4.5);
   });
 }

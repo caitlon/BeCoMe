@@ -277,12 +277,15 @@ The three calls that send a localised email, `register`, `resendVerification` an
   `outlined-mark`. `e2e/wcag-audit-forced-colours.spec.ts` checks both in Chromium's emulation.
   What is `aria-disabled` turns grey there, as `disabled` does by itself
   (`e2e/wcag-audit-waiting.spec.ts`).
-- **Audit.** `e2e/wcag-audit.spec.ts` runs axe-core with the WCAG 2.0 and 2.1 A and AA tags. It
-  covers the landing, about, docs, FAQ, privacy, terms, case studies, case study, login, register and
-  404 pages, the landing and login pages in the dark theme, and the projects, onboarding and
-  profile pages of a signed-in user. `e2e/wcag-audit-headings.spec.ts` looks for skipped
-  heading levels, which those tags do not cover, on the public pages, the profile, an example project
-  with a result and the empty projects page.
+- **Audit.** axe-core runs with the WCAG 2.0, 2.1 and 2.2 A and AA tags (`e2e/axe.ts`).
+  `e2e/wcag-audit.spec.ts` covers the public pages in the light and dark theme, at 1280 px and at
+  390 px. `e2e/wcag-audit-signed-in.spec.ts` covers, in both themes and at both widths, the projects
+  page with its menu and dialogs, a project with its result, charts and dialogs, the profile and
+  every step of the tour. Routes answer its requests, so it needs no API. The
+  `e2e/wcag-audit-forms*.spec.ts` specs audit forms with their errors. Those tags do not cover
+  skipped heading levels: the signed-in pages are checked for them in the same spec, the public
+  pages in `e2e/wcag-audit-headings.spec.ts`. `e2e/assistant-panel.spec.ts` audits the assistant
+  panel, its privacy card and its tour step, in a build with the assistant.
 
 ## Layout
 
