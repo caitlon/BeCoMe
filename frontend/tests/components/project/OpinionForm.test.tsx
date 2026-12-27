@@ -623,6 +623,36 @@ describe('OpinionForm - A decimal comma', () => {
     expect(lower).toHaveAttribute('inputmode', 'decimal');
   });
 
+  it('keeps the decimal keypad when the question comes while the number is typed', async () => {
+    const user = userEvent.setup();
+    render(<Harness />);
+    const lower = field('lower');
+    await user.type(lower, '5');
+    await user.tab();
+    await user.clear(lower);
+
+    await user.type(lower, '1,234');
+
+    await screen.findByText(COMMA_UNCLEAR);
+    expect(lower).toHaveFocus();
+    expect(lower).toHaveAttribute('inputmode', 'decimal');
+    await user.tab();
+    expect(lower).not.toHaveAttribute('inputmode');
+  });
+
+  it('goes back to the decimal keypad when the opinion is deleted', async () => {
+    const user = userEvent.setup();
+    const { rerender } = render(<Harness myOpinion={existingOpinion()} />);
+    await user.clear(field('lower'));
+    await user.type(field('lower'), '1,234');
+    await user.tab();
+    await screen.findByText(COMMA_UNCLEAR);
+
+    rerender(<Harness />);
+
+    await waitFor(() => expect(field('lower')).toHaveAttribute('inputmode', 'decimal'));
+  });
+
   it.each(['-', '150', '{Backspace}'])('keeps the decimal keypad for any other fault: "%s"', async (typed) => {
     const user = userEvent.setup();
     render(<Harness />);

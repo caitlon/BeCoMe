@@ -13,22 +13,28 @@ interface NumberFieldProps extends Omit<React.ComponentProps<"input">, "type" | 
  * A field for a number, which `readNumber` reads. No number input: browsers do not agree on how a
  * typed comma is read.
  */
-function NumberField({ mayBeNegative, onBlur, ...props }: Readonly<NumberFieldProps>) {
+function NumberField({ mayBeNegative, onFocus, onBlur, ...props }: Readonly<NumberFieldProps>) {
   const read = useNumberReader();
+  // The answer may need a point, and a decimal keypad has a comma alone where the phone's region
+  // writes one.
   const asksAboutComma =
     props["aria-invalid"] === true && read(String(props.value ?? "")).fault === "maybeThousands";
-  // The answer may need a point, and a decimal keypad has a comma alone where the phone's region
-  // writes one. Kept until the field is left: the keyboard must not change under the fingers.
-  const [needsPoint, setNeedsPoint] = useState(false);
-  if (asksAboutComma && !needsPoint) setNeedsPoint(true);
+  // What the field asked when it got the focus, null without the focus: the keyboard must not change
+  // under the fingers.
+  const [askedOnFocus, setAskedOnFocus] = useState<boolean | null>(null);
+  const needsFullKeyboard = mayBeNegative || (askedOnFocus ?? asksAboutComma);
 
   return (
     <Input
       {...props}
       type="text"
-      inputMode={mayBeNegative || needsPoint ? undefined : "decimal"}
+      inputMode={needsFullKeyboard ? undefined : "decimal"}
+      onFocus={(event) => {
+        setAskedOnFocus(asksAboutComma);
+        onFocus?.(event);
+      }}
       onBlur={(event) => {
-        if (!asksAboutComma) setNeedsPoint(false);
+        setAskedOnFocus(null);
         onBlur?.(event);
       }}
     />
