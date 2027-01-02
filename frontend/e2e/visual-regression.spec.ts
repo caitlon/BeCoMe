@@ -161,6 +161,8 @@ for (const { theme, title, triangleUser, centroidUser } of THEMES) {
     });
 
     themeTest('case study budget page', async ({ page }) => {
+      // The footer shows the current year, and a full-page shot holds the footer.
+      await page.clock.setFixedTime(new Date('2026-06-15T12:00:00Z'));
       await page.goto('/case-study/budget');
       await page.waitForLoadState('networkidle');
 
