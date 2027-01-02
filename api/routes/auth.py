@@ -11,7 +11,6 @@ from hmac import compare_digest
 from typing import Annotated
 
 from fastapi import APIRouter, Cookie, Depends, Request, Response, status
-from fastapi.exceptions import RequestValidationError
 from fastapi.security import OAuth2PasswordRequestForm
 from starlette.concurrency import run_in_threadpool
 
@@ -104,7 +103,6 @@ from api.schemas.auth import (
     UserResponse,
     VerifyEmailRequest,
 )
-from api.schemas.validators import UNENCODABLE_TEXT, validate_encodable
 from api.services.base import BaseService
 from api.services.email.base import EmailSender
 from api.services.email.exceptions import EmailSendError
@@ -349,35 +347,6 @@ async def register(
     return {"detail": _REGISTRATION_ACCEPTED}
 
 
-def get_login_form(
-    form: Annotated[OAuth2PasswordRequestForm, Depends()],
-) -> OAuth2PasswordRequestForm:
-    """Return the login form, refusing text that the throttle and the hash cannot encode.
-
-    A multipart form names its own charset, and some of them decode to a lone surrogate.
-
-    :param form: OAuth2 form with username (email) and password
-    :return: The same form
-    :raises RequestValidationError: If a field holds a lone surrogate
-    """
-    for field in ("username", "password"):
-        value = getattr(form, field)
-        try:
-            validate_encodable(value)
-        except ValueError:
-            raise RequestValidationError(
-                [
-                    {
-                        "type": "value_error",
-                        "loc": ("body", field),
-                        "msg": UNENCODABLE_TEXT,
-                        "input": value,
-                    }
-                ]
-            ) from None
-    return form
-
-
 @router.post(
     "/login",
     summary="Login and get access + refresh tokens",
@@ -396,7 +365,7 @@ def get_login_form(
 def login(
     request: Request,
     response: Response,
-    form_data: Annotated[OAuth2PasswordRequestForm, Depends(get_login_form)],
+    form_data: Annotated[OAuth2PasswordRequestForm, Depends()],
     service: Annotated[UserService, Depends(get_user_service)],
     store: Annotated[RevocationStore, Depends(get_revocation_store)],
     throttle: Annotated[LoginThrottle, Depends(get_login_throttle)],
