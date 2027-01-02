@@ -8,8 +8,9 @@ both showed ``R&D`` as ``R&amp;D`` and let the stored value outgrow the field's 
 """
 
 import html
-
-import bleach  # type: ignore[import-untyped]
+import re
+from html.parser import HTMLParser
+from typing import override
 
 from api.utils.invisible import strip_invisible
 
@@ -17,6 +18,87 @@ from api.utils.invisible import strip_invisible
 # ``<<b>b>`` becomes ``<b>``). Every pass that changes the text shortens it, so the loop
 # ends; the limit only bounds the work on input built to make it long.
 _MAX_PASSES = 5
+
+# `</` before anything but a letter or `>` opens no tag (`I </3 maths`). The HTML standard reads
+# it as a comment that runs to the next `>`, which would take the words in between with it.
+_NO_END_TAG = re.compile(r"<(?=/[^a-zA-Z>])")
+
+# A browser starts a new line at these elements, so the start tag of one leaves a line break
+# and the words on both sides of it stay apart.
+_BLOCK_ELEMENTS = frozenset(
+    {
+        *("address", "article", "aside", "blockquote", "dd", "details", "dialog", "div", "dl"),
+        *("dt", "fieldset", "figcaption", "figure", "footer", "form", "h1", "h2", "h3", "h4"),
+        *("h5", "h6", "header", "hgroup", "hr", "li", "main", "nav", "ol", "p", "pre"),
+        *("section", "table", "ul"),
+    }
+)
+
+
+class _TagStripper(HTMLParser):
+    """Collects the text of a document whose every ``&`` is escaped, without its markup."""
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=False)
+        self._parts: list[str] = []
+        self._seen_tag = False
+
+    @override
+    def set_cdata_mode(self, elem: str, *, escapable: bool = False) -> None:
+        """Read the content of every element as markup, that of ``script`` and ``style`` too.
+
+        Their own tags go, which makes what they hold markup. Read as plain text, each such
+        element inside another would take a pass of its own.
+        """
+
+    @override
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        """Drop a start tag; a block element after another tag leaves a line break."""
+        if self._seen_tag and tag in _BLOCK_ELEMENTS:
+            self._parts.append("\n")
+        self._seen_tag = True
+
+    @override
+    def handle_endtag(self, tag: str) -> None:
+        """Drop an end tag."""
+        self._seen_tag = True
+
+    @override
+    def handle_data(self, data: str) -> None:
+        """Keep text."""
+        self._parts.append(data)
+
+    @override
+    def handle_entityref(self, name: str) -> None:
+        """Keep an entity as it is written."""
+        self._parts.append(f"&{name};")
+
+    def strip(self, escaped: str) -> str:
+        """Return the text of ``escaped`` without tags, comments and declarations.
+
+        An unfinished tag at the end is text: a ``<`` with no ``>`` after it opens no tag, so
+        ``a <b``, ``a <b `` and ``a <b c="d`` come back whole. The parser stops there and leaves
+        that end unread. When a ``>`` does follow, inside a quote that never closes, the end is
+        dropped, because it may hold whole tags. So is an unclosed comment or declaration.
+
+        :param escaped: Text whose every ``&`` is written ``&amp;``
+        :return: The text that is left, still escaped
+        """
+        self.feed(escaped)
+        rest = self.rawdata
+        if ">" in rest or rest.startswith(("<!", "<?")):
+            rest = ""
+        return "".join(self._parts) + rest
+
+
+def _strip_tags_once(text: str) -> str:
+    """Strip the tags of one pass and return the characters the user typed around them.
+
+    :param text: Plain text that may hold markup
+    :return: The text without the markup this pass found
+    """
+    escaped = _NO_END_TAG.sub("&lt;", text.replace("&", "&amp;"))
+    return html.unescape(_TagStripper().strip(escaped))
 
 
 def sanitize_text(value: str) -> str:
@@ -28,13 +110,12 @@ def sanitize_text(value: str) -> str:
     :func:`~api.utils.invisible.strip_invisible`), so that none can hide inside a tag or
     survive it. ``\\n`` and ``\\t`` are kept, and ``\\r\\n`` and a lone ``\\r`` become ``\\n``.
 
-    Tags are stripped with bleach, which escapes ``&``, ``<`` and ``>`` in what it returns.
-    Every ``&`` is escaped before bleach runs, so the only entities in its output are the ones
-    bleach wrote, and unescaping gives back exactly the characters the user typed: an entity
-    typed on purpose (``&lt;``) stays as the text ``&lt;`` and is not decoded. The cleaning
-    repeats until the text stops changing, because stripping one tag can leave another
-    behind. The result is therefore a fixed point, holds no invisible character and is never
-    longer than the input.
+    Tags are stripped with the parser of the standard library. Every ``&`` is escaped before it
+    runs, so the only entities it sees are the ones written here, and unescaping gives back
+    exactly the characters the user typed: an entity typed on purpose (``&lt;``) stays as the
+    text ``&lt;`` and is not decoded. The cleaning repeats until the text stops changing,
+    because stripping one tag can leave another behind. The result is therefore a fixed point,
+    holds no invisible character and is never longer than the input.
 
     :param value: Raw text input
     :return: Sanitized plain text without invisible characters and with HTML tags stripped
@@ -42,7 +123,7 @@ def sanitize_text(value: str) -> str:
     """
     text = strip_invisible(value)
     for _ in range(_MAX_PASSES):
-        cleaned = html.unescape(bleach.clean(text.replace("&", "&amp;"), tags=[], strip=True))
+        cleaned = _strip_tags_once(text)
         if cleaned == text:
             return cleaned
         text = cleaned
