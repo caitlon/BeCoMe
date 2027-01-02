@@ -30,11 +30,12 @@ _FRAGMENTS = [
     "<a b='",
     '<a b="c"',
     "<?",
+    "<![",
 ]
 _TEXT = st.lists(
     st.one_of(
         st.sampled_from(_FRAGMENTS),
-        st.text(alphabet="<>&;#/!-ab c='\"\u200b\r\n", max_size=6),
+        st.text(alphabet="<>&;#/!-ab1[] c='\"\u200b\r\n", max_size=6),
     ),
     max_size=12,
 ).map("".join)
@@ -106,6 +107,8 @@ class TestTagsStillStripped:
             ("<<b>script>alert(1)", "alert(1)"),
             ("a<!-- hidden -->b", "ab"),
             ("a<![CDATA[hidden]]>b", "ab"),
+            ("<![CDATA[>a", "a"),
+            ("a<![CDATA[x>b<i>c</i>", "abc"),
             ("R&D <i>team</i>", "R&D team"),
         ],
     )
@@ -156,11 +159,12 @@ class TestTagsStillStripped:
             ("a<![CDATA[b", "a"),
             ("a<i title='<script>alert(1)</script>", "a"),
             ('a<i title="b > c', "a"),
+            ('a<i title="<b>c</b>" d', "a"),
         ],
     )
     def test_unclosed_markup_that_may_hide_tags_is_dropped(self, text, expected):
         """
-        GIVEN an unclosed comment, declaration or quoted attribute
+        GIVEN an unclosed comment or declaration, or an unfinished tag with a quoted ``>``
         WHEN sanitize_text is called
         THEN nothing after its start is left
         """
@@ -210,6 +214,7 @@ class TestUnfinishedTagIsText:
             pytest.param("a <b c=d", id="value"),
             pytest.param("a <b c='d", id="open-single-quote"),
             pytest.param('a <b c="d e', id="open-double-quote"),
+            pytest.param("a <b c='<![CDATA[", id="cdata-in-an-open-quote"),
         ],
     )
     def test_unfinished_tag_comes_back_as_typed(self, text):

@@ -23,8 +23,8 @@ _MAX_PASSES = 5
 # it as a comment that runs to the next `>`, which would take the words in between with it.
 _NO_END_TAG = re.compile(r"<(?=/[^a-zA-Z>])")
 
-# A browser starts a new line at these elements, so the start tag of one leaves a line break
-# and the words on both sides of it stay apart.
+# A browser starts a new line at these elements. The start tag of one leaves a line break when
+# another tag stands before it, so paragraphs and list items do not run together.
 _BLOCK_ELEMENTS = frozenset(
     {
         *("address", "article", "aside", "blockquote", "dd", "details", "dialog", "div", "dl"),
@@ -36,7 +36,7 @@ _BLOCK_ELEMENTS = frozenset(
 
 
 class _TagStripper(HTMLParser):
-    """Collects the text of a document whose every ``&`` is escaped, without its markup."""
+    """Collects the text between tags, comments and declarations."""
 
     def __init__(self) -> None:
         super().__init__(convert_charrefs=False)
@@ -73,32 +73,27 @@ class _TagStripper(HTMLParser):
         """Keep an entity as it is written."""
         self._parts.append(f"&{name};")
 
-    def strip(self, escaped: str) -> str:
-        """Return the text of ``escaped`` without tags, comments and declarations.
+    def strip(self, text: str) -> str:
+        """Return the text without its tags, comments and declarations.
 
         An unfinished tag at the end is text: a ``<`` with no ``>`` after it opens no tag, so
         ``a <b``, ``a <b `` and ``a <b c="d`` come back whole. The parser stops there and leaves
-        that end unread. When a ``>`` does follow, inside a quote that never closes, the end is
-        dropped, because it may hold whole tags. So is an unclosed comment or declaration.
+        that end unread. When the end holds a ``>`` in a quote, it is dropped, because it may
+        hold whole tags. So is an unclosed comment or declaration.
 
-        :param escaped: Text whose every ``&`` is written ``&amp;``
-        :return: The text that is left, still escaped
+        Every ``&`` is escaped for the parser and unescaped afterwards, which gives back exactly
+        the characters the user typed. A CDATA section ends at the first ``>``, as HTML reads
+        it, and not at ``]]>``, so its ``[`` is hidden from the parser.
+
+        :param text: Plain text that may hold markup
+        :return: The text without the markup this pass found
         """
-        self.feed(escaped)
+        escaped = text.replace("&", "&amp;").replace("<![CDATA[", "<!&#91;CDATA[")
+        self.feed(_NO_END_TAG.sub("&lt;", escaped))
         rest = self.rawdata
         if ">" in rest or rest.startswith(("<!", "<?")):
             rest = ""
-        return "".join(self._parts) + rest
-
-
-def _strip_tags_once(text: str) -> str:
-    """Strip the tags of one pass and return the characters the user typed around them.
-
-    :param text: Plain text that may hold markup
-    :return: The text without the markup this pass found
-    """
-    escaped = _NO_END_TAG.sub("&lt;", text.replace("&", "&amp;"))
-    return html.unescape(_TagStripper().strip(escaped))
+        return html.unescape("".join(self._parts) + rest)
 
 
 def sanitize_text(value: str) -> str:
@@ -110,10 +105,8 @@ def sanitize_text(value: str) -> str:
     :func:`~api.utils.invisible.strip_invisible`), so that none can hide inside a tag or
     survive it. ``\\n`` and ``\\t`` are kept, and ``\\r\\n`` and a lone ``\\r`` become ``\\n``.
 
-    Tags are stripped with the parser of the standard library. Every ``&`` is escaped before it
-    runs, so the only entities it sees are the ones written here, and unescaping gives back
-    exactly the characters the user typed: an entity typed on purpose (``&lt;``) stays as the
-    text ``&lt;`` and is not decoded. The cleaning repeats until the text stops changing,
+    Tags are stripped with the parser of the standard library. An entity typed on purpose
+    (``&lt;``) stays as the text ``&lt;`` and is not decoded. The cleaning repeats until the text stops changing,
     because stripping one tag can leave another behind. The result is therefore a fixed point,
     holds no invisible character and is never longer than the input.
 
@@ -123,7 +116,7 @@ def sanitize_text(value: str) -> str:
     """
     text = strip_invisible(value)
     for _ in range(_MAX_PASSES):
-        cleaned = _strip_tags_once(text)
+        cleaned = _TagStripper().strip(text)
         if cleaned == text:
             return cleaned
         text = cleaned
