@@ -137,27 +137,71 @@ def test_a_long_body_is_quoted_up_to_a_whole_character(client):
     assert answer.json()["detail"][0]["input"] == "a" * 1023 + "... (1029 bytes)"
 
 
-@pytest.mark.parametrize("field", ["username", "password"])
-def test_a_login_form_in_a_charset_that_yields_one_is_refused(client, field):
-    """A multipart form names its charset, and this one reads the escape as a lone surrogate."""
-    # GIVEN
-    values = {"username": "a@example.com", "password": DEFAULT_TEST_PASSWORD, field: LONE}
+def _multipart(values: dict[str, bytes], charset: str) -> dict:
+    """Build a sign-in form whose content type names a charset."""
     parts = [
-        f'--part\r\nContent-Disposition: form-data; name="{name}"\r\n\r\n{value}\r\n'
+        f'--part\r\nContent-Disposition: form-data; name="{name}"\r\n\r\n'.encode() + value
         for name, value in values.items()
     ]
-    media_type = "multipart/form-data; boundary=part; charset=raw_unicode_escape"
+    return {
+        "content": b"\r\n".join([*parts, b"--part--\r\n"]),
+        "headers": {"Content-Type": f"multipart/form-data; boundary=part; charset={charset}"},
+    }
+
+
+@pytest.mark.parametrize("charset", ["raw_unicode_escape", "unicode_escape", "utf-7"])
+def test_a_login_form_is_read_as_utf_8_whatever_charset_it_names(client, charset):
+    """An escape stays the six typed characters and a letter stays itself, compared so."""
+    # GIVEN an account whose password holds the characters of the escape and a Czech letter
+    password = f"{DEFAULT_TEST_PASSWORD}{LONE}\u010d"
+    token = register_and_login(client)
+    changed = client.put(
+        "/api/v1/users/me/password",
+        json={"current_password": DEFAULT_TEST_PASSWORD, "new_password": password},
+        headers=auth_header(token),
+    )
+    assert changed.is_success, changed.text
+    client.cookies.clear()
+    form = {"username": b"test@example.com", "password": password.encode()}
 
     # WHEN
-    response = client.post(
-        "/api/v1/auth/login",
-        content="".join([*parts, "--part--\r\n"]),
-        headers={"Content-Type": media_type},
-    )
+    response = client.post("/api/v1/auth/login", **_multipart(form, charset))
 
     # THEN
-    _assert_refused(response)
-    assert response.json()["detail"][0]["loc"] == ["body", field]
+    assert response.status_code == 200, response.text
+
+
+@pytest.mark.parametrize("field", ["username", "password"])
+@pytest.mark.parametrize(
+    ("charset", "raw"),
+    [("raw_unicode_escape", LONE.encode()), ("utf-7", b"+2AA-"), ("utf-8", b"\xed\xa0\x80")],
+)
+def test_no_multipart_login_form_yields_one(client, field, charset, raw):
+    """The attempt is counted and compared as ordinary text: the answer to a wrong password."""
+    form = {
+        "username": b"a@example.com",
+        "password": DEFAULT_TEST_PASSWORD.encode(),
+        field: raw,
+    }
+
+    response = client.post("/api/v1/auth/login", **_multipart(form, charset))
+
+    assert response.status_code == 401, response.text
+
+
+@pytest.mark.parametrize("field", ["username", "password"])
+@pytest.mark.parametrize("raw", ["%ED%A0%80", r"%5Cud800"], ids=["bytes", "escape"])
+def test_no_urlencoded_login_form_yields_one(client, field, raw):
+    """The ordinary form of the sign-in gives such text, too."""
+    form = {"username": "a%40example.com", "password": "x", field: raw}
+
+    response = client.post(
+        "/api/v1/auth/login",
+        content="&".join(f"{name}={value}" for name, value in form.items()),
+        headers={"Content-Type": "application/x-www-form-urlencoded"},
+    )
+
+    assert response.status_code == 401, response.text
 
 
 def test_a_whole_pair_and_every_script_stay_allowed(client):
