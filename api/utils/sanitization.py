@@ -106,9 +106,9 @@ def sanitize_text(value: str) -> str:
     survive it. ``\\n`` and ``\\t`` are kept, and ``\\r\\n`` and a lone ``\\r`` become ``\\n``.
 
     Tags are stripped with the parser of the standard library. An entity typed on purpose
-    (``&lt;``) stays as the text ``&lt;`` and is not decoded. The cleaning repeats until the text stops changing,
-    because stripping one tag can leave another behind. The result is therefore a fixed point,
-    holds no invisible character and is never longer than the input.
+    (``&lt;``) stays as the text ``&lt;`` and is not decoded. The cleaning repeats until the
+    text stops changing, because stripping one tag can leave another behind. The result is
+    therefore a fixed point, holds no invisible character and is never longer than the input.
 
     :param value: Raw text input
     :return: Sanitized plain text without invisible characters and with HTML tags stripped
