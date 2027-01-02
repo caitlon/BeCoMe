@@ -151,9 +151,9 @@ def _multipart(values: dict[str, bytes], charset: str) -> dict:
 
 @pytest.mark.parametrize("charset", ["raw_unicode_escape", "unicode_escape", "utf-7"])
 def test_a_login_form_is_read_as_utf_8_whatever_charset_it_names(client, charset):
-    """An escape in the form stays the six typed characters, and the password is compared so."""
-    # GIVEN an account whose password holds the characters of the escape
-    password = f"{DEFAULT_TEST_PASSWORD}{LONE}"
+    """An escape stays the six typed characters and a letter stays itself, compared so."""
+    # GIVEN an account whose password holds the characters of the escape and a Czech letter
+    password = f"{DEFAULT_TEST_PASSWORD}{LONE}\u010d"
     token = register_and_login(client)
     changed = client.put(
         "/api/v1/users/me/password",
@@ -172,9 +172,11 @@ def test_a_login_form_is_read_as_utf_8_whatever_charset_it_names(client, charset
 
 
 @pytest.mark.parametrize("field", ["username", "password"])
-@pytest.mark.parametrize("raw", [LONE.encode(), b"\xed\xa0\x80"], ids=["escape", "bytes"])
-@pytest.mark.parametrize("charset", ["raw_unicode_escape", "utf-7", "utf-8"])
-def test_no_multipart_login_form_yields_one(client, field, raw, charset):
+@pytest.mark.parametrize(
+    ("charset", "raw"),
+    [("raw_unicode_escape", LONE.encode()), ("utf-7", b"+2AA-"), ("utf-8", b"\xed\xa0\x80")],
+)
+def test_no_multipart_login_form_yields_one(client, field, charset, raw):
     """The attempt is counted and compared as ordinary text: the answer to a wrong password."""
     form = {
         "username": b"a@example.com",
