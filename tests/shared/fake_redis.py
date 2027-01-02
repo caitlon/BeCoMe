@@ -6,7 +6,7 @@ import fakeredis
 def shared_fake_redis(server: fakeredis.FakeServer | None = None) -> fakeredis.FakeStrictRedis:
     """Return a client whose database exists before any thread uses it.
 
-    fakeredis 2.41.0 creates a database when a connection first looks it up, without a lock.
+    fakeredis 2.42.0 creates a database when a connection first looks it up, without a lock.
     Threads that open their first connections together can each get a database of their own, and
     a counter they share then counts apart in each. One command sent here creates it once.
 
