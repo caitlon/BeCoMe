@@ -32,6 +32,8 @@ dev = [
     # fakeredis runs Lua scripts with it, the one in api/assistant/rate_limit.py among them.
     "lupa==2.9",
     "import-linter==2.18",
+    # A test of the HTML sanitizer asks its tokenizer whether any markup is left.
+    "nh3==0.3.8",
     # Tests read the workflow files with it.
     "pyyaml==6.0.3",
 ]
@@ -74,7 +76,6 @@ api = [
     "boto3==1.45.3",
     "limits==5.6.0",
     "slowapi==0.1.10",
-    "bleach==6.4.0",
     "pillow==13.0.0",
     "sentry-sdk==3.1.0",
     "logtail-python==0.5.5",

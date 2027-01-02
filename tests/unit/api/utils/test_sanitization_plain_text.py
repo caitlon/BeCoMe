@@ -1,8 +1,8 @@
 """Tests that sanitize_text stores plain text: tags stripped, ``&``, ``<`` and ``>`` kept."""
 
-import html
+import re
 
-import bleach
+import nh3
 import pytest
 from hypothesis import given, reject
 from hypothesis import strategies as st
@@ -23,14 +23,31 @@ _FRAGMENTS = [
     "&#x200b;",
     "\u200b",
     "\r\n",
+    "<p>",
+    "<script>",
+    "</script>",
+    "<title>",
+    "<a b='",
+    '<a b="c"',
+    "<?",
+    "<![",
 ]
 _TEXT = st.lists(
     st.one_of(
         st.sampled_from(_FRAGMENTS),
-        st.text(alphabet="<>&;#/!-ab c\u200b\r\n", max_size=6),
+        st.text(alphabet="<>&;#/!-ab1[] c='\"\u200b\r\n", max_size=6),
     ),
     max_size=12,
 ).map("".join)
+
+
+# `</` before anything but a letter or `>` is kept as typed. A tokenizer reads a comment there.
+_NO_END_TAG = re.compile(r"</(?=[^a-zA-Z>])")
+
+
+def _holds_markup(text: str) -> bool:
+    """Say whether an HTML tokenizer other than the sanitizer's finds markup in the text."""
+    return nh3.is_html(_NO_END_TAG.sub("&lt;/", text))
 
 
 def _sanitize_or_reject(text: str) -> str:
@@ -90,6 +107,8 @@ class TestTagsStillStripped:
             ("<<b>script>alert(1)", "alert(1)"),
             ("a<!-- hidden -->b", "ab"),
             ("a<![CDATA[hidden]]>b", "ab"),
+            ("<![CDATA[>a", "a"),
+            ("a<![CDATA[x>b<i>c</i>", "abc"),
             ("R&D <i>team</i>", "R&D team"),
         ],
     )
@@ -104,6 +123,126 @@ class TestTagsStillStripped:
 
         # THEN
         assert result == expected
+
+    @pytest.mark.parametrize(
+        ("text", "expected"),
+        [
+            ("<script>a<b>b</script>c", "abc"),
+            ("<style>a<b>b</style>c", "abc"),
+            ("<title>a<b>b</title>c", "abc"),
+            ("<textarea>a<b>b</textarea>c", "abc"),
+            ("<iframe>a<b>b</iframe>c", "abc"),
+            ("<plaintext>a<b>b", "ab"),
+            ("<template>a</template>b", "ab"),
+            ("<svg><title>a</title></svg>b", "ab"),
+            ("<table>a<tr>b<td>c</table>d", "abcd"),
+        ],
+    )
+    def test_text_inside_special_elements_is_kept_without_its_tags(self, text, expected):
+        """
+        GIVEN an element whose content HTML reads in a way of its own
+        WHEN sanitize_text is called
+        THEN its text stays and the tags inside it are gone
+        """
+        # WHEN
+        result = sanitize_text(text)
+
+        # THEN
+        assert result == expected
+
+    @pytest.mark.parametrize(
+        ("text", "expected"),
+        [
+            ("a<!-- b <i>c</i>", "a"),
+            ("a<!doctype html", "a"),
+            ("a<?php b", "a"),
+            ("a<![CDATA[b", "a"),
+            ("a<i title='<script>alert(1)</script>", "a"),
+            ('a<i title="b > c', "a"),
+            ('a<i title="<b>c</b>" d', "a"),
+        ],
+    )
+    def test_unclosed_markup_that_may_hide_tags_is_dropped(self, text, expected):
+        """
+        GIVEN an unclosed comment or declaration, or an unfinished tag with a quoted ``>``
+        WHEN sanitize_text is called
+        THEN nothing after its start is left
+        """
+        # WHEN
+        result = sanitize_text(text)
+
+        # THEN
+        assert result == expected
+
+    def test_tags_after_a_stray_end_tag_opening_are_stripped(self):
+        """
+        GIVEN a tag after ``</`` that opens no end tag
+        WHEN sanitize_text is called
+        THEN the tag is stripped and the typed characters stay
+        """
+        # WHEN
+        result = sanitize_text("I </3 <b>maths</b>")
+
+        # THEN
+        assert result == "I </3 maths"
+
+    def test_block_elements_keep_words_apart(self):
+        """
+        GIVEN two paragraphs with nothing between them
+        WHEN sanitize_text is called
+        THEN a line break separates their texts
+        """
+        # WHEN
+        result = sanitize_text("<p>one</p><p>two</p>")
+
+        # THEN
+        assert result == "one\ntwo"
+
+
+class TestUnfinishedTagIsText:
+    """An unfinished tag at the end is text, because a ``<`` with no ``>`` after it opens none."""
+
+    @pytest.mark.parametrize(
+        "text",
+        [
+            pytest.param("a <b", id="name"),
+            pytest.param("a </b", id="end-tag-name"),
+            pytest.param("a <b ", id="space"),
+            pytest.param("a <b\n", id="line-break"),
+            pytest.param("a <b/", id="slash"),
+            pytest.param("a <b c", id="attribute"),
+            pytest.param("a <b c=d", id="value"),
+            pytest.param("a <b c='d", id="open-single-quote"),
+            pytest.param('a <b c="d e', id="open-double-quote"),
+            pytest.param("a <b c='<![CDATA[", id="cdata-in-an-open-quote"),
+        ],
+    )
+    def test_unfinished_tag_comes_back_as_typed(self, text):
+        """
+        GIVEN text that ends in a tag with no closing ``>``
+        WHEN sanitize_text is called
+        THEN the text comes back unchanged
+        """
+        # WHEN
+        result = sanitize_text(text)
+
+        # THEN
+        assert result == text
+
+    def test_end_tag_opening_before_a_non_letter_comes_back_as_typed(self):
+        """
+        GIVEN ``</`` before a digit and a ``>`` later in the text
+        WHEN sanitize_text is called
+        THEN the text comes back unchanged
+        """
+        # GIVEN
+        text = "I </3 maths, 5 > 4"
+
+        # WHEN
+        result = sanitize_text(text)
+
+        # THEN
+        assert result == text
 
 
 class TestTypedEntitiesStayLiteral:
@@ -204,6 +343,18 @@ class TestPassLimit:
         with pytest.raises(ValueError, match="could not be sanitized"):
             sanitize_text("<" * 5 + "b>" * 5)
 
+    def test_elements_with_plain_content_nested_five_deep_are_stripped(self):
+        """
+        GIVEN five nested elements whose content HTML reads as plain text
+        WHEN sanitize_text is called
+        THEN their tags go in one pass and the text is not refused
+        """
+        # WHEN
+        result = sanitize_text("<script><style><title><textarea><script>a")
+
+        # THEN
+        assert result == "a"
+
 
 class TestNoneVariant:
     """sanitize_text_or_none passes None through."""
@@ -222,18 +373,17 @@ class TestSanitizedTextProperties:
     """Properties that hold for any input."""
 
     @given(_TEXT)
-    def test_oracle_matches_bleach_on_escaped_text(self, text):
+    def test_independent_tokenizer_finds_no_markup_in_the_result(self, text):
         """
         GIVEN any text
         WHEN it is sanitized
-        THEN bleach finds nothing left to strip in the result, and the result never grew
+        THEN another HTML tokenizer finds no markup in the result, and the result never grew
         """
         # WHEN
         result = _sanitize_or_reject(text)
 
         # THEN
-        escaped = bleach.clean(result.replace("&", "&amp;"), tags=[], strip=True)
-        assert escaped == html.escape(result, quote=False)
+        assert not _holds_markup(result)
         assert len(result) <= len(text)
 
     @given(_TEXT)
@@ -241,11 +391,13 @@ class TestSanitizedTextProperties:
         """
         GIVEN any text
         WHEN it is sanitized
-        THEN sanitizing the result changes nothing and no invisible character is left
+        THEN sanitizing the result, stripped of outer spaces or not, changes nothing and no
+            invisible character is left
         """
         # WHEN
         result = _sanitize_or_reject(text)
 
         # THEN
         assert sanitize_text(result) == result
+        assert sanitize_text(result.strip()) == result.strip()
         assert strip_invisible(result) == result

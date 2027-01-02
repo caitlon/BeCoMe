@@ -637,7 +637,8 @@ The cleaning strips tags but leaves `&`, `<` and `>` as typed, so "R&D" is store
 as an HTML entity. The text is stored as plain text: React renders it as text nodes, the PDF
 renderer escapes it, the assistant's context cleaning removes angle brackets, and no page, export
 or e-mail renders it as HTML (e-mails do not carry these fields). A new place that puts this text
-into HTML must escape it. Cleaning never makes a value longer, so the text always fits its column.
+into HTML must escape it. An unfinished tag at the end of a text (`a <b`) is text too and stays.
+Cleaning never makes a value longer, so the text always fits its column.
 Text stored escaped before the sanitizer stopped escaping was decoded once by the data migration
 `3d7a9e5c1f42`.
 Input whose tags are nested five or more levels deep cannot be cleaned and is refused.
